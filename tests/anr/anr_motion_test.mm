@@ -18,6 +18,7 @@ static void need(bool v,const char *why){if(!v)throw std::runtime_error(why);}
 static id<MTLTexture> texture(id<MTLDevice> device,unsigned w,unsigned h,MTLPixelFormat f,bool privateMode=false){
     auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:w height:h mipmapped:NO];
     d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite|MTLTextureUsageRenderTarget;
+    if (privateMode && getenv("ANR_TEST_RENDER_ONLY")) d.usage=MTLTextureUsageRenderTarget;
     d.storageMode=privateMode?MTLStorageModePrivate:MTLStorageModeShared;
     auto t=[device newTextureWithDescriptor:d];need(t!=nil,"texture allocation failed");return t;
 }
@@ -44,7 +45,13 @@ int main(int argc,char **argv){@autoreleasepool{try{
     auto compiler=[device newCompilerWithDescriptor:[MTL4CompilerDescriptor new] error:&error];
     std::vector<const char*> modes={"metalfx","anr"};
     if(isV2)modes.push_back("anr3x");
-    for(bool low:{false,true})for(const char *mode:modes)for(float dx:{0.f,24.f}){
+    // Generate the scrolling pattern once so CPU work between frames cannot trigger the 500 ms history reset.
+    constexpr unsigned travel = 5 * 24;
+    const unsigned stride = w + travel;
+    std::vector<uint32_t> patternPixels(size_t(stride) * h);
+    for (unsigned y=0; y<h; ++y) for (unsigned x=0; x<stride; ++x)
+        patternPixels[size_t(y)*stride+x] = pixel(float(x)-travel, y);
+    for(bool low:{false,true})for(const char *mode:modes)for(float dx:{0.f,24.f}) @autoreleasepool {
         if(!strcmp(mode,"anr3x")&&dx==0.f&&low)continue;
         const unsigned rw=low?w*2/3:w,rh=low?h*2/3:h;
         setenv("FSR4_FG",mode,1);
@@ -66,7 +73,6 @@ int main(int argc,char **argv){@autoreleasepool{try{
         base.fieldOfView=60;base.aspectRatio=float(w)/h;base.depthReversed=NO;base.deltaTime=1.f/60;
         auto readback=[device newBufferWithLength:size_t(w)*h*4 options:MTLResourceStorageModeShared];
         auto readback2=[device newBufferWithLength:size_t(w)*h*4 options:MTLResourceStorageModeShared];
-        std::vector<uint32_t> source(size_t(w)*h),previous(source.size());
         const float jitters[][2]={{.125f,.2777778f},{-.125f,-.2777778f},{.375f,.0555556f},{-.4375f,.388889f},{.0625f,-.462963f},{-.1875f,-.12963f}};
         auto readTex=[&](id<MTLTexture> src, id<MTLBuffer> dst){
             if(m4){
@@ -95,9 +101,10 @@ int main(int argc,char **argv){@autoreleasepool{try{
             bestOut=best;return bestPosition;
         };
         for(unsigned n=0;n<6;++n){
-            for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){source[size_t(y)*w+x]=pixel(x-dx*n,y);previous[size_t(y)*w+x]=pixel(x-dx*(n?n-1:0),y);}
-            [c replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:source.data() bytesPerRow:w*4];
-            [prev replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:previous.data() bytesPerRow:w*4];
+            const auto *source = patternPixels.data() + travel - unsigned(dx) * n;
+            const auto *previous = n ? source + unsigned(dx) : source;
+            [c replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:source bytesPerRow:stride*4];
+            [prev replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:previous bytesPerRow:stride*4];
             base.shouldResetHistory=n==0;base.jitterOffsetX=jitters[n][0];base.jitterOffsetY=jitters[n][1];
             if(m4){
                 auto cb=[device newCommandBuffer];[allocator reset];[cb beginCommandBufferWithAllocator:allocator];
@@ -119,7 +126,7 @@ int main(int argc,char **argv){@autoreleasepool{try{
             double best=0;float bestPosition=findPos((const uint32_t*)readback.contents,expected,best);
             printf("%s %s render=%ux%u dx=%.0f frame=%u expected=%.2f best=%.2f rmse=%.3f\n",m4?"Metal4":"Metal3",mode,rw,rh,dx,n,expected,bestPosition,best);
             if(!strcmp(mode,"anr")||is3x){
-                Fsr4AnrStatus s={};fsr4_anr_get_status(&s);need(s.active,"ANR fell back in moving-frame test");
+                Fsr4AnrStatus s={};fsr4_anr_get_status(&s);need(s.active,s.reason[0]?s.reason:"ANR fell back in moving-frame test");
                 // dx is in output pixels; the vector texture contains render-grid
                 // displacement. Absolute subpixel camera jitter is not MV drift.
                 need(fabsf(s.anrMotionScaleX - float(w) / rw) < 1.e-5f, "render-grid motion scale changed");

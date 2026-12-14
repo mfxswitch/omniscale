@@ -19,6 +19,7 @@ static void need(bool value,const char *why){if(!value)throw std::runtime_error(
 static id<MTLTexture> texture(id<MTLDevice> device,unsigned w,unsigned h,MTLPixelFormat format,bool privateMode=false){
     auto d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:NO];
     d.storageMode=privateMode?MTLStorageModePrivate:MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite|MTLTextureUsageRenderTarget;
+    if (getenv("ANR_TEST_RENDER_ONLY")) d.usage=privateMode?MTLTextureUsageRenderTarget:MTLTextureUsageShaderRead;
     return [device newTextureWithDescriptor:d];
 }
 int main(int argc,char **argv){@autoreleasepool{try{
@@ -35,8 +36,10 @@ int main(int argc,char **argv){@autoreleasepool{try{
     unsigned h=isV2?(getenv("ANR_TEST_HEIGHT")?(unsigned)atoi(getenv("ANR_TEST_HEIGHT")):1080u):[manifest[@"height"] unsignedIntValue];
     need(w&&h,"runtime geometry unavailable");
     const bool lowDm = isV2 && getenv("ANR_TEST_LOW_DM");
-    const unsigned rw = lowDm ? w / 2 : w;
-    const unsigned rh = lowDm ? h / 2 : h;
+    // Exercise the game's 720p depth/motion and 1080p output with MetalFX's minimum usages.
+    const bool renderOnly = isV2 && getenv("ANR_TEST_RENDER_ONLY");
+    const unsigned rw = renderOnly ? w * 2 / 3 : lowDm ? w / 2 : w;
+    const unsigned rh = renderOnly ? h * 2 / 3 : lowDm ? h / 2 : h;
     MTLFXFrameInterpolatorDescriptor *d=[MTLFXFrameInterpolatorDescriptor new];d.inputWidth=rw;d.inputHeight=rh;d.outputWidth=w;d.outputHeight=h;
     const bool testHdr=getenv("ANR_TEST_HDR")!=nullptr;
     const bool testSdr=!testHdr&&getenv("ANR_TEST_SDR")!=nullptr;
@@ -91,7 +94,7 @@ int main(int argc,char **argv){@autoreleasepool{try{
         need(!metal4, "CPU benchmark uses the classic MetalFX command encoder");
         constexpr unsigned warmups = 8;
         constexpr unsigned samples = 96;
-        std::vector<double> cpuMs;
+        std::vector<double> cpuMs, gpuMs;
         for (unsigned i = 0; i < warmups + samples; ++i) { @autoreleasepool {
             auto command = [q commandBuffer];
             const auto start = std::chrono::steady_clock::now();
@@ -100,10 +103,13 @@ int main(int argc,char **argv){@autoreleasepool{try{
             [command commit];
             [command waitUntilCompleted];
             need(command.status == MTLCommandBufferStatusCompleted, "benchmark GPU failure");
+            if (i >= warmups) gpuMs.push_back((command.GPUEndTime - command.GPUStartTime) * 1000.0);
             if (i >= warmups) cpuMs.push_back(std::chrono::duration<double, std::milli>(end - start).count());
         }}
         fsr4_anr_get_status(&s);
         need(s.active && s.generated == 1 + warmups + samples, "benchmark hit a fallback or re-primed");
+        std::sort(gpuMs.begin(), gpuMs.end());
+        std::printf("ANR live GPU: %.6f ms median\n", (gpuMs[samples / 2 - 1] + gpuMs[samples / 2]) * 0.5);
         std::sort(cpuMs.begin(), cpuMs.end());
         const double median = (cpuMs[samples / 2 - 1] + cpuMs[samples / 2]) * 0.5;
         std::printf("ANR live CPU encode: %.6f ms median (%u frames, %ux%u, %s)\n",
@@ -297,6 +303,16 @@ int main(int argc,char **argv){@autoreleasepool{try{
     check.rw=rw;check.uw=w;check.rh=rh;check.uh=h;check.nearPlane=.1f;check.farPlane=1000;
     check.motionScaleX=check.motionScaleY=1;check.colorEncoding=testHdr?0:testSdr?1:2;check.uiComposited=1;
     check.colorIsSrgbView = check.outputIsSrgbView = check.uiIsSrgbView = testSrgbView;
+    if (renderOnly) {
+        check.output=(__bridge void*)prev;
+        need(!fsr4_anr_encode_frame(&check),"a read-only output was accepted");
+        fsr4_anr_get_status(&s);need(strstr(s.reason,"FG output requires"),"missing output diagnostic");
+        check.output=(__bridge void*)out;
+        check.color=(__bridge void*)out;
+        need(!fsr4_anr_encode_frame(&check),"an unreadable color texture was accepted");
+        fsr4_anr_get_status(&s);need(strstr(s.reason,"FG color is not shader-readable"),"missing color diagnostic");
+        check.color=(__bridge void*)c;
+    }
     auto shortUI=texture(device,w/2,h,colorFormat);check.ui=(__bridge void*)shortUI;
     need(fsr4_anr_encode_frame(&check)==0,"UI extent mismatch was accepted");
     fsr4_anr_get_status(&s);need(strstr(s.reason,"UI texture extent/device mismatch"),"UI extent diagnostic missing");

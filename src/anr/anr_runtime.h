@@ -31,13 +31,14 @@ struct StageProfile {
     double gpuMs = 0.0;
 };
 
-// Optional synchronous helper dispatches on the same compute encoder as inference.
-// Helpers bind their own resources but do not insert barriers or end the encoder.
+// Compute helpers share the inference encoder. A render export owns its encoder.
 struct FrameExtras {
     id<MTLFence> fence = nil;
     void (^import)(id encoder) = nil;
     // Synchronous, after CPU upload/import and before the first pair dispatch.
     void (^beforePair)(id encoder, id<MTLBuffer> hardFrame) = nil;
+    // Runs between compute encoders, before phase two can reuse the generated image.
+    bool (^renderFirst)(void) = nil;
     void (^exportPhase)(id encoder, unsigned phaseIndex) = nil;
     void (^retire)(id encoder) = nil;
 };
@@ -75,8 +76,7 @@ public:
     bool encode_interpolation_classic(id<MTLCommandBuffer> command, double phase,
                                       id<MTLTexture> output, std::string &error);
 
-    // Coalesced single-encoder pair + 1..2 phase interpolation (avoids inter-encoder
-    // queue barriers between pair and phase, and between phase 1/3 and 2/3 in 3x mode).
+    // Pair and interpolation phases share a compute encoder unless a render export splits them.
     bool encode_frame(id<MTL4CommandBuffer> command, id<MTLTexture> color,
                       id<MTLTexture> depth, id<MTLTexture> motion,
                       const void *frame, size_t frameBytes,

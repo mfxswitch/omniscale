@@ -678,12 +678,15 @@ struct Runtime::Impl {
                 }
                 ++stageIdx;
             }
-            if (batch.exportPhase >= 0 && extras.exportPhase) {
+            if (batch.exportPhase == 0 && extras.renderFirst) {
+                closeEncoder();
+                if (!extras.renderFirst()) return fail(error, "ANR render export encoder unavailable");
+            } else if (batch.exportPhase >= 0 && extras.exportPhase) {
                 if (!beginDispatch(true, false)) return false;
                 extras.exportPhase(encoder, unsigned(batch.exportPhase));
             }
         }
-        if (extras.fence) {
+        if (extras.fence && encoder) {
             if (metal4) [(id<MTL4ComputeCommandEncoder>)encoder updateFence:extras.fence afterEncoderStages:MTLStageDispatch];
             else [(id<MTLComputeCommandEncoder>)encoder updateFence:extras.fence];
         }

@@ -405,6 +405,8 @@ build/anr_tools/anr_ui_test: tests/anr/anr_ui_test.mm src/anr/anr_live.h build/a
 	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc $< $(FRAMEWORKS) -o $@
 
 test-anr-motion: build/anr_tools/anr_motion_test
+	ANR_TEST_RENDER_ONLY=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" classic
+	ANR_TEST_RENDER_ONLY=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
 	$< "$(CURDIR)" "$(ANR_RUNTIME)" classic
 	$< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
 
@@ -417,6 +419,8 @@ test-anr-live: build/anr_tools/anr_live_test
 	$< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
 	ANR_TEST_HDR=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" classic
 	ANR_TEST_HDR=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
+	ANR_TEST_RENDER_ONLY=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" classic
+	ANR_TEST_RENDER_ONLY=1 $< "$(CURDIR)" "$(ANR_RUNTIME)" metal4
 
 test-anr-startup:
 	python3 -m unittest discover -s tests/anr -p test_anr_startup.py

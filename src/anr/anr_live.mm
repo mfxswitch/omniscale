@@ -79,6 +79,7 @@ struct View {
     id<MTLDevice> device = nil;
     std::unique_ptr<anr::Runtime> runtime;
     id<MTLTexture> color = nil, depth = nil, motion = nil, generated = nil;
+    id<MTLRenderPipelineState> renderExport = nil;
     id<MTLComputePipelineState> pipelines[kHelpers] = {};
     id<MTLBuffer> fits = nil, uiHistory = nil, slopes = nil, luma = nil, cutCells = nil;
     FrameSlot slots[kFrameSlots];
@@ -520,6 +521,13 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
             return {};
         }
     }
+    MTLRenderPipelineDescriptor *render = [MTLRenderPipelineDescriptor new];
+    render.vertexFunction = [library newFunctionWithName:@"anr_present_vs"];
+    render.fragmentFunction = [library newFunctionWithName:@"anr_export_fs"];
+    render.colorAttachments[0].pixelFormat = outputFmt;
+    if (render.vertexFunction && render.fragmentFunction)
+        v->renderExport = [v->device newRenderPipelineStateWithDescriptor:render error:&metalError];
+
     const char *cuts = getenv("FSR4_ANR_SCENE_CUT");
     v->sceneCut = v->runtime->is_v2() && (!cuts || strcmp(cuts, "0") != 0);
     if (v->sceneCut) {
@@ -743,6 +751,65 @@ void encode_helper(View &v, id encoder, bool metal4, Helper pass,
     }
 }
 
+// MetalFX only requests render-target usage on the game's output texture.
+bool render_export(View &v, id command, bool metal4, id<MTLTexture> color, id<MTLTexture> ui,
+                   id<MTLTexture> output, unsigned x, unsigned y, id<MTLFence> finalFence) {
+    auto &slot = v.slots[v.activeSlot];
+    const bool full = output.width == v.width && output.height == v.height;
+    auto configure = [&](MTLRenderPassColorAttachmentDescriptor *attachment) {
+        attachment.texture = output;
+        attachment.loadAction = full ? MTLLoadActionDontCare : MTLLoadActionLoad;
+        attachment.storeAction = MTLStoreActionStore;
+    };
+    id<MTL4RenderCommandEncoder> modern = nil;
+    id<MTLRenderCommandEncoder> classic = nil;
+    if (metal4) {
+        auto pass = [MTL4RenderPassDescriptor new];
+        configure(pass.colorAttachments[0]);
+        modern = [(id<MTL4CommandBuffer>)command renderCommandEncoderWithDescriptor:pass];
+        if (!modern) return false;
+        [modern barrierAfterQueueStages:MTLStageAll beforeStages:MTLStageFragment visibilityOptions:MTL4VisibilityOptionDevice];
+    } else {
+        auto pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        configure(pass.colorAttachments[0]);
+        classic = [(id<MTLCommandBuffer>)command renderCommandEncoderWithDescriptor:pass];
+        if (!classic) return false;
+    }
+    auto args = slot.args[(unsigned)Helper::Export];
+    auto buffer = [&](unsigned i, id<MTLBuffer> b, NSUInteger offset) {
+        if (metal4) [args setAddress:b.gpuAddress + offset atIndex:i];
+        else [classic setFragmentBuffer:b offset:offset atIndex:i];
+    };
+    auto texture = [&](unsigned i, id<MTLTexture> t) {
+        if (metal4) [args setTexture:t.gpuResourceID atIndex:i];
+        else [classic setFragmentTexture:t atIndex:i];
+    };
+    buffer(0, slot.constants, 0);
+    buffer(2, slot.completion, kVoteOffset);
+    buffer(5, v.slopes ?: slot.completion, 0);
+    buffer(6, slot.completion, kCutOffset);
+    texture(0, v.generated);
+    texture(2, color);
+    texture(3, ui ?: color);
+    if (metal4) [modern setArgumentTable:args atStages:MTLRenderStageFragment];
+    MTLScissorRect rect = {x, y, v.width, v.height};
+    auto draw = [&](auto enc) {
+        [enc setRenderPipelineState:v.renderExport];
+        [enc setScissorRect:rect];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    };
+    if (metal4) {
+        draw(modern);
+        if (finalFence) [modern updateFence:finalFence afterEncoderStages:MTLStageFragment];
+        [modern endEncoding];
+    } else {
+        draw(classic);
+        if (finalFence) [classic updateFence:finalFence afterStages:MTLRenderStageFragment];
+        [classic endEncoding];
+    }
+    return true;
+}
+
 void update_slot_residency(FrameSlot &slot, id<MTLTexture> c, id<MTLTexture> d, id<MTLTexture> m,
                            id<MTLTexture> o, id<MTLTexture> ui, View &v) {
     id objs[] = {c, d, m, o, v.color, v.depth, v.motion, v.generated, slot.constants, slot.completion,
@@ -824,13 +891,13 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
             if (ui.device != device || ui.textureType != MTLTextureType2D || ui.width != f.uw || ui.height != f.uh) {
                 return reject("ANR: UI texture extent/device mismatch; keeping MetalFX");
             }
+            if (ui == output) return reject("ANR: UI aliases FG output; keeping MetalFX");
             if (!(ui.usage & MTLTextureUsageShaderRead)) {
                 return reject("ANR: UI texture must be shader-readable; keeping MetalFX");
             }
             if (!ui_format_matches(ui.pixelFormat, output.pixelFormat)) {
                 return reject("ANR: UI and scene color formats differ; keeping MetalFX");
             }
-            if (ui == output) return reject("ANR: UI aliases FG output; keeping MetalFX");
             if (color == output) return reject("ANR: scene aliases FG output during UI recomposition; keeping MetalFX");
             if (!f.uiComposited && (ui.pixelFormat == MTLPixelFormatRGB9E5Float || ui.pixelFormat == MTLPixelFormatRG11B10Float)) {
                 return reject("ANR: separate UI overlay needs an alpha channel; keeping MetalFX");
@@ -848,10 +915,12 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
         if (motion.pixelFormat != MTLPixelFormatRG16Float && motion.pixelFormat != MTLPixelFormatRG32Float) {
             return reject("ANR: motion format unsupported");
         }
-        if (!(output.usage & MTLTextureUsageShaderWrite) || !(color.usage & MTLTextureUsageShaderRead)
-            || !(depth.usage & MTLTextureUsageShaderRead) || !(motion.usage & MTLTextureUsageShaderRead)) {
-            return reject("ANR: FG texture shader usage flags unavailable");
-        }
+        const bool renderOutput = !(output.usage & MTLTextureUsageShaderWrite);
+        if (renderOutput && !(output.usage & MTLTextureUsageRenderTarget))
+            return reject("ANR: FG output requires render-target or shader-write usage");
+        if (!(color.usage & MTLTextureUsageShaderRead)) return reject("ANR: FG color is not shader-readable");
+        if (!(depth.usage & MTLTextureUsageShaderRead)) return reject("ANR: FG depth is not shader-readable");
+        if (!(motion.usage & MTLTextureUsageShaderRead)) return reject("ANR: FG motion is not shader-readable");
 
         const std::string directory = runtime_path(f.uw, f.uh);
         if (directory.empty()) {
@@ -899,6 +968,7 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
         }
 
         View &v = *view;
+        if (renderOutput && !v.renderExport) return reject("ANR: FG render export pipeline unavailable");
         v.rw = f.rw;
         v.rh = f.rh;
         read_ui_stats(v);
@@ -972,7 +1042,9 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
             && motion.pixelFormat == MTLPixelFormatRG16Float && (fullDm || (renderDm && v.nativeRenderDm));
         const bool importColor = !directColor && !precomposited;
         const bool importDM = !directDM || importColor;
-        const bool directNativeTarget = !ui && colorNative && !f.outputIsSrgbView
+        // V.B20's trust_pulls_image reads the partially reconstructed output to fill holes.
+        const bool directNativeTarget = !renderOutput && (!isV2 || (output.usage & MTLTextureUsageShaderRead))
+            && !ui && colorNative && !f.outputIsSrgbView
             && !f.outputOffsetX && !f.outputOffsetY && output.width == f.uw && output.height == f.uh
             && format_matches_v2_native(output.pixelFormat, v.runtime->encoding());
         const bool directExport = directNativeTarget && !v.sceneCut;
@@ -1072,6 +1144,12 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
                     helper_barrier(enc, metal4);
                     run(Helper::Decide);
                 }
+            };
+        }
+        if (renderOutput) {
+            extras.renderFirst = ^bool {
+                return render_export(v, command, metal4, color, ui, output, f.outputOffsetX, f.outputOffsetY,
+                                     phaseCount == 1 ? fence : nil);
             };
         }
         if (directCutExport) {

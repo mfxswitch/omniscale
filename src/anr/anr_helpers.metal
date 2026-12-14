@@ -306,13 +306,9 @@ kernel void anr_ui_history_convert(constant AnrConvert &p [[buffer(0)]], device 
     }
 }
 
-kernel void anr_export(constant AnrConvert &p [[buffer(0)]], device const uint *votes [[buffer(2)]],
-                       device const half *slopes [[buffer(5)]], device const uint &cut [[buffer(6)]],
-                       texture2d<float, access::read> generated [[texture(0)]],
-                       texture2d<float, access::write> output [[texture(1)]],
-                       texture2d<float, access::read> color [[texture(2)]],
-                       texture2d<float, access::read> ui [[texture(3)]], uint2 pos [[thread_position_in_grid]]) {
-    if (any(pos >= uint2(p.width, p.height))) return;
+inline float4 anr_export_pixel(constant AnrConvert &p, device const uint *votes,
+                               device const half *slopes, uint cut, texture2d<float, access::read> generated,
+                               texture2d<float, access::read> color, texture2d<float, access::read> ui, uint2 pos) {
     uint enc = p.encoding & 3u;
     uint mode = p.uiMode & 255u;
     float3 rgb;
@@ -355,7 +351,25 @@ kernel void anr_export(constant AnrConvert &p [[buffer(0)]], device const uint *
     }
     if (p.qMax > 0.f) rgb = round(saturate(rgb) * p.qMax) / p.qMax;
     if (p.outputSrgb && enc == 1u) rgb = srgb_decode(rgb);
-    output.write(float4(rgb, 1), pos + uint2(p.outputX, p.outputY));
+    return float4(rgb, 1);
+}
+
+kernel void anr_export(constant AnrConvert &p [[buffer(0)]], device const uint *votes [[buffer(2)]],
+                       device const half *slopes [[buffer(5)]], device const uint &cut [[buffer(6)]],
+                       texture2d<float, access::read> generated [[texture(0)]],
+                       texture2d<float, access::write> output [[texture(1)]],
+                       texture2d<float, access::read> color [[texture(2)]],
+                       texture2d<float, access::read> ui [[texture(3)]], uint2 pos [[thread_position_in_grid]]) {
+    if (any(pos >= uint2(p.width, p.height))) return;
+    output.write(anr_export_pixel(p, votes, slopes, cut, generated, color, ui, pos), pos + uint2(p.outputX, p.outputY));
+}
+
+fragment float4 anr_export_fs(float4 position [[position]], constant AnrConvert &p [[buffer(0)]],
+                              device const uint *votes [[buffer(2)]], device const half *slopes [[buffer(5)]],
+                              device const uint &cut [[buffer(6)]], texture2d<float, access::read> generated [[texture(0)]],
+                              texture2d<float, access::read> color [[texture(2)]], texture2d<float, access::read> ui [[texture(3)]]) {
+    uint2 pos = uint2(position.xy) - uint2(p.outputX, p.outputY);
+    return anr_export_pixel(p, votes, slopes, cut, generated, color, ui, pos);
 }
 
 // Fast scene-cut-only fixup for direct-to-output native export: exits on line 1 on non-cut frames.
