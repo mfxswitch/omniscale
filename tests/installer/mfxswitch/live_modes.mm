@@ -171,6 +171,57 @@ int main(int argc, char **argv) {
             printf("Process-only model, system and follow-manager selection passed\n");
             require(![outputs[@"full"] isEqual:outputs[@"V4"]], "Full and V4 produced identical output");
             require(![outputs[@"full"] isEqual:outputs[@"lite"]], "Full and Lite produced identical output");
+            if ([MTLFXTemporalScalerDescriptor supportsMetal4FX:dev] && [dev queryTimestampFrequency]) {
+                auto compiler = [dev newCompilerWithDescriptor:[MTL4CompilerDescriptor new] error:nil];
+                auto scaler = [d newTemporalScalerWithDevice:dev compiler:compiler];
+                require(scaler != nil, "Metal 4 temporal scaler unavailable");
+                scaler.colorTexture = in.color; scaler.depthTexture = in.depth;
+                scaler.motionTexture = in.motion; scaler.outputTexture = output;
+                scaler.inputContentWidth = w; scaler.inputContentHeight = h;
+                scaler.preExposure = 1; scaler.depthReversed = YES;
+                scaler.motionVectorScaleX = 1; scaler.motionVectorScaleY = 1;
+                Mtl4 m;
+                mtl4_open(m, dev);
+                auto residency = [dev newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:nil];
+                for (id<MTLTexture> tex in @[in.color, in.depth, in.motion, output]) [residency addAllocation:tex];
+                [residency commit];
+                auto allocator = [dev newCommandAllocator];
+                auto cb = [dev newCommandBuffer];
+                auto feedback = dispatch_semaphore_create(0);
+                for (const char *model : {"system", "mfx.amd.fsr.4.1.2"}) {
+                    require(api->selectUpscalerModel(nullptr, model), "Metal 4 selection");
+                    bool configured = !strcmp(model, "system");
+                    for (int i = 0; i < 48; ++i) { @autoreleasepool {
+                        scaler.reset = i == 0;
+                        [allocator reset];
+                        [cb beginCommandBufferWithAllocator:allocator];
+                        [cb useResidencySet:residency];
+                        [scaler encodeToCommandBuffer:cb];
+                        [cb endCommandBuffer];
+                        id<MTL4CommandBuffer> buffers[] = {cb};
+                        if (configured) {
+                            auto options = [MTL4CommitOptions new];
+                            [options addFeedbackHandler:^(id<MTL4CommitFeedback> result) {
+                                if (result.error) NSLog(@"Metal 4 frame %d: %@", i, result.error);
+                                else dispatch_semaphore_signal(feedback);
+                            }];
+                            [m.queue commit:buffers count:1 options:options];
+                            require(!dispatch_semaphore_wait(feedback, dispatch_time(DISPATCH_TIME_NOW, 5*NSEC_PER_SEC)),
+                                    "missing Metal 4 host feedback");
+                        } else {
+                            [m.queue commit:buffers count:1];
+                            [m.queue signalEvent:m.event value:++m.value];
+                            require([m.event waitUntilSignaledValue:m.value timeoutMS:5000], "Metal 4 timeout");
+                        }
+                        usleep(16000);
+                    }}
+                    uint64_t fields[9] = {};
+                    NSData *record = [NSData dataWithContentsOfFile:[cache stringByAppendingPathComponent:file]];
+                    [record getBytes:fields length:sizeof(fields)];
+                    printf("Metal 4 %s: %llu FPS, sampled GPU %.3f ms\n", model, fields[2], fields[4]/1e6);
+                    require(fields[2] && !fields[3] && fields[4] && fields[4] < 1000000000, "invalid Metal 4 timing");
+                }
+            }
 #endif
             return 0;
         } catch (const std::exception &e) {

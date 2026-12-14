@@ -160,11 +160,15 @@ generated frames and counts encodes, so it can differ from presentation FPS.
 A gap longer than 100 ms and five normal frame intervals starts a new window.
 A brief transition retains the last stable reading while the window fills.
 
-On supported classic Metal command buffers the hook samples compute passes
-inside the upscale at most 20 times per second. The GPU cost is the mean of
-completed samples in the same window, excluding unrelated game passes.
-It includes any stalls during those passes. The readout omits this number
-when timestamps are unavailable, including Metal 4 command buffers.
+The hook samples upscaling GPU time at most 20 times per second. Classic Metal
+uses compute pass counters. On Metal 4, the hook writes timestamps immediately
+before and after encoding the upscale. It observes queue commits to signal a
+private shared event for sampled buffers, leaving the game's commit options
+and feedback handlers intact. The event allows asynchronous counter readback.
+
+The readout averages completed samples in the same trailing window. It can
+include GPU stalls during the upscale. If timestamps are unavailable, the
+manager still shows resolution and FPS.
 
 Each managed hook locks a private per-process record in
 `~/Library/Caches/fsr4-native-macos/activity-v1`. The shared record starts with
