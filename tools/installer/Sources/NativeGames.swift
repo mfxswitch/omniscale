@@ -117,12 +117,20 @@ enum NativeGames {
     static func notProtonGames(_ steam: URL = steam, scanForDLSS: Bool = true) -> [NotProtonGame] {
         guard let tools = compatibilityTools(steam) else { return [] }
         var seen = Set<String>()
+        var builtIn = [String: Bool]()
         return installations(steam).compactMap { id, file, install -> NotProtonGame? in
             guard let tool = tools[id], isNotProtonTool(tool),
                   id != "0", FileManager.default.fileExists(atPath: install.path),
                   seen.insert(id).inserted else { return nil }
+            if builtIn[tool] == nil {
+                let runner = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
+                    .appendingPathComponent(tool).appendingPathComponent("run")
+                builtIn[tool] = !tool.contains("/") &&
+                    (try? String(contentsOf: runner, encoding: .utf8))?.contains("np_mfxswitch()") == true
+            }
             return NotProtonGame(id: id, name: fields(file, "name").first ?? install.lastPathComponent,
-                                 installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install))
+                                 installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install),
+                                 builtInMFXSwitch: builtIn[tool] == true)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

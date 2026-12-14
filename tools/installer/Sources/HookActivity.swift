@@ -5,7 +5,7 @@ enum SteamSetupRoute: UInt32, Sendable {
     case native = 1, notProton = 2
 
     func key(_ id: String) -> String {
-        (self == .native ? "nativeSteamLoaded." : "notProtonLoaded.") + id
+        (self == .native ? "nativeSteamLoaded." : "notProtonMFXSwitchLoaded.") + id
     }
 
     func confirmed(_ id: String, options: String, defaults: UserDefaults = .standard) -> Bool {

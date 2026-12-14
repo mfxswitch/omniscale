@@ -8,7 +8,7 @@ trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
 xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/main.swift -o "$home/check"
-for route in plugin native; do
+for route in plugin builtin native; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" TEST_STEAM_ROUTE="$route" "$home/check" "$home" \
         "$app/Contents/Resources/NativeRuntime" full
 done

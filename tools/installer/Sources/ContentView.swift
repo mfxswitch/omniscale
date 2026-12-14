@@ -37,6 +37,7 @@ struct ContentView: View {
             }
             Divider()
             Form {
+                NotProtonSection(plugin: plugin)
                 HookActivitySection(activity: activity)
                 librarySection
                 if overrides.canMakeDefault {
@@ -58,7 +59,6 @@ struct ContentView: View {
                     Text("The default path is occupied by a file or folder. It will be left alone.")
                 }
                 if let failure = overrides.failure { Text(failure).foregroundStyle(.red) }
-                NotProtonSection(plugin: plugin)
             }
             .formStyle(.grouped)
         }
@@ -288,7 +288,7 @@ struct ContentView: View {
                            plugin: plugin.state, steamConfirmed: library.confirmedGames.contains(item.id)) {
         case .setup:
             Button("Setup") {
-                if case .notProton(let game) = item, plugin.supported, plugin.state == .installed {
+                if case .notProton(let game) = item, plugin.ready(game) {
                     plugin.error = nil
                     launchGuide = game
                 } else { openSetup(item) }
@@ -302,7 +302,7 @@ struct ContentView: View {
                     if game.steamID != nil { library.playInSteam(game) }
                     else { library.play(game) }
                 case .notProton(let game):
-                    if !plugin.play(game) && (!plugin.supported || plugin.state != .installed) {
+                    if !plugin.play(game) && !plugin.ready(game) {
                         openSetup(item)
                     }
                 case .bottle: break
@@ -326,7 +326,7 @@ struct ContentView: View {
         case .mac: 310
         case .bottle: 520
         case .notProton(let game):
-            (plugin.supported && plugin.state == .installed ? 310 : 450) + (game.dlssDetected ? 0 : 96)
+            (plugin.ready(game) ? 380 : 520) + (game.dlssDetected ? 0 : 96)
         }
     }
 
@@ -364,7 +364,7 @@ struct ContentView: View {
             .formStyle(.grouped)
             HStack {
                 Spacer()
-                if let launching, plugin.state == .installed && plugin.supported {
+                if let launching, plugin.ready(launching) {
                     Button("Cancel", role: .cancel) { launchGuide = nil }.keyboardShortcut(.cancelAction)
                     Button("Launch") {
                         if plugin.play(launching) { launchGuide = nil }

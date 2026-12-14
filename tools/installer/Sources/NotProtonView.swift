@@ -12,13 +12,18 @@ final class NotProtonController {
 
     var canUninstall: Bool { state == .installed || state == .repair }
 
+    func ready(_ game: NotProtonGame) -> Bool {
+        game.ready(supported: supported, state: state)
+    }
+
     private var plugin: NotProtonPlugin {
-        NotProtonPlugin(home: FileManager.default.homeDirectoryForCurrentUser, launch: library.launch)
+        NotProtonPlugin(home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
     func refresh() {
-        let current = plugin.state
-        state = current
+        let installer = plugin
+        state = installer.state
+        replacement = state == .conflict ? installer.replacement : nil
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.notproton.NotProton")
         let version = url.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
         let tools = NativeGames.steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
@@ -33,7 +38,7 @@ final class NotProtonController {
     @discardableResult
     func play(_ game: NotProtonGame) -> Bool {
         refresh()
-        guard supported, state == .installed else { return false }
+        guard ready(game) else { return false }
         guard let url = game.launchURL, NativeGames.notProtonGames(scanForDLSS: false).contains(where: { $0.id == game.id }),
               NSWorkspace.shared.open(url) else {
             error = String(localized: "Could not open Steam.")
@@ -44,7 +49,17 @@ final class NotProtonController {
         return true
     }
 
-    func change(remove: Bool = false) {
+    private(set) var replacement: [URL: Data]?
+
+    func revealConflict() {
+        NSWorkspace.shared.activateFileViewerSelecting([plugin.conflictLocation])
+    }
+
+    enum Change: Sendable, Equatable {
+        case install, remove, removeLegacy, replace([URL: Data])
+    }
+
+    func change(_ action: Change = .install) {
         guard !busy else { return }
         let installer = plugin
         busy = true
@@ -53,9 +68,14 @@ final class NotProtonController {
             defer { busy = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    if remove { try installer.remove() } else { try installer.install() }
+                    switch action {
+                    case .install: try installer.install()
+                    case .remove: try installer.remove()
+                    case .removeLegacy: try installer.removeLegacy()
+                    case .replace(let files): try installer.replace(files)
+                    }
                 }.value
-                if remove {
+                if action == .remove {
                     for game in library.notProtonGames {
                         UserDefaults.standard.removeObject(forKey: SteamSetupRoute.notProton.key(game.id))
                     }
@@ -73,6 +93,7 @@ final class NotProtonController {
 struct NotProtonSection: View {
     let plugin: NotProtonController
     var game: NotProtonGame? = nil
+    @State private var pending: [URL: Data]?
 
     var body: some View {
         if let game {
@@ -85,25 +106,30 @@ struct NotProtonSection: View {
                     }
                 }
             }
-            if !plugin.supported || plugin.state != .installed {
+            if !plugin.ready(game) {
                 Section("NotProton") {
-                    if plugin.supported && plugin.state != .conflict {
-                        Text("Install the FSR 4 plugin once, then enable it separately for each game in Steam.")
+                    if plugin.supported && plugin.state == .absent {
+                        Text("Install the shared MFXSwitch plugin once, then enable it for each game in Steam.")
                     }
                     installationControls
                 }
             }
-            if plugin.supported && plugin.state != .conflict {
-                Section("Enable FSR 4 in Steam") {
+            if (game.builtInMFXSwitch || plugin.supported) && plugin.state != .conflict {
+                Section("Enable MFXSwitch in Steam") {
                     step(1, Text("In your Steam Library, right-click \(game.name) and choose **Properties**."))
                     step(2, Text("Select **Compatibility** and scroll all the way to the bottom."))
-                    step(3, Text("Under **FSR4Mac**, turn on **FSR 4**."))
+                    if game.builtInMFXSwitch {
+                        step(3, Text("Leave **Use the default MFXSwitch provider** enabled. Turn off any separate provider plugin."))
+                    } else {
+                        step(3, Text("Under **MFXSwitch**, turn on **Use default provider**."))
+                    }
+                    Text("To use FSR4Mac, select MFXSwitch → Make Default in the app menu.")
                 }
             }
-            if plugin.state == .installed && plugin.supported, let error = plugin.error {
+            if plugin.ready(game), let error = plugin.error {
                 Text(error).foregroundStyle(.red)
             }
-        } else if plugin.state == .repair && plugin.supported {
+        } else if plugin.state == .conflict || (plugin.state == .repair && plugin.supported) {
             Section("NotProton") {
                 installationControls
             }
@@ -121,28 +147,46 @@ struct NotProtonSection: View {
 
     @ViewBuilder
     private var installationControls: some View {
-        if !plugin.supported {
+        if plugin.state == .conflict {
+            HStack {
+                Label("Unrecognized NotProton plugin", systemImage: "exclamationmark.triangle")
+                Spacer()
+                Button("Show in Finder") { plugin.revealConflict() }
+                if let files = plugin.replacement {
+                    Button("Replace Plugin…") { pending = files }
+                }
+            }
+            .disabled(plugin.busy)
+            .alert("Replace the unrecognized NotProton plugin?", isPresented: Binding(
+                get: { pending != nil }, set: { if !$0 { pending = nil } }
+            ), presenting: pending) { files in
+                Button("Replace Plugin", role: .destructive) { plugin.change(.replace(files)) }
+                Button("Cancel", role: .cancel) {}
+            } message: { files in
+                let names = files.keys.map(\.lastPathComponent).sorted().joined(separator: ", ")
+                Text("FSR4Mac will back up \(names) in the same folder and install the included MFXSwitch plugin for all NotProton games.")
+            }
+            if plugin.replacement == nil {
+                Text("Existing plugin files are unmanaged. No files were changed.")
+            }
+        } else if plugin.state == .repair && (game?.builtInMFXSwitch == true ||
+            (!plugin.library.notProtonGames.isEmpty && plugin.library.notProtonGames.allSatisfy(\.builtInMFXSwitch))) {
+            Button("Remove Legacy Plugin") { plugin.change(.removeLegacy) }.disabled(plugin.busy)
+        } else if !plugin.supported {
             Text("Install NotProton 1.3 or later to use the plugin.")
             Link("Get NotProton", destination: URL(string: "https://github.com/NotProtonNot/NotProton/releases")!)
-        }
-        if plugin.state == .conflict {
-            Text("Existing plugin files are unmanaged. No files were changed.")
         } else if plugin.supported {
             HStack {
                 if plugin.state == .repair {
-                    Text("FSR 4 plugin needs an update")
+                    Text("Replace the FSR 4 plugin with MFXSwitch")
                 } else {
-                    Text("FSR 4 plugin")
+                    Text("MFXSwitch plugin")
                 }
                 Spacer()
                 if plugin.busy { ProgressView().controlSize(.small) }
                 Button(plugin.state == .absent ? "Install Plugin" : "Update Plugin") { plugin.change() }
-                    .disabled(!plugin.library.launch.ready)
             }
             .disabled(plugin.busy)
-        }
-        if !plugin.library.launch.ready && plugin.state != .installed {
-            Text("The native runtime is missing. Rebuild the app with the native package.")
         }
         if let error = plugin.error { Text(error).foregroundStyle(.red) }
     }

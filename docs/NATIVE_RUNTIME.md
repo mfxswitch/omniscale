@@ -205,7 +205,7 @@ available through the [command-line workflow](ANR_RESEARCH.md).
 ## Mode selection
 
 The global preference is `~/Library/Application Support/fsr4-native-macos/override-mode`.
-The provider, Steam helper, direct launcher, managed NotProton runtime and new
+The provider (including through NotProton), Steam helper, direct launcher and new
 managed bottle installs read it at startup. A background directory watcher
 picks up atomic replacements of the preference file. At the next encode the
 hook consumes the in-memory mode, resets temporal history for each scaler
@@ -366,13 +366,17 @@ Default it on when a compatible, trusted runtime and a supported rendering
 path are present. Store explicit opt-outs independently from installation
 detection. Recheck at launch and keep the normal renderer if unavailable.
 
-- **NotProton** uses the [macOS library plugin format](https://github.com/NotProtonNot/NotProton/wiki/04-Get-Your-macOS-Library-Inside-of-the-Process).
-  The installer writes `~/Library/Application Support/notproton/plugins/60-fsr4-mac.conf`
-  and copies the universal runtime to `~/.local/share/fsr4-mac/notproton`.
-  The plugin uses the same runtime settings as the native launcher. NotProton
-  controls loading through its per-game switch. No Steam configuration edits or
-  persistent bottle changes are needed. The installer lists explicit NotProton
-  AppID mappings only. Default-tool assignments are ambiguous for Mac titles.
+- **NotProton** runners with built-in MFXSwitch support need no plugin.
+  For older plugin-capable runners, all providers can share
+  `~/Library/Application Support/notproton/plugins/60-mfxswitch.conf`
+  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. Keep the v1 descriptor
+  identical across forks and app releases. Only change its version when the
+  plugin itself changes. NotProton checks the two `requires` paths at launch
+  and injects the first existing `default/lib/libMFXSwitch.dylib` (user, then
+  machine). A broken user link can therefore fall through to the machine
+  default on older runners. Migration removes the recognized `60-fsr4-mac.conf`
+  and its marked private runtime. It leaves Steam preferences alone.
+  The installer lists explicit NotProton AppID mappings only.
 - **Recompiles and emulators** such as NxNative can keep their existing
   MetalFX Temporal renderer. Load the hook before the first scaler factory
   call and keep using the normal MetalFX descriptor and encode methods.

@@ -5,45 +5,67 @@ struct NotProtonGame: Identifiable, Sendable, Equatable {
     let name: String
     let installation: URL
     var dlssDetected = false
+    var builtInMFXSwitch = false
+    func ready(supported: Bool, state: NotProtonPlugin.State) -> Bool {
+        builtInMFXSwitch ? state == .absent || state == .installed : supported && state == .installed
+    }
+
     var launchURL: URL? {
         guard let number = UInt32(id), number > 0 else { return nil }
         return URL(string: "steam://rungameid/\(number)")
     }
 }
 
-/// Only the user plugin directory and our private runtime are managed here.
+/// One shared descriptor across providers. The private runtime is migration-only.
 /// Steam owns activation of the switch for each AppID.
 struct NotProtonPlugin: Sendable {
     let home: URL
-    let launch: NativeLaunch
     private let relative = ".local/share/fsr4-mac/notproton"
     private var fm: FileManager { .default }
     var root: URL { home.appendingPathComponent(relative) }
-    var config: URL { home.appendingPathComponent("Library/Application Support/notproton/plugins/60-fsr4-mac.conf") }
+    private var plugins: URL { home.appendingPathComponent("Library/Application Support/notproton/plugins") }
+    var config: URL { plugins.appendingPathComponent("60-mfxswitch.conf") }
+    var legacyConfig: URL { plugins.appendingPathComponent("60-fsr4-mac.conf") }
     private var marker: URL { root.appendingPathComponent(".fsr4-managed") }
     private var owned: Bool {
         (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false &&
         (try? String(contentsOf: marker, encoding: .utf8)) == "org.fsr4mac.notproton.v1"
     }
 
-    var configuration: Data { configuration(legacy: false, grouped: true) }
+    // Version the descriptor independently of any provider or app build.
+    // NotProton evaluates requires in order at game launch.
+    private static let version = 1
+    private static let prefix = "# MFXSwitch NotProton plugin v"
+    static let configuration = Data("""
+    \(prefix)\(version)
+    [NOTPROTON_MFXSWITCH_DEFAULT]
+    name = MFXSwitch
+    label = Use default provider
+    description = Load the default MFXSwitch provider for MetalFX.
+    group = MFXSwitch
+    inject = 1
+    requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
+    requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
+    env = MFXSWITCH_NOTPROTON=1
 
-    private func configuration(legacy: Bool, grouped: Bool = false) -> Data {
-        var settings = launch.environment([:]).filter { $0.key.hasPrefix("FSR4_") }
-        if legacy {
-            settings["FSR4_GLOBAL_MODE"] = nil
+    """.utf8)
+
+    // Freeze the old templates so migration works even without the old runtime.
+    private func oldConfiguration(mode: NativeMode? = nil, grouped: Bool = false) -> Data {
+        var settings = ["FSR4_ROOT": "~/\(relative)", "FSR4_REPLACE": "1", "FSR4_COMPILE": "0",
+                        "FSR4_PANEL": "0", "FSR4_RCAS": "0", "FSR4_SETTINGS": "none"]
+        if let mode {
+            settings["FSR4_PROFILE"] = mode.profile
+            if mode.profile != nil { settings["FSR4_VERSION"] = mode.version }
         } else {
             settings["FSR4_GLOBAL_MODE"] = "1"
-            settings["FSR4_PROFILE"] = nil
-            settings["FSR4_VERSION"] = nil
         }
-        settings["FSR4_ROOT"] = "~/\(relative)"
         let lines = settings.keys.sorted().map { "env = \($0)=\(settings[$0]!)" }
         let header = """
         [NOTPROTON_FSR4_MAC]
         name = FSR 4 for Mac
         label = FSR 4
-        description = Replace MetalFX Temporal with \(legacy ? "FSR 4 " + launch.mode.rawValue : "the mode selected in FSR4Mac"). Enable DLSS in supported games.
+        description = Replace MetalFX Temporal with \(mode.map { "FSR 4 " + $0.rawValue } ?? "the mode selected in FSR4Mac"). Enable DLSS in supported games.
         inject = 1
         requires = \(relative)/libfsr4hook.dylib
         """
@@ -52,75 +74,114 @@ struct NotProtonPlugin: Sendable {
     }
 
     enum State: Equatable { case absent, installed, repair, conflict }
-    var state: State {
-        let hasRoot = fm.fileExists(atPath: root.path)
+    // Treat dangling links and unreadable entries as occupied.
+    private func exists(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 || errno != ENOENT
+    }
+
+    private var legacyState: State {
+        let hasRoot = exists(root)
         if hasRoot && !owned { return .conflict }
-        guard fm.fileExists(atPath: config.path) else { return hasRoot ? .repair : .absent }
-        guard let bytes = try? Data(contentsOf: config) else { return .conflict }
-        if bytes != configuration {
-            for grouped in [true, false] {
-                let current = configuration(legacy: false, grouped: grouped)
-                let previous = String(decoding: current, as: UTF8.self)
-                    .replacingOccurrences(of: "the mode selected in FSR4Mac", with: "the selected launcher mode")
-                if bytes == current || bytes == Data(previous.utf8) { return .repair }
-            }
-            // Recognize older managed files for explicit update or removal.
-            for mode in [NativeMode.full, .lite] {
-                let candidate = NativeLaunch(contents: launch.contents, mode: mode)
-                if bytes == NotProtonPlugin(home: home, launch: candidate).configuration(legacy: true) {
-                    return .repair
-                }
-            }
-            return .conflict
+        guard exists(legacyConfig) else { return hasRoot ? .repair : .absent }
+        guard let bytes = regularFile(legacyConfig) else { return .conflict }
+        for grouped in [true, false] {
+            let current = oldConfiguration(grouped: grouped)
+            let previous = String(decoding: current, as: UTF8.self)
+                .replacingOccurrences(of: "the mode selected in FSR4Mac", with: "the selected launcher mode")
+            if bytes == current || bytes == Data(previous.utf8) { return .repair }
         }
-        guard owned, fm.isReadableFile(atPath: root.appendingPathComponent("libfsr4hook.dylib").path),
-              fm.fileExists(atPath: root.appendingPathComponent("build/runtime-msl-v1").path)
-        else { return .repair }
-        // An FSR4Mac update can replace the hook without changing the Steam config.
-        for file in ["libfsr4hook.dylib", "build/anr_helpers.metal"] {
-            let bundled = launch.root.appendingPathComponent(file).resolvingSymlinksInPath()
-            if fm.fileExists(atPath: bundled.path),
-               !fm.contentsEqual(atPath: bundled.path, andPath: root.appendingPathComponent(file).path) {
+        // Recognize older managed files for explicit update or removal.
+        for mode in [NativeMode.full, .lite] {
+            if bytes == oldConfiguration(mode: mode) {
                 return .repair
             }
         }
-        return .installed
+        return .conflict
+    }
+
+    private func regularFile(_ url: URL) -> Data? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    // Accept newer revisions with the same directives. A version comment alone
+    // cannot establish compatibility with an edited injection configuration.
+    private func compatible(_ data: Data) -> Bool {
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", maxSplits: 1)
+        guard lines.count == 2, lines[0].hasPrefix(Self.prefix),
+              let version = Int(lines[0].dropFirst(Self.prefix.count)), version >= Self.version else { return false }
+        return Self.configuration.drop(while: { $0 != 10 }).dropFirst().elementsEqual(lines[1].utf8)
+    }
+
+    var state: State {
+        let legacy = legacyState
+        guard exists(config) else { return legacy }
+        guard let data = regularFile(config), compatible(data) else { return .conflict }
+        return legacy == .absent ? .installed : legacy
+    }
+
+    var conflictLocation: URL {
+        if exists(root) && !owned { return root }
+        return legacyState == .conflict ? legacyConfig : config
+    }
+
+    // Capture the files shown at confirmation. Never move an unmanaged runtime,
+    // symlink, directory or unreadable file into a backup.
+    var replacement: [URL: Data]? {
+        guard !exists(root) || owned else { return nil }
+        var files = [URL: Data]()
+        if exists(config) {
+            guard let data = regularFile(config) else { return nil }
+            if !compatible(data) { files[config] = data }
+        }
+        if legacyState == .conflict {
+            guard let data = regularFile(legacyConfig) else { return nil }
+            files[legacyConfig] = data
+        }
+        return files.isEmpty ? nil : files
+    }
+
+    @discardableResult
+    func replace(_ approved: [URL: Data]) throws -> [URL] {
+        guard replacement == approved else { throw CocoaError(.fileWriteFileExists) }
+        var backups = [URL: URL]()
+        do {
+            for file in approved.keys {
+                let backup = file.appendingPathExtension(UUID().uuidString + ".bak")
+                try fm.moveItem(at: file, to: backup)
+                backups[file] = backup
+            }
+            try install()
+            return Array(backups.values)
+        } catch {
+            for (file, backup) in backups where !exists(file) {
+                try fm.moveItem(at: backup, to: file)
+            }
+            throw error
+        }
     }
 
     func install() throws {
-        guard launch.ready else { throw CocoaError(.fileReadNoSuchFile) }
         guard state != .conflict else { throw CocoaError(.fileWriteFileExists) }
-        let parent = root.deletingLastPathComponent()
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        try fm.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let stage = parent.appendingPathComponent(UUID().uuidString)
-        defer { try? fm.removeItem(at: stage) }
-        try fm.createDirectory(at: stage, withIntermediateDirectories: false)
-        for name in ["libfsr4hook.dylib", "build", "src", "third_party"] {
-            let source = launch.root.appendingPathComponent(name).resolvingSymlinksInPath()
-            if fm.fileExists(atPath: source.path) {
-                try fm.copyItem(at: source, to: stage.appendingPathComponent(name))
-            }
+        if !exists(config) {
+            try fm.createDirectory(at: plugins, withIntermediateDirectories: true)
+            try Self.configuration.write(to: config, options: .withoutOverwriting)
         }
-        try Data("org.fsr4mac.notproton.v1".utf8).write(to: stage.appendingPathComponent(marker.lastPathComponent))
-        let previous = parent.appendingPathComponent(UUID().uuidString)
-        let replacing = owned
-        if replacing { try fm.moveItem(at: root, to: previous) }
-        do {
-            try fm.moveItem(at: stage, to: root)
-            try configuration.write(to: config, options: .atomic)
-        } catch {
-            if owned { try? fm.removeItem(at: root) }
-            if replacing { try? fm.moveItem(at: previous, to: root) }
-            throw error
-        }
-        if replacing { try fm.removeItem(at: previous) }
+        try removeLegacy()
+    }
+
+    func removeLegacy() throws {
+        guard legacyState != .conflict else { throw CocoaError(.fileWriteFileExists) }
+        if exists(legacyConfig) { try fm.removeItem(at: legacyConfig) }
+        if owned { try fm.removeItem(at: root) }
     }
 
     func remove() throws {
         guard state != .conflict else { throw CocoaError(.fileWriteFileExists) }
-        if fm.fileExists(atPath: config.path) { try fm.removeItem(at: config) }
-        if owned { try fm.removeItem(at: root) }
+        try removeLegacy()
+        if exists(config) { try fm.removeItem(at: config) }
     }
 
     static func supportsPlugins(_ version: String) -> Bool {

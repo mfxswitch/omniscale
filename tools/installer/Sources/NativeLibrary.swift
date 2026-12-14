@@ -206,7 +206,8 @@ enum LibraryItem: Identifiable {
     func action(runtimeReady: Bool, supportsPlugins: Bool, plugin: NotProtonPlugin.State, steamConfirmed: Bool) -> Action {
         switch self {
         case .mac(let game): runtimeReady && !game.signing.unsupported && (game.steamID == nil || steamConfirmed) ? .launch : .setup
-        case .notProton: supportsPlugins && plugin == .installed && steamConfirmed ? .launch : .setup
+        case .notProton(let game):
+            steamConfirmed && game.ready(supported: supportsPlugins, state: plugin) ? .launch : .setup
         case .bottle(let bottle): bottle.installed ? .setup : .install
         }
     }

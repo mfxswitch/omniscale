@@ -241,8 +241,7 @@ typedef struct {
 } HookActivityRecord;
 
 static void identify_steam_game(HookActivityRecord *record) {
-    const char *root = getenv("FSR4_ROOT");
-    BOOL plugin = root && [@(root) hasSuffix:@"/.local/share/fsr4-mac/notproton"];
+    BOOL plugin = getenv("MFXSWITCH_NOTPROTON") || getenv("NOTPROTON_GAME_CWD");
     if (!plugin && !getenv("FSR4_STEAM_NATIVE")) return;
     record->steamRoute = plugin ? 2 : 1;
     const char *keys[] = {"STEAM_COMPAT_APP_ID", "SteamAppId", "SteamGameId"};

@@ -33,11 +33,16 @@ to see what the game requires.
 
 ## NotProton
 
-1. Use [NotProton 1.3 or later](https://github.com/NotProtonNot/NotProton/releases).
-   In FSR4Mac, click **Setup** next to the game and install or update the plugin if prompted.
-2. In Steam, open the game's **Properties → Compatibility**. Scroll **all the way
-   to the bottom** and turn on **FSR 4** under **FSR4Mac**.
-3. Launch from Steam and select **DLSS Super Resolution** in the game.
+1. In FSR4Mac, choose **MFXSwitch → Make Default** if you want to use this copy.
+   NotProton follows the selected provider when you launch the game.
+2. Click **Setup** next to the game. If prompted, remove the old FSR 4 plugin or
+   update it to the shared MFXSwitch plugin.
+3. In Steam, open **Properties → Compatibility** for the game.
+   On runners with built-in support, leave **Use the default MFXSwitch provider**
+   enabled and disable separate provider plugins. On older [NotProton 1.3 or later](https://github.com/NotProtonNot/NotProton/releases)
+   runners, enable **MFXSwitch → Use default provider**. The old FSR 4 switch
+   does not carry over.
+4. Launch from Steam and select **DLSS Super Resolution** in the game.
 
 ## CrossOver
 

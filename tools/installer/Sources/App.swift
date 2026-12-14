@@ -23,10 +23,10 @@ struct FSR4MacApp: App {
                     delegate.updateGameTitles(games)
                 }
                 .alert("Uninstall the NotProton plugin?", isPresented: $confirmUninstall) {
-                    Button("Uninstall", role: .destructive) { plugin.change(remove: true) }
+                    Button("Uninstall", role: .destructive) { plugin.change(.remove) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This removes the FSR 4 plugin for all NotProton games. Your games and NotProton will stay installed.")
+                    Text("This removes the plugin for all NotProton games and providers. Your games and NotProton will stay installed.")
                 }
                 .frame(minWidth: 600, minHeight: 560)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

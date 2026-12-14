@@ -329,7 +329,10 @@ do {
     write("RR", plugins.appendingPathComponent("nvngx_dlssd.dll"))
     check(NativeGames.notProtonGames(steam).first?.dlssDetected == false, "frame generation and RR alone do not confirm DLSS SR")
     write("SR", plugins.appendingPathComponent("NVNGX_DLSS.DLL"))
+    write("np_mfxswitch() { :; }", steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d/notproton-26.3/run"))
     let versioned = NativeGames.notProtonGames(steam)
+    check(versioned.first?.ready(supported: false, state: .absent) == true, "built-in support needs no plugin")
+    check(versioned.first?.ready(supported: true, state: .repair) == false, "legacy plugin takes precedence")
     check(versioned.first?.dlssDetected == true, "detect nested DLSS Super Resolution DLL case insensitively")
     check(NativeGames.notProtonGames(steam, scanForDLSS: false).first?.dlssDetected == false, "launch validation skips DLL scan")
     check(versioned.count == 1 && versioned.first?.launchURL?.absoluteString == "steam://rungameid/789",
@@ -364,52 +367,77 @@ do {
 // MARK: NotProton plugin lifecycle
 do {
     let home = scratch.appendingPathComponent("Fake Home")
-    let contents = scratch.appendingPathComponent("Plugin Test.app/Contents")
-    let full = NotProtonPlugin(home: home, launch: NativeLaunch(contents: contents, mode: .full))
-    let lite = NotProtonPlugin(home: home, launch: NativeLaunch(contents: contents, mode: .lite))
+    let full = NotProtonPlugin(home: home)
     check(!NotProtonPlugin.supportsPlugins("1.0.0") && NotProtonPlugin.supportsPlugins("1.3.0"), "plugin version gate")
-    check((try? full.install()) == nil && full.state == .absent, "reject missing runtime")
-    let frameworkHook = contents.appendingPathComponent("Frameworks/libMFXSwitch.dylib")
-    write("library", frameworkHook)
-    try FileManager.default.createDirectory(at: full.launch.root, withIntermediateDirectories: true)
-    try FileManager.default.createSymbolicLink(at: full.launch.hook, withDestinationURL: frameworkHook)
-    write("shader", full.launch.root.appendingPathComponent("build/runtime-msl-v1/a"))
-    write("device", full.launch.root.appendingPathComponent("iOS/Resources/Graphs/example"))
+    check(full.state == .absent, "fresh home")
     try full.install()
-    check(!exists(full.root.appendingPathComponent("iOS")), "Mac plugin excludes iOS SDK")
     let config = try String(contentsOf: full.config, encoding: .utf8)
-    check(full.state == .installed && config.contains("inject = 1") &&
-          config.contains("FSR4_REPLACE=1") && config.contains("FSR4_GLOBAL_MODE=1") && !config.contains("FSR4_PROFILE=") &&
-          !config.contains("DYLD_") && !config.contains(contents.path), "standalone plugin")
-    check(config.contains("group = FSR4Mac\n") && config.contains("label = FSR 4\n"), "branded Steam section")
-    write(config.replacingOccurrences(of: "the mode selected in FSR4Mac", with: "the selected launcher mode"), full.config)
-    check(full.state == .repair, "recognize earlier Steam description")
-    write(config.replacingOccurrences(of: "group = FSR4Mac\n", with: ""), full.config)
-    check(full.state == .repair, "recognize the previous ungrouped plugin")
+    let paths = config.components(separatedBy: "\n").filter { $0.hasPrefix("requires = ") }
+    check(paths == ["requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib",
+                    "requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib"],
+          "NotProton resolves user before machine at launch")
+    check(config.contains("inject = 1") && config.contains("plugin v1") && !config.contains("FSR4") &&
+          !config.contains(".app") && !exists(full.root), "shared config without a private runtime")
+    let moved = NotProtonPlugin(home: home)
+    let other = NativeLaunch(contents: scratch.appendingPathComponent("Other.app/Contents"), mode: .lite)
+    write("different build", other.hook)
+    write("new helper", other.root.appendingPathComponent("build/anr_helpers.metal"))
+    check(moved.state == .installed && full.state == .installed, "different app copies share the descriptor")
+    try moved.install()
+    try moved.remove()
+    let old = """
+    [NOTPROTON_FSR4_MAC]
+    name = FSR 4 for Mac
+    label = FSR 4
+    description = Replace MetalFX Temporal with the mode selected in FSR4Mac. Enable DLSS in supported games.
+    inject = 1
+    requires = .local/share/fsr4-mac/notproton/libfsr4hook.dylib
+    group = FSR4Mac
+    env = FSR4_COMPILE=0
+    env = FSR4_GLOBAL_MODE=1
+    env = FSR4_PANEL=0
+    env = FSR4_RCAS=0
+    env = FSR4_REPLACE=1
+    env = FSR4_ROOT=~/.local/share/fsr4-mac/notproton
+    env = FSR4_SETTINGS=none
+
+    """
+    write("org.fsr4mac.notproton.v1", full.root.appendingPathComponent(".fsr4-managed"))
+    write("modified", full.legacyConfig)
+    check(full.state == .conflict && (try? full.install()) == nil && exists(full.root), "preserve modified legacy plugin")
+    write(old, full.legacyConfig)
+    check(full.state == .repair, "offer migration once")
     try full.install()
-    check(full.state == .installed, "update the ungrouped plugin")
-    check(full.configuration == lite.configuration, "plugin reads the global preference at launch")
-    write("ANR helper", full.launch.root.appendingPathComponent("build/anr_helpers.metal"))
-    check(full.state == .repair, "older NotProton plugin needs the frame generation update")
-    try lite.install()
-    check(full.state == .installed, "plugin update")
-    write("new hook", frameworkHook)
-    check(full.state == .repair, "detect newer plugin even with unchanged configuration")
-    try full.install()
-    check(full.state == .installed, "clear update after installing current hook")
-    try FileManager.default.removeItem(at: full.root.appendingPathComponent("libfsr4hook.dylib"))
-    check(full.state == .repair, "missing hook")
-    try full.install()
+    check(full.state == .installed && !exists(full.root) && !exists(full.legacyConfig), "retire private plugin")
+    write(old.replacingOccurrences(of: "group = FSR4Mac\n", with: ""), full.legacyConfig)
+    try full.removeLegacy()
+    check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
+    let newer = config.replacingOccurrences(of: "plugin v1", with: "plugin v2")
+    write(newer, full.config)
+    try full.install()
+    check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,
+          "accept a compatible newer version without downgrading")
+    write(newer + "env = EXTRA=1\n", full.config)
+    guard let pending = full.replacement else { throw CocoaError(.fileReadUnknown) }
     write("modified", full.config)
+    check((try? full.replace(pending)) == nil, "reject a stale confirmation")
     check(full.state == .conflict && (try? full.remove()) == nil && (try? full.install()) == nil,
           "preserve modified config")
-    try full.configuration.write(to: full.config)
+    write("custom legacy", full.legacyConfig)
+    guard let files = full.replacement else { throw CocoaError(.fileReadUnknown) }
+    let backups = try full.replace(files)
+    let originals = try backups.map { try String(contentsOf: $0, encoding: .utf8) }
+    check(full.state == .installed && Set(originals) == ["modified", "custom legacy"] &&
+          backups.allSatisfy { $0.pathExtension == "bak" }, "confirmed replacement keeps both originals out of plugin discovery")
     try full.remove()
     check(full.state == .absent && FileManager.default.fileExists(atPath: sibling.path), "remove only managed files")
+    try FileManager.default.createSymbolicLink(at: full.config, withDestinationURL: sibling)
+    check(full.state == .conflict && full.replacement == nil, "never replace a symlink")
+    try FileManager.default.removeItem(at: full.config)
     write("private", full.root.appendingPathComponent("mine"))
-    check(full.state == .conflict && (try? full.install()) == nil, "protect unrelated runtime")
+    check(full.state == .conflict && full.replacement == nil && (try? full.install()) == nil, "protect unrelated runtime")
 } catch {
     check(false, "NotProton plugin lifecycle: \(error)")
 }
