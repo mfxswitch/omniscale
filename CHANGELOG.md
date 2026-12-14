@@ -1,5 +1,12 @@
 # Releases
 
+## v4.8.3 (2026-12-14)
+
+- Use the default MFXSwitch provider in NotProton and show when to restart Steam after plugin changes.
+- Support ANR frame generation when the game supplies a render target without shader-write access.
+- Optimize FSR 4 processing on M1 through M4 GPUs. Thanks to @live-sound for [PR #1](https://github.com/pikandchute/fsr4-native-macos/pull/1).
+- [Download and upgrade instructions](docs/releases/v4.8.3.md)
+
 ## v4.8.2 (2026-12-14)
 
 - Add the optional MFXSwitch v1 `recommendedUpscalerModel()` callback on macOS and iOS.

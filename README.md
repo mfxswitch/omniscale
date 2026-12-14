@@ -7,7 +7,7 @@ CrossOver.
 FSR4Mac is a fork of [fsr4-mac](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos).
 Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Apple Silicon with Metal.
 
-**[Download FSR4Mac v4.8.2](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.2)** · [Set up a game](docs/PLAY.md) · [Upgrade from an earlier version](docs/releases/v4.8.2.md#upgrading)
+**[Download FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3)** · [Set up a game](docs/PLAY.md) · [Upgrade from an earlier version](docs/releases/v4.8.3.md#upgrading)
 
 **Apple Silicon · macOS 26 or later.** The app includes everything needed for FSR 4 upscaling.
 
