@@ -60,7 +60,15 @@ int main(int argc, char **argv) {
     api = mfxswitch_get_api(MFXSWITCH_ABI_V1);
     assert(api && api->abiVersion == 1 && MFXSWITCH_HAS(api, encode));
     assert(MFXSWITCH_HAS(api, ignoresReactiveMask) && !api->ignoresReactiveMask());
+    assert(MFXSWITCH_HAS(api, recommendedUpscalerModel));
+    const auto recommended = api->recommendedUpscalerModel();
+    assert(recommended && recommended == api->upscalerModelAt(2));
+    assert(std::string(recommended->identifier) == "int8-lite-lossy");
+    assert(selected == -1 && !api->ignoresReactiveMask());
     MFXSwitchAPI shortTable = *api;
+    shortTable.structSize = offsetof(MFXSwitchAPI, recommendedUpscalerModel);
+    assert(MFXSWITCH_HAS(&shortTable, ignoresReactiveMask));
+    assert(!MFXSWITCH_HAS(&shortTable, recommendedUpscalerModel));
     shortTable.structSize = offsetof(MFXSwitchAPI, ignoresReactiveMask);
     assert(!MFXSWITCH_HAS(&shortTable, ignoresReactiveMask));
     shortTable.structSize = offsetof(MFXSwitchAPI, encode);
@@ -135,9 +143,12 @@ def check(app, scratch):
 int main(int argc, char **argv) {
     const MFXSwitchAPI *api = mfxswitch_get_api(MFXSWITCH_ABI_V1);
     if (!MFXSWITCH_HAS(api, encode)) return 1;
-    if (argc < 2 || !api->upscalerModelCount()) return 1;
-    const MFXSwitchUpscalerModel *model = api->upscalerModelAt(0);
-    if (!model || !api->selectUpscalerModel(argv[1], model->identifier)) return 1;
+    if (argc < 2 || !MFXSWITCH_HAS(api, upscalerModelAt)) return 1;
+    const MFXSwitchUpscalerModel *model = MFXSWITCH_HAS(api, recommendedUpscalerModel)
+        ? api->recommendedUpscalerModel() : NULL;
+    if (!model) model = api->upscalerModelAt(0);
+    if (!model || !MFXSWITCH_HAS(api, selectUpscalerModel)) return 1;
+    if (!api->selectUpscalerModel(argv[1], model->identifier)) return 1;
     if (!MFXSWITCH_HAS(api, ignoresReactiveMask) || !api->ignoresReactiveMask()) return 1;
     MFXSwitchFrameV1 f = {0};
     f.structSize = sizeof(f);

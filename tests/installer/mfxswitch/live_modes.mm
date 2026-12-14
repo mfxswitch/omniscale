@@ -34,7 +34,13 @@ int main(int argc, char **argv) {
             auto getAPI = (MFXSwitchGetAPI)dlsym(handle, "mfxswitch_get_api");
             require(getAPI && !getAPI(2), "version negotiation");
             auto api = getAPI(MFXSWITCH_ABI_V1);
-            require(MFXSWITCH_HAS(api, selectUpscalerModel) && api->structSize == sizeof(MFXSwitchAPI), "macOS selection API");
+            require(MFXSWITCH_HAS(api, selectUpscalerModel) && api->abiVersion == MFXSWITCH_ABI_V1, "macOS selection API");
+            require(MFXSWITCH_HAS(api, recommendedUpscalerModel) &&
+                    api->recommendedUpscalerModel() == api->upscalerModelAt(0), "macOS recommends Lite");
+            auto previous = *api;
+            previous.structSize = offsetof(MFXSwitchAPI, recommendedUpscalerModel);
+            require(MFXSWITCH_HAS(&previous, ignoresReactiveMask) &&
+                    !MFXSWITCH_HAS(&previous, recommendedUpscalerModel), "previous macOS v1 table");
             require(MFXSWITCH_HAS(api, ignoresReactiveMask), "mask capability");
 #ifndef SANDBOX_HOST
             require(!api->ignoresReactiveMask(), "system mask");

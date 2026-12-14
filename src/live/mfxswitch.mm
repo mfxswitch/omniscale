@@ -13,10 +13,14 @@ static int selectUpscalerModel(const char *, const char *identifier) {
     return 0;
 }
 
+static const MFXSwitchUpscalerModel *recommendedUpscalerModel() {
+    return upscalerModelByID("mfx.amd.fsr.4.1.2");
+}
+
 const MFXSwitchAPI *mfxswitch_get_api(uint32_t version) {
     static const MFXSwitchAPI api = {
         sizeof(MFXSwitchAPI), MFXSWITCH_ABI_V1, upscalerModelCount, upscalerModelAt,
-        selectUpscalerModel, fsr4_ignores_reactive_mask
+        selectUpscalerModel, fsr4_ignores_reactive_mask, recommendedUpscalerModel
     };
     return version == api.abiVersion ? &api : nullptr;
 }

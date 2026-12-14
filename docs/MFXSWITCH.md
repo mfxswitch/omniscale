@@ -241,6 +241,27 @@ or `NULL` past the end.
 unchanged to `selectUpscalerModel`. The C field `derivedFrom` matches the catalog value or is
 `NULL` when omitted.
 
+### Recommended upscaler model
+
+The optional `recommendedUpscalerModel()` callback returns an entry from the current
+platform’s catalog or `NULL` if the provider has no recommendation. Calling it leaves
+the selection unchanged. The returned entry remains valid for the process lifetime.
+
+Keep a valid saved choice, including system MetalFX. On macOS, default to **Follow
+provider**. When a host needs an initial explicit model, use the recommendation.
+If the callback is absent or returns `NULL`, try the first catalog entry. Use system
+MetalFX if the catalog is empty.
+
+```c
+const MFXSwitchUpscalerModel *initialModel(const MFXSwitchAPI *api) {
+    if (MFXSWITCH_HAS(api, recommendedUpscalerModel)) {
+        const MFXSwitchUpscalerModel *model = api->recommendedUpscalerModel();
+        if (model) return model;
+    }
+    return MFXSWITCH_HAS(api, upscalerModelAt) ? api->upscalerModelAt(0) : NULL;
+}
+```
+
 ### Reactive masks
 
 The optional `ignoresReactiveMask()` callback returns `1` when the selected upscaler
@@ -361,7 +382,8 @@ of the command buffer.
 ### Model selection on iOS
 
 Check `upscalerModelCount`, `upscalerModelAt` and `selectUpscalerModel` with `MFXSWITCH_HAS`.
-If all three are available, the host can query models on the device. Before renderer startup,
+If all three are available, the host can query models on the device. For a first launch,
+use the [recommended upscaler model](#recommended-upscaler-model). Before renderer startup,
 pass the absolute path to the bundled resources and the chosen model ID to
 `selectUpscalerModel`. A return value of `1` confirms selection.
 

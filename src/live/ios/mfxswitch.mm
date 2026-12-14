@@ -41,11 +41,15 @@ static int encode(const MFXSwitchFrameV1 *input) {
     return fsr4_encode_live_frame_v2(&v);
 }
 
+static const MFXSwitchUpscalerModel *recommendedUpscalerModel() {
+    return upscalerModelByID("int8-lite-lossy");
+}
+
 const MFXSwitchAPI *mfxswitch_get_api(uint32_t version) {
     static const MFXSwitchAPI api = {
         sizeof(MFXSwitchAPI), MFXSWITCH_ABI_V1, upscalerModelCount, upscalerModelAt,
         fsr4_ios_select_model, encode, fsr4_invalidate_live_owner, fsr4_release_live_owner,
-        fsr4_ios_ignores_reactive_mask
+        fsr4_ios_ignores_reactive_mask, recommendedUpscalerModel
     };
     return version == api.abiVersion ? &api : nullptr;
 }

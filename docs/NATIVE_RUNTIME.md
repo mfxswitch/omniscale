@@ -403,6 +403,10 @@ Include `mfxswitch.h` from `iOS/include` in the host or its Swift bridging heade
 library exposes the same ordered IDs and display names as `ios.upscalerModels`.
 The host can build its picker before it has an asset path or Metal device.
 
+FSR4Mac [recommends](MFXSWITCH.md#recommended-upscaler-model) **FSR 4 Lite RG** on iOS and
+**FSR 4 Lite** on macOS. Query `recommendedUpscalerModel` at runtime for an initial explicit
+choice. Preserve the player’s saved choice. Mac hosts default to **Follow provider**.
+
 ```c
 const MFXSwitchAPI *api = mfxswitch_get_api(MFXSWITCH_ABI_V1);
 if (!api || api->abiVersion != MFXSWITCH_ABI_V1 ||

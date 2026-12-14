@@ -83,7 +83,9 @@ frame.
 4. **Add an in-game model picker.** iOS has no system-wide MFXSwitch model selector. When the
    [model selection callbacks](MFXSWITCH.md#model-selection-on-ios) are available,
    [list the provider’s upscalers](NATIVE_RUNTIME.md#querying-upscaler-models) and save the
-   player’s choice. Before rendering, call `selectUpscalerModel` with the absolute path to the
+   player’s choice. If there’s no saved choice, ask for the
+   [recommended model](MFXSWITCH.md#recommended-upscaler-model) or fall back to the first entry.
+   Before rendering, call `selectUpscalerModel` with the absolute path to the
    bundled copy of `iOS/Resources/` and the selected model ID.
 5. **Submit each frame.** Fill in `MFXSwitchFrameV1` and call `api->encode`. If the provider
    declines the frame, invalidate its history and submit the original inputs to system

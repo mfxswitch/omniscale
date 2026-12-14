@@ -58,6 +58,9 @@ typedef struct MFXSwitchAPI {
     // Optional. 1 guarantees the selected upscaler will not read the mask. Otherwise return 0.
     // Recheck after selection changes. Preserve masks needed for MetalFX fallback.
     int (*ignoresReactiveMask)(void);
+    // Optional hint for a first choice. Returns a catalog entry or NULL.
+    // Does not select a model. Preserve saved choices and macOS Follow provider.
+    const MFXSwitchUpscalerModel *(*recommendedUpscalerModel)(void);
 } MFXSwitchAPI;
 
 #define MFXSWITCH_HAS(api, field) ((api) && (api)->structSize >= \

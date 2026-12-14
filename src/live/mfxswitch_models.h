@@ -1,5 +1,6 @@
 #pragma once
 #include <iterator>
+#include <cstring>
 
 namespace {
 struct Entry {
@@ -18,4 +19,9 @@ constexpr Entry models[] = {
 static inline uint32_t upscalerModelCount() { return std::size(models); }
 static inline const MFXSwitchUpscalerModel *upscalerModelAt(uint32_t index) {
     return index < upscalerModelCount() ? &models[index].model : nullptr;
+}
+static inline const MFXSwitchUpscalerModel *upscalerModelByID(const char *id) {
+    for (const auto &entry : models)
+        if (std::strcmp(entry.model.identifier, id) == 0) return &entry.model;
+    return nullptr;
 }
