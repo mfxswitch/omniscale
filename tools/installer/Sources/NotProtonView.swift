@@ -7,6 +7,8 @@ final class NotProtonController {
     init(library: NativeLibrary) { self.library = library }
     var supported = false
     var state = NotProtonPlugin.State.absent
+    private(set) var needsLegacyRemoval = false
+    var showRestartReminder = false
     var busy = false
     var error: String?
 
@@ -23,6 +25,7 @@ final class NotProtonController {
     func refresh() {
         let installer = plugin
         state = installer.state
+        needsLegacyRemoval = state == .repair && installer.needsLegacyRemoval
         replacement = state == .conflict ? installer.replacement : nil
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.notproton.NotProton")
         let version = url.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
@@ -75,6 +78,7 @@ final class NotProtonController {
                     case .replace(let files): try installer.replace(files)
                     }
                 }.value
+                showRestartReminder = true
                 if action == .remove {
                     for game in library.notProtonGames {
                         UserDefaults.standard.removeObject(forKey: SteamSetupRoute.notProton.key(game.id))
@@ -116,12 +120,16 @@ struct NotProtonSection: View {
             }
             if (game.builtInMFXSwitch || plugin.supported) && plugin.state != .conflict {
                 Section("Enable MFXSwitch in Steam") {
+                    if !game.builtInMFXSwitch || plugin.showRestartReminder {
+                        Text("If you just changed the plugin, restart Steam before continuing.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     step(1, Text("In your Steam Library, right-click \(game.name) and choose **Properties**."))
                     step(2, Text("Select **Compatibility** and scroll all the way to the bottom."))
                     if game.builtInMFXSwitch {
                         step(3, Text("Leave **Use the default MFXSwitch provider** enabled. Turn off any separate provider plugin."))
                     } else {
-                        step(3, Text("Under **MFXSwitch**, turn on **Use default provider**."))
+                        step(3, Text("Under **MFXSwitch (FSR4)**, turn on **Use default provider**."))
                     }
                     Text("To use FSR4Mac, select MFXSwitch → Make Default in the app menu.")
                 }
@@ -135,6 +143,15 @@ struct NotProtonSection: View {
             }
         } else if let error = plugin.error {
             Text(error).foregroundStyle(.red)
+        } else if plugin.showRestartReminder {
+            Section("NotProton") {
+                HStack {
+                    Text("Restart Steam for plugin changes to take effect.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Dismiss") { plugin.showRestartReminder = false }
+                }
+            }
         }
     }
 
@@ -169,7 +186,7 @@ struct NotProtonSection: View {
             if plugin.replacement == nil {
                 Text("Existing plugin files are unmanaged. No files were changed.")
             }
-        } else if plugin.state == .repair && (game?.builtInMFXSwitch == true ||
+        } else if plugin.needsLegacyRemoval && (game?.builtInMFXSwitch == true ||
             (!plugin.library.notProtonGames.isEmpty && plugin.library.notProtonGames.allSatisfy(\.builtInMFXSwitch))) {
             Button("Remove Legacy Plugin") { plugin.change(.removeLegacy) }.disabled(plugin.busy)
         } else if !plugin.supported {
@@ -178,7 +195,7 @@ struct NotProtonSection: View {
         } else if plugin.supported {
             HStack {
                 if plugin.state == .repair {
-                    Text("Replace the FSR 4 plugin with MFXSwitch")
+                    Text("NotProton plugin needs an update")
                 } else {
                     Text("MFXSwitch plugin")
                 }

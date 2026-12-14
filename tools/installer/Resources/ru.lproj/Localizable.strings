@@ -183,10 +183,12 @@
 "Open App Management" = "Открыть управление приложениями";
 "Quit CrossOver. In System Settings → Privacy & Security → App Management, allow FSR4Mac to update apps. Reopen FSR4Mac and try again. If it’s already allowed, check that you can write to the selected CrossOver app." = "Закройте CrossOver. В разделе «Системные настройки → Конфиденциальность и безопасность → Управление приложениями» разрешите FSR4Mac изменять приложения. Перезапустите FSR4Mac и повторите попытку. Если разрешение уже есть, проверьте права записи в выбранное приложение CrossOver.";
 "MFXSwitch plugin" = "Плагин MFXSwitch";
-"Replace the FSR 4 plugin with MFXSwitch" = "Замените плагин FSR 4 на MFXSwitch";
+"NotProton plugin needs an update" = "Необходимо обновить плагин NotProton";
 "Install the shared MFXSwitch plugin once, then enable it for each game in Steam." = "Установите общий плагин MFXSwitch один раз и включите его для каждой игры в Steam.";
+"If you just changed the plugin, restart Steam before continuing." = "Если вы только что изменили плагин, перезапустите Steam, прежде чем продолжить.";
+"Restart Steam for plugin changes to take effect." = "Перезапустите Steam, чтобы изменения плагина вступили в силу.";
 "Enable MFXSwitch in Steam" = "Включите MFXSwitch в Steam";
-"Under **MFXSwitch**, turn on **Use default provider**." = "В разделе **MFXSwitch** включите **Use default provider**.";
+"Under **MFXSwitch (FSR4)**, turn on **Use default provider**." = "В разделе **MFXSwitch (FSR4)** включите **Use default provider**.";
 "This removes the plugin for all NotProton games and providers. Your games and NotProton will stay installed." = "Плагин будет удалён для всех игр и провайдеров NotProton. Игры и приложение NotProton останутся установленными.";
 "To use FSR4Mac, select MFXSwitch → Make Default in the app menu." = "Чтобы использовать FSR4Mac, выберите MFXSwitch → Сделать по умолчанию в меню приложения.";
 "Remove Legacy Plugin" = "Удалить старый плагин";

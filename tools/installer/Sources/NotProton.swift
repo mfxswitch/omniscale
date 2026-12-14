@@ -34,21 +34,26 @@ struct NotProtonPlugin: Sendable {
 
     // Version the descriptor independently of any provider or app build.
     // NotProton evaluates requires in order at game launch.
-    private static let version = 1
+    private static let version = 2
     private static let prefix = "# MFXSwitch NotProton plugin v"
-    static let configuration = Data("""
-    \(prefix)\(version)
-    [NOTPROTON_MFXSWITCH_DEFAULT]
-    name = MFXSwitch
-    label = Use default provider
-    description = Load the default MFXSwitch provider for MetalFX.
-    group = MFXSwitch
-    inject = 1
-    requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
-    requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
-    env = MFXSWITCH_NOTPROTON=1
+    static let configuration = descriptor(version: version, group: "MFXSwitch (FSR4)")
+    private static let original = descriptor(version: 1, group: "MFXSwitch")
 
-    """.utf8)
+    private static func descriptor(version: Int, group: String) -> Data {
+        Data("""
+        \(prefix)\(version)
+        [NOTPROTON_MFXSWITCH_DEFAULT]
+        name = MFXSwitch
+        label = Use default provider
+        description = Load the default MFXSwitch provider for MetalFX.
+        group = \(group)
+        inject = 1
+        requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
+        requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
+        env = MFXSWITCH_NOTPROTON=1
+
+        """.utf8)
+    }
 
     // Freeze the old templates so migration works even without the old runtime.
     private func oldConfiguration(mode: NativeMode? = nil, grouped: Bool = false) -> Data {
@@ -79,6 +84,8 @@ struct NotProtonPlugin: Sendable {
         var info = stat()
         return lstat(url.path, &info) == 0 || errno != ENOENT
     }
+
+    var needsLegacyRemoval: Bool { legacyState == .repair }
 
     private var legacyState: State {
         let hasRoot = exists(root)
@@ -118,7 +125,9 @@ struct NotProtonPlugin: Sendable {
     var state: State {
         let legacy = legacyState
         guard exists(config) else { return legacy }
-        guard let data = regularFile(config), compatible(data) else { return .conflict }
+        guard let data = regularFile(config) else { return .conflict }
+        if data == Self.original { return legacy == .conflict ? .conflict : .repair }
+        guard compatible(data) else { return .conflict }
         return legacy == .absent ? .installed : legacy
     }
 
@@ -134,7 +143,7 @@ struct NotProtonPlugin: Sendable {
         var files = [URL: Data]()
         if exists(config) {
             guard let data = regularFile(config) else { return nil }
-            if !compatible(data) { files[config] = data }
+            if data != Self.original && !compatible(data) { files[config] = data }
         }
         if legacyState == .conflict {
             guard let data = regularFile(legacyConfig) else { return nil }
@@ -168,6 +177,8 @@ struct NotProtonPlugin: Sendable {
         if !exists(config) {
             try fm.createDirectory(at: plugins, withIntermediateDirectories: true)
             try Self.configuration.write(to: config, options: .withoutOverwriting)
+        } else if regularFile(config) == Self.original {
+            try Self.configuration.write(to: config, options: .atomic)
         }
         try removeLegacy()
     }

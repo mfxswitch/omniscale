@@ -376,8 +376,16 @@ do {
     check(paths == ["requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib",
                     "requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib"],
           "NotProton resolves user before machine at launch")
-    check(config.contains("inject = 1") && config.contains("plugin v1") && !config.contains("FSR4") &&
+    check(config.contains("inject = 1") && config.contains("plugin v2") && !config.contains("env = FSR4") &&
           !config.contains(".app") && !exists(full.root), "shared config without a private runtime")
+    check(config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]"),
+          "identify FSR4 in Steam while keeping the activation key")
+    let original = config.replacingOccurrences(of: "plugin v2", with: "plugin v1")
+        .replacingOccurrences(of: "group = MFXSwitch (FSR4)", with: "group = MFXSwitch")
+    write(original, full.config)
+    check(full.state == .repair && !full.needsLegacyRemoval && full.replacement == nil, "offer normal update for v1")
+    try full.install()
+    check((try? Data(contentsOf: full.config)) == NotProtonPlugin.configuration, "update the shared heading")
     let moved = NotProtonPlugin(home: home)
     let other = NativeLaunch(contents: scratch.appendingPathComponent("Other.app/Contents"), mode: .lite)
     write("different build", other.hook)
@@ -414,7 +422,7 @@ do {
     check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
-    let newer = config.replacingOccurrences(of: "plugin v1", with: "plugin v2")
+    let newer = config.replacingOccurrences(of: "plugin v2", with: "plugin v3")
     write(newer, full.config)
     try full.install()
     check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,
