@@ -1,5 +1,12 @@
 # Releases
 
+## v4.8.2 (2026-12-14)
+
+- Add the optional MFXSwitch v1 `recommendedUpscalerModel()` callback on macOS and iOS.
+- Show upscaling GPU time for supported Metal 4 games.
+- Prefer machine registration for shared installs and follow MFXSwitch replacement rules on unregister.
+- [Download and upgrade instructions](docs/releases/v4.8.2.md)
+
 ## v4.8.1 (2026-12-13)
 
 - Restore live upscaler switching and activity reporting in sandboxed Mac games.
