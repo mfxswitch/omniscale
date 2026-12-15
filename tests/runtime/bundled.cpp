@@ -14,8 +14,8 @@ int main(int argc, char **) {
     assert(MFXSwitchGetModelCount() == 2);
     assert(MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 0);
     assert(!strcmp(MFXSwitchGetModel(0)->identifier, "mfx.amd.fsr.4.1.1"));
-    assert(!MFXSwitchSelectModel("int8-lite-lossy"));
+    assert(!MFXSwitchSelectModel("fsr.4.1.2.rg"));
     assert(!MFXSwitchSelectModel("mfx.amd.fsr.4.1.2"));
-    assert(MFXSwitchSelectModel("lossy2"));
+    assert(MFXSwitchSelectModel("fsr.4.1.1.rg"));
     assert(MFXSwitchGetModelSource(1) == MFXSwitchSourceBundled);
 }

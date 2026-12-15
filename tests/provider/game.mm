@@ -145,9 +145,9 @@ int main(int argc, char **argv) {
                     require(MFXSwitchGetModel(i) == MFXSwitchGetModelEx(MFXSwitchSourceProvider, i),
                             "provider precedence");
                 require(draw() == results[0], "late provider overrode explicit choice");
-                require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "lossy2") && draw(true) == results[1],
+                require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") && draw(true) == results[1],
                         "bundled Full RG");
-                require(MFXSwitchSelectModel("lossy2") && draw(true) == results[1], "provider Full RG");
+                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && draw(true) == results[1], "provider Full RG");
                 require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");

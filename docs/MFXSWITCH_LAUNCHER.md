@@ -53,5 +53,5 @@ Set these optional environment variables on the game process before launch.
 | Launcher choice | `MFXSWITCH_BUNDLED_DEFAULT` |
 | --- | --- |
 | FSR 4 Full | `mfx.amd.fsr.4.1.1` |
-| FSR 4 Full RG | `lossy2` |
+| FSR 4 Full RG | `fsr.4.1.1.rg` |
 | System MetalFX | `system` |

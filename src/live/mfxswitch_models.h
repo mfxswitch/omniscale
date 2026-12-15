@@ -13,8 +13,8 @@ constexpr Entry models[] = {
 #endif
     {2, {"mfx.amd.fsr.4.1.1", "FSR 4 Full", nullptr}},
 #ifndef MFXSWITCH_BUNDLED_FSR4
-    {7, {"int8-lite-lossy", "FSR 4 Lite RG", "mfx.amd.fsr.4.1.2"}},
+    {7, {"fsr.4.1.2.rg", "FSR 4 Lite RG", "mfx.amd.fsr.4.1.2"}},
 #endif
-    {4, {"lossy2", "FSR 4 Full RG", "mfx.amd.fsr.4.1.1"}},
+    {4, {"fsr.4.1.1.rg", "FSR 4 Full RG", "mfx.amd.fsr.4.1.1"}},
 };
 }

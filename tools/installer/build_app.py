@@ -221,8 +221,8 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
     models = [
         {"id": FSR_LITE, "name": "FSR 4 Lite"},
         {"id": FSR_FULL, "name": "FSR 4 Full"},
-        {"id": "int8-lite-lossy", "name": "FSR 4 Lite RG", "derivedFrom": FSR_LITE},
-        {"id": "lossy2", "name": "FSR 4 Full RG", "derivedFrom": FSR_FULL},
+        {"id": "fsr.4.1.2.rg", "name": "FSR 4 Lite RG", "derivedFrom": FSR_LITE},
+        {"id": "fsr.4.1.1.rg", "name": "FSR 4 Full RG", "derivedFrom": FSR_FULL},
     ]
     validate_upscaler_models(models)
     return {

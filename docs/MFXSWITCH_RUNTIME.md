@@ -59,7 +59,7 @@ To vendor the SDK instead, download `MFXSwitchRuntimeBundled` from [FSR4Mac Rele
 
 ### Offer a model picker
 
-Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. Display each model’s `name` and save its `identifier` so the choice survives changes to catalog order.
+Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. The combined list shows each exact, case-sensitive ID once. If the provider and the game both supply that ID, the provider takes precedence. Display each model’s `name` and save its `identifier` so the choice survives changes to catalog order.
 
 | Choice | Call |
 | --- | --- |

@@ -50,7 +50,7 @@ def check(app, scratch):
     assert not any(p.suffix in (".a", ".dylib") or "anr" in p.name for p in root.rglob("*"))
     assert manifest["upscalerModels"] == models
     assert sdk["upscalerModels"] == query_models(scratch, bundled=True)
-    assert [m["id"] for m in models] == ["mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1", "int8-lite-lossy", "lossy2"]
+    assert [m["id"] for m in models] == ["mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1", "fsr.4.1.2.rg", "fsr.4.1.1.rg"]
     assert sdk["upscalerModels"] == [models[1], models[3]]
     assert [m.get("derivedFrom") for m in models] == [None, None, "mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1"]
     assert not any("fsr412" in p.name or "lite" in p.name.lower() for p in root.rglob("*"))

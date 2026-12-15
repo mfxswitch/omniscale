@@ -403,8 +403,8 @@ Lite and Lite RG are available only through FSR4Mac’s installed macOS provider
 | --- | --- | --- |
 | `mfx.amd.fsr.4.1.2` | FSR 4 Lite | `int8-lite` |
 | `mfx.amd.fsr.4.1.1` | FSR 4 Full | `exact-fast` |
-| `int8-lite-lossy` | FSR 4 Lite RG | `int8-lite-lossy` |
-| `lossy2` | FSR 4 Full RG | `lossy2` |
+| `fsr.4.1.2.rg` | FSR 4 Lite RG | `int8-lite-lossy` |
+| `fsr.4.1.1.rg` | FSR 4 Full RG | `lossy2` |
 
 The two RG entries report their corresponding base ID in `derivedFrom`.
 Pass the RG entry's own identifier to select that variant.

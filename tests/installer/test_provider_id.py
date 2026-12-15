@@ -103,6 +103,19 @@ class ProviderIDTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.identifier()
 
+    def test_documented_model_ids(self):
+        docs = Path(__file__).resolve().parents[2] / "docs"
+        registry = (docs / "MFXSWITCH_REGISTRY.md").read_text()
+        private = registry.split("### Bundled model IDs\n", 1)[1].split("\n### ", 1)[0]
+        launcher = (docs / "MFXSWITCH_LAUNCHER.md").read_text()
+        manifest = build_app.mfxswitch_manifest("v5.0-beta.1")
+        for model in manifest["upscalerModels"]:
+            identifier = model["id"]
+            if identifier not in build_app.WELL_KNOWN_UPSCALERS:
+                self.assertIn(f'| {model["name"]} | `{identifier}` |', private)
+        for model in manifest["ios"]["upscalerModels"]:
+            self.assertIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
+
     def test_beta_version(self):
         info = plistlib.loads(build_app.info_plist("v5.0-beta.1").encode())
         self.assertEqual(info["CFBundleShortVersionString"], "5.0")

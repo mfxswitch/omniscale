@@ -18,7 +18,7 @@ draw() {
 }
 draw system "" ""
 draw default "$bundle" ""
-draw rg "$bundle" lossy2
+draw rg "$bundle" fsr.4.1.1.rg
 draw full "$bundle" "mfx.amd.fsr.4.1.1"
 cmp "$home/default" "$home/rg"
 for pair in 'rg full' 'rg system' 'full system'; do

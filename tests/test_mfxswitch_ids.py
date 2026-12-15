@@ -5,7 +5,7 @@ from tools.installer import build_app
 
 class UpscalerModelIDs(unittest.TestCase):
     def test_invalid_base_ids(self):
-        for base in ("lossy2", "mfx.unassigned", None, [], build_app.FSR_FULL):
+        for base in ("fsr.4.1.1.rg", "mfx.unassigned", None, [], build_app.FSR_FULL):
             with self.subTest(base=base), self.assertRaises(ValueError):
                 build_app.validate_upscaler_models([
                     {"id": build_app.FSR_FULL, "derivedFrom": base}

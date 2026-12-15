@@ -68,7 +68,7 @@ uint32_t recommended() {
             if (preferred != UINT32_MAX) return preferred;
         }
 #endif
-        return modelIndex("lossy2");
+        return modelIndex("fsr.4.1.1.rg");
     }();
     return index;
 }
