@@ -25,6 +25,13 @@ run() {
         ${enabled+MFXSWITCH_ENABLED="$enabled"} "$home/$2" "${@:3}"
 }
 unset enabled
+engine="$home/Game.debug.dylib"
+clang++ "${flags[@]}" -dynamiclib tests/runtime/engine.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework Security -o "$engine"
+clang++ "${flags[@]}" tests/runtime/injection.mm -Wl,-needed_library,"$engine" -o "$home/debug"
+run "$a:$b" debug "$a" "$engine" engine-startup
+run "$a" game "$a" "$engine" engine-late 2>"$home/conflict.log"
+grep -q 'another runtime already initialized' "$home/conflict.log"
+echo "Startup image precedence and late static runtime rejection passed"
 run "$a:$b" game "$a" "$b"
 run "$b:$a" game "$b" "$a"
 run "$a" game "$a" "$b"
@@ -47,6 +54,7 @@ enabled=1 run "$opt" static "$opt" "$b"
 enabled=1 run "" game "$opt" "$b" late
 echo "Opt-in activation and disabled runtime precedence passed"
 unlink "$registry/default"
+run "$a" game "$a" "$engine" engine-empty
 run "$a:$b" game "$a" "$b" missing
 enabled=1 run "$opt" game "$opt" "$b" missing
 echo "Model-free launchers left MetalFX untouched without a default provider"

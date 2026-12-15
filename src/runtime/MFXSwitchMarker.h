@@ -7,21 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Safe to call in an injected runtime before the game initializes its static SDK.
-// Inserted dylibs can precede the main executable in dyld's image list.
+// Look for the static SDK before any game initializer runs. Xcode can
+// put the executable target's code in a separate debug image.
 static inline bool MFXSwitchHasStaticRuntime(void) {
-    const struct mach_header_64 *main = NULL;
-    for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
-        const struct mach_header *header = _dyld_get_image_header(i);
-        if (header && header->filetype == MH_EXECUTE) {
-            main = (const struct mach_header_64 *)header;
-            break;
-        }
+    const uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; ++i) {
+        const struct mach_header *image = _dyld_get_image_header(i);
+        if (!image) continue;
+        unsigned long size = 0;
+        const uint32_t *marker = (const uint32_t *)getsectiondata(
+            (const struct mach_header_64 *)image, "__TEXT", "__mfxhost", &size);
+        if (marker && size == sizeof(*marker) && *marker) return true;
     }
-    if (!main) return false;
-    unsigned long length = 0;
-    const uint32_t *marker = (const uint32_t *)getsectiondata(main, "__TEXT", "__mfxhost", &length);
-    return marker && length == sizeof(*marker) && *marker != 0;
+    return false;
 }
 
 // Check activation during election so an inactive copy never claims the

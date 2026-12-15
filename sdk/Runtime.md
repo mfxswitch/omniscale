@@ -7,7 +7,7 @@ SDK version 2.0.0 uses provider ABI 3 and iOS runtime ABI 3. Use matching header
 ## Swift Package Manager on macOS
 
 Add the extracted `MFXSwitchRuntime` folder as a local package in Xcode. Choose one SDK package per project. Both packages define the same modules and launcher product.
-For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntime` product.
+Link the static SDK directly into the game executable, once per process. For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntime` product.
 Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime.h>` in C.
 Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles linking and resources.
 

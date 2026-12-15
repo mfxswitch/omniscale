@@ -38,6 +38,22 @@ int main(int argc, char **argv) {
         checkOwner(argv[0], false);
         assert(!getenv("MFX_TEST_LOADED"));
 #else
+        if (argc == 4 && !strncmp(argv[3], "engine-", 7)) {
+            const bool startup = !strcmp(argv[3], "engine-startup");
+            const bool injected = !strcmp(argv[3], "engine-late");
+            assert(MFXSwitchHasStaticRuntime() == startup);
+            assert(!!getenv("MFX_TEST_LOADED") == injected);
+            checkOwner(argv[1], injected);
+            void *engine = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
+            assert(engine && MFXSwitchHasStaticRuntime());
+            auto initialize = (bool (*)())dlsym(engine, "initializeGameRuntime");
+            assert(initialize && initialize() == !injected);
+            checkOwner(argv[1], injected);
+            checkOwner(argv[2], startup);
+            assert(!!getenv("MFX_TEST_ONCE") == (startup || injected));
+            assert(!getenv("MFX_TEST_TWICE"));
+            return 0;
+        }
         if (argc == 4) {
             assert(!getenv("MFX_TEST_LOADED"));
             bool missing = !strcmp(argv[3], "missing");

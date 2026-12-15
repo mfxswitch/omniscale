@@ -25,7 +25,7 @@ using mfxruntime::Provider;
 using Catalog = std::vector<Route>;
 
 struct Runtime {
-    bool initialized = false, loading = false;
+    bool attempted = false, initialized = false, loading = false;
     std::unique_ptr<Provider> bundled, external;
     Catalog catalog;
     std::atomic<const MFXSwitchDenoisingAPI *> denoiser{nullptr};
@@ -142,7 +142,9 @@ void rebuild() {
 
 bool begin() {
     auto &h = runtime();
-    if (h.initialized) return false;
+    if (h.attempted) return false;
+    h.attempted = true;
+    if (!mfxruntime::claimRuntime()) return false;
 #ifdef MFXSWITCH_BUNDLED_FSR4
     if (!h.bundled) h.bundled = readProvider(bundledFSR4());
 #endif
@@ -154,7 +156,7 @@ bool begin() {
 
 bool MFXSwitchRegisterBundledModels(const MFXSwitchProviderAPI *api) {
     auto &h = runtime();
-    if (h.initialized || h.bundled) return false;
+    if (h.attempted || h.bundled) return false;
     h.bundled = readProvider(api);
     return h.bundled != nullptr;
 }
@@ -169,6 +171,15 @@ void MFXSwitchInitialize() {
     auto info = mfxruntime::defaultProvider();
     MFXSwitchLoadProvider(info);
     MFXSwitchReleaseProviderInfo(info);
+#ifdef MFXSWITCH_LAUNCHER
+    // An empty injected copy has no hooks or deferred API. Leave the game
+    // free to initialize its own runtime if it loads more code later.
+    auto &h = runtime();
+    if (!h.bundled && !h.external) {
+        h.initialized = false;
+        mfxruntime::releaseUnusedRuntime();
+    }
+#endif
 }
 
 void MFXSwitchInitializeWithSelector(MFXSwitchProviderSelector selector, void *context) {

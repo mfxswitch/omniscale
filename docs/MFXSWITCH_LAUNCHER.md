@@ -25,7 +25,7 @@ let runtime = MFXSwitchLauncher.runtimeURL
 
 ## Inject the runtime
 
-Before launching the game, add the full path to `libMFXSwitchRuntime.dylib` to the game’s `DYLD_INSERT_LIBRARIES` environment variable. The injected library stays inactive when the game links the static runtime into its main executable. It cannot detect a static runtime linked only into an engine dylib or framework.
+Before launching the game, add the full path to `libMFXSwitchRuntime.dylib` to the game’s `DYLD_INSERT_LIBRARIES` environment variable. The injected library stays inactive if it detects the game’s static runtime at startup, even before the game calls `MFXSwitchInitialize()`. Once a runtime owns the MetalFX hooks, a later copy logs a diagnostic and stays inactive.
 
 ```swift
 func launch(_ game: Process, runtime: URL?) throws {

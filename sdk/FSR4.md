@@ -7,7 +7,7 @@ SDK version 2.0.0 uses provider ABI 3 and iOS runtime ABI 3. Use matching header
 ## Swift Package Manager on macOS
 
 Add the extracted `MFXSwitchRuntimeBundled` folder as a local package in Xcode. Choose one SDK package per project. Both packages define the same modules and launcher product.
-For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntimeBundled` product.
+Link the static SDK directly into the game executable, once per process. For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntimeBundled` product.
 Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime.h>` in C.
 Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles linking and resources.
 
@@ -17,7 +17,7 @@ dylib inside the package resource bundle. Keep the bundle intact.
 
 ## Games on macOS 26 and iOS 26 or later
 
-1. Choose `macOS` (arm64 and x86_64) or `iOS` (arm64 device). Add its `include` directory and link its `lib/libMFXSwitchRuntime.a`, libc++, Foundation, Metal and MetalFX. Also link Security on macOS.
+1. Choose `macOS` (arm64 and x86_64) or `iOS` (arm64 device). Add its `include` directory and link its `lib/libMFXSwitchRuntime.a` into the game executable along with libc++, Foundation, Metal and MetalFX. Also link Security on macOS.
 2. Copy `Launcher/Resources` into the main bundle's resources as `MFXSwitch`. Verify that `MFXSwitch/Graphs/runtime-msl-v1` exists.
 3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` once before creating MetalFX objects. Continue using ordinary MetalFX calls.
 

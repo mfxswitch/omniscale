@@ -17,6 +17,8 @@ struct Route {
     uint32_t index = 0;
 };
 Route currentRoute();
+bool claimRuntime();
+void releaseUnusedRuntime();
 void installHooks();
 void installInterpolationHooks();
 const MFXSwitchInterpolationAPI *currentInterpolation();

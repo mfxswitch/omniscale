@@ -126,6 +126,31 @@ struct Factories {
 };
 }
 
+// The class and interned selector have the same identity in every image.
+// Reserve ownership before discovery, including during deferred initialization.
+static const void *ownershipKey() {
+    return sel_registerName("mfxswitch_process_runtime_owner");
+}
+
+bool mfxruntime::claimRuntime() {
+    Class cls = MTLFXTemporalScalerDescriptor.class;
+    @synchronized (cls) {
+        if (objc_getAssociatedObject(cls, ownershipKey())) {
+            NSLog(@"MFXSwitch: another runtime already initialized. This copy will stay inactive.");
+            return false;
+        }
+        objc_setAssociatedObject(cls, ownershipKey(), cls, OBJC_ASSOCIATION_ASSIGN);
+        return true;
+    }
+}
+
+void mfxruntime::releaseUnusedRuntime() {
+    Class cls = MTLFXTemporalScalerDescriptor.class;
+    @synchronized (cls) {
+        objc_setAssociatedObject(cls, ownershipKey(), nil, OBJC_ASSOCIATION_ASSIGN);
+    }
+}
+
 void mfxruntime::installHooks() {
     Factories<Stream>::install(MTLFXTemporalScalerDescriptor.class,
         @selector(newTemporalScalerWithDevice:), @selector(newTemporalScalerWithDevice:compiler:));

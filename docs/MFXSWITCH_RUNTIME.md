@@ -12,7 +12,7 @@ Players can install a provider to use new models without waiting for a game upda
 
 ## Set up the Runtime SDK on macOS
 
-The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individual models may have additional hardware requirements. Choose exactly one package per project. Both packages define the same modules and launcher product. Extract the SDK archive. In Xcode, add the folder containing `Package.swift` as a local package and select the product with the same name as the package for your game target.
+The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individual models may have additional hardware requirements. Choose exactly one package per project. Both packages define the same modules and launcher product. Extract the SDK archive. In Xcode, add the folder containing `Package.swift` as a local package and select the product with the same name as the package for your game target. Link the static SDK directly into the game executable, once per process.
 
 | Package | Bundled upscalers |
 | --- | --- |
