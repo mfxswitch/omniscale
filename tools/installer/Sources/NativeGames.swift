@@ -114,23 +114,191 @@ enum NativeGames {
         return false
     }
 
+    // Broad user directories could trigger deep, unrelated walks if a shortcut has no subfolder.
+    private static func shouldScanForDLSS(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath().standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().standardizedFileURL.path
+        let broad = Set(["/", "/Applications", "/Users", "/Volumes", home] +
+                        ["Desktop", "Documents", "Downloads"].map { home + "/" + $0 })
+        return !broad.contains(path)
+    }
+
+    private static func unquotePath(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("\"") else { return trimmed }
+        let rest = trimmed.dropFirst()
+        if let end = rest.firstIndex(of: "\"") { return String(rest[..<end]) }
+        return String(rest)
+    }
+
+    private struct BinaryVDF {
+        let data: Data
+        var offset = 0
+
+        mutating func byte() -> UInt8? {
+            guard offset < data.count else { return nil }
+            defer { offset += 1 }
+            return data[offset]
+        }
+
+        mutating func uint32() -> UInt32? {
+            guard offset <= data.count - 4 else { return nil }
+            let value = (0..<4).reduce(UInt32(0)) { acc, index in
+                acc | (UInt32(data[offset + index]) << (index * 8))
+            }
+            offset += 4
+            return value
+        }
+
+        mutating func skip(_ count: Int) -> Bool {
+            guard count >= 0, offset <= data.count - count else { return false }
+            offset += count
+            return true
+        }
+
+        mutating func cstring() -> String? {
+            guard let end = data[offset...].firstIndex(of: 0) else { return nil }
+            let text = String(decoding: data[offset..<end], as: UTF8.self)
+            offset = end + 1
+            return text
+        }
+
+        mutating func skipWideCString() -> Bool {
+            while offset <= data.count - 2 {
+                let zero = data[offset] == 0 && data[offset + 1] == 0
+                offset += 2
+                if zero { return true }
+            }
+            return false
+        }
+
+        mutating func skipValue(type: UInt8, depth: Int) -> Bool {
+            switch type {
+            case 0x00:
+                return readMap(depth: depth + 1) { childType, _, reader in
+                    reader.skipValue(type: childType, depth: depth + 1)
+                }
+            case 0x01:
+                return cstring() != nil
+            case 0x02, 0x03, 0x04, 0x06:
+                return skip(4)
+            case 0x07, 0x0A:
+                return skip(8)
+            case 0x05:
+                return skipWideCString()
+            default:
+                return false
+            }
+        }
+
+        mutating func readMap(depth: Int = 0, onField: (UInt8, String, inout BinaryVDF) -> Bool) -> Bool {
+            guard depth < 16 else { return false }
+            while let type = byte() {
+                if type == 0x08 { return true }
+                guard let key = cstring() else { return false }
+                if !onField(type, key, &self) { return false }
+            }
+            return false
+        }
+    }
+
+    private static func resolvedShortcut(id: UInt32, appName: String, exe: String, startDir: String) -> (String, String, URL)? {
+        let exePath = unquotePath(exe)
+        guard exePath.hasPrefix("/") else { return nil }
+        let executable = URL(fileURLWithPath: exePath).standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: executable.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return nil }
+        let startPath = unquotePath(startDir)
+        let candidateDir = startPath.hasPrefix("/") ? URL(fileURLWithPath: startPath).standardizedFileURL : nil
+        var startIsDir: ObjCBool = false
+        let installation = candidateDir.flatMap {
+            FileManager.default.fileExists(atPath: $0.path, isDirectory: &startIsDir) && startIsDir.boolValue ? $0 : nil
+        } ?? executable.deletingLastPathComponent()
+        let trimmedName = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? executable.deletingPathExtension().lastPathComponent : trimmedName
+        return (String(id), name, installation)
+    }
+
+    private static func parseShortcuts(in file: URL, matchingIDs: Set<String>) -> [(String, String, URL)] {
+        guard let data = try? Data(contentsOf: file), !data.isEmpty else { return [] }
+        var reader = BinaryVDF(data: data)
+        var result = [(String, String, URL)]()
+        _ = reader.readMap { topType, topKey, top in
+            guard topType == 0x00, topKey.lowercased() == "shortcuts" else {
+                return top.skipValue(type: topType, depth: 0)
+            }
+            return top.readMap(depth: 1) { entryType, _, list in
+                guard entryType == 0x00 else { return list.skipValue(type: entryType, depth: 1) }
+                var appID: UInt32 = 0
+                var appName = ""
+                var exeRaw = ""
+                var startDirRaw = ""
+                let ok = list.readMap(depth: 2) { type, key, entry in
+                    switch (type, key.lowercased()) {
+                    case (0x02, "appid"):
+                        guard let value = entry.uint32() else { return false }
+                        appID = value
+                        return true
+                    case (0x01, "appname"):
+                        guard let value = entry.cstring() else { return false }
+                        appName = value
+                        return true
+                    case (0x01, "exe"):
+                        guard let value = entry.cstring() else { return false }
+                        exeRaw = value
+                        return true
+                    case (0x01, "startdir"):
+                        guard let value = entry.cstring() else { return false }
+                        startDirRaw = value
+                        return true
+                    default:
+                        return entry.skipValue(type: type, depth: 2)
+                    }
+                }
+                guard ok, appID != 0, matchingIDs.contains(String(appID)),
+                      let shortcut = resolvedShortcut(id: appID, appName: appName, exe: exeRaw, startDir: startDirRaw) else {
+                    return ok
+                }
+                result.append(shortcut)
+                return true
+            }
+        }
+        return result
+    }
+
+    private static func shortcuts(_ steam: URL, matchingIDs: Set<String>) -> [(String, String, URL)] {
+        let userdata = steam.deletingLastPathComponent().appendingPathComponent("userdata")
+        return children(userdata).flatMap { user -> [(String, String, URL)] in
+            guard UInt64(user.lastPathComponent) != nil else { return [] }
+            return parseShortcuts(in: user.appendingPathComponent("config/shortcuts.vdf"), matchingIDs: matchingIDs)
+        }
+    }
+
     static func notProtonGames(_ steam: URL = steam, scanForDLSS: Bool = true) -> [NotProtonGame] {
-        guard let tools = compatibilityTools(steam) else { return [] }
+        guard let allTools = compatibilityTools(steam) else { return [] }
+        let tools = allTools.filter { $0.key != "0" && isNotProtonTool($0.value) }
+        guard !tools.isEmpty else { return [] }
+        let matchingIDs = Set(tools.keys)
         var seen = Set<String>()
         var builtIn = [String: Bool]()
-        return installations(steam).compactMap { id, file, install -> NotProtonGame? in
-            guard let tool = tools[id], isNotProtonTool(tool),
-                  id != "0", FileManager.default.fileExists(atPath: install.path),
-                  seen.insert(id).inserted else { return nil }
+        let store = installations(steam).compactMap { id, file, install -> (String, String, URL, Bool)? in
+            guard matchingIDs.contains(id), FileManager.default.fileExists(atPath: install.path) else { return nil }
+            return (id, fields(file, "name").first ?? install.lastPathComponent, install, false)
+        }
+        let candidates = store + shortcuts(steam, matchingIDs: matchingIDs).map { ($0.0, $0.1, $0.2, true) }
+        return candidates.compactMap { id, name, install, isShortcut -> NotProtonGame? in
+            guard let tool = tools[id], seen.insert(id).inserted else { return nil }
             if builtIn[tool] == nil {
                 let runner = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
                     .appendingPathComponent(tool).appendingPathComponent("run")
                 builtIn[tool] = !tool.contains("/") &&
                     (try? String(contentsOf: runner, encoding: .utf8))?.contains("np_mfxswitch()") == true
             }
-            return NotProtonGame(id: id, name: fields(file, "name").first ?? install.lastPathComponent,
-                                 installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install),
-                                 builtInMFXSwitch: builtIn[tool] == true)
+            let dlss = scanForDLSS && (!isShortcut || shouldScanForDLSS(install)) && detectsDLSS(in: install)
+            return NotProtonGame(id: id, name: name, installation: install,
+                                 dlssDetected: dlss, builtInMFXSwitch: builtIn[tool] == true,
+                                 isShortcut: isShortcut)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

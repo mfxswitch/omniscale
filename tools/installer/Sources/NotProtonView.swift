@@ -7,12 +7,18 @@ final class NotProtonController {
     init(library: NativeLibrary) { self.library = library }
     var supported = false
     var state = NotProtonPlugin.State.absent
+    private(set) var builtInOnly = false
     private(set) var needsLegacyRemoval = false
     var showRestartReminder = false
     var busy = false
     var error: String?
 
     var canUninstall: Bool { state == .installed || state == .repair }
+
+    var showsInstallInLauncher: Bool {
+        supported && state == .absent && !builtInOnly &&
+            !library.visibleNotProtonGames.contains { !$0.builtInMFXSwitch }
+    }
 
     func ready(_ game: NotProtonGame) -> Bool {
         game.ready(supported: supported, state: state)
@@ -32,10 +38,11 @@ final class NotProtonController {
         let tools = NativeGames.steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
         let entries = (try? FileManager.default.contentsOfDirectory(at: tools, includingPropertiesForKeys: nil)) ?? []
         let runners = entries.filter { NativeGames.isNotProtonTool($0.lastPathComponent) }
-        supported = version.map(NotProtonPlugin.supportsPlugins) == true || runners.contains { tool in
-            let runner = try? String(contentsOf: tool.appendingPathComponent("run"), encoding: .utf8)
-            return runner?.contains("NOTPROTON_PLUGIN_LIBS") == true
+        let runnerScripts = runners.compactMap { try? String(contentsOf: $0.appendingPathComponent("run"), encoding: .utf8) }
+        supported = version.map(NotProtonPlugin.supportsPlugins) == true || runnerScripts.contains {
+            $0.contains("NOTPROTON_PLUGIN_LIBS")
         }
+        builtInOnly = !runnerScripts.isEmpty && runnerScripts.allSatisfy { $0.contains("np_mfxswitch()") }
     }
 
     @discardableResult
@@ -137,21 +144,27 @@ struct NotProtonSection: View {
             if plugin.ready(game), let error = plugin.error {
                 Text(error).foregroundStyle(.red)
             }
-        } else if plugin.state == .conflict || (plugin.state == .repair && plugin.supported) {
+        } else if plugin.state == .conflict || (plugin.supported && plugin.state == .repair) || plugin.showsInstallInLauncher {
             Section("NotProton") {
+                if plugin.showRestartReminder { restartReminder }
+                if plugin.state == .absent {
+                    Text("Install the shared MFXSwitch plugin once, then enable it for each game in Steam.")
+                }
                 installationControls
             }
         } else if let error = plugin.error {
             Text(error).foregroundStyle(.red)
         } else if plugin.showRestartReminder {
-            Section("NotProton") {
-                HStack {
-                    Text("Restart Steam for plugin changes to take effect.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Dismiss") { plugin.showRestartReminder = false }
-                }
-            }
+            Section("NotProton") { restartReminder }
+        }
+    }
+
+    private var restartReminder: some View {
+        HStack {
+            Text("Restart Steam for plugin changes to take effect.")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("Dismiss") { plugin.showRestartReminder = false }
         }
     }
 
