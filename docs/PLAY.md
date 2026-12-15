@@ -1,6 +1,6 @@
 # Set up a game in FSR4Mac
 
-[Download the v5.0 Beta 1 DMG](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v5.0-beta.1).
+[Download the v5.0 Beta 1 DMG](https://github.com/pikandchute/fsr4-native-macos/releases/tag/v5.0-beta.1).
 Open the disk image and drag **FSR4Mac** onto the **Applications** shortcut.
 If Finder asks for authorization, enter an administrator’s credentials.
 Eject the disk image and open **FSR4Mac** from **Applications**.
