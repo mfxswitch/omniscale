@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Darwin
 import Security
 import MachO
@@ -110,6 +111,46 @@ final class MFXSwitch {
         case .missing, .ours, .previousCopy: try register()
         }
         if current == .missing { try makeDefault() }
+    }
+
+    func installSharedWeights() throws {
+        struct Weight: Decodable {
+            let bytes: Int
+            let sha256: String
+        }
+        let source = runtime.deletingLastPathComponent().appendingPathComponent("SharedWeights")
+        let catalog = try Data(contentsOf: runtime.appendingPathComponent("Notices/mfxswitch_weights.json"))
+        let models = try JSONDecoder().decode([String: [String: Weight]].self, from: catalog)
+        for (model, files) in models {
+            let folder = directory.appendingPathComponent("weights/sha256/\(model)")
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (name, weight) in files {
+                let input = source.appendingPathComponent(name)
+                let data = try Data(contentsOf: input)
+                guard data.count == weight.bytes,
+                      SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == weight.sha256
+                else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
+                let destination = folder.appendingPathComponent(weight.sha256)
+                func verifyExisting() throws {
+                    var info = stat()
+                    guard lstat(destination.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                          info.st_size == data.count, try Data(contentsOf: destination) == data else {
+                        throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                }
+                if entry(destination) != .missing {
+                    try verifyExisting()
+                    continue
+                }
+                let temp = folder.appendingPathComponent("." + UUID().uuidString)
+                try data.write(to: temp, options: .withoutOverwriting)
+                defer { _ = unlink(temp.path) }
+                if renamex_np(temp.path, destination.path, UInt32(RENAME_EXCL)) != 0 {
+                    guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                    try verifyExisting()
+                }
+            }
+        }
     }
 
     func register() throws {

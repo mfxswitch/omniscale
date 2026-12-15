@@ -112,12 +112,12 @@ def check_sdk_payloads(stage, resources):
         runtime = "libMFXSwitchRuntime.dylib"
         if archive.read(f"MFXSwitchRuntime/Launcher/lib/{runtime}") != (resources / "MFXSwitch/lib" / runtime).read_bytes():
             raise ValueError("SDK and registered launcher differ")
-    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(stage / "MFXSwitchFSR4.zip") as archive:
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(stage / "MFXSwitchRuntimeBundled.zip") as archive:
         notices = Path(tmp) / "Notices"
         installer.write_notices(notices)
         for root, folder in ((resources / "MFXSwitch/iOS/Resources", "Launcher/Resources"),
                              (notices, "Notices")):
-            prefix = f"MFXSwitchFSR4/{folder}/"
+            prefix = f"MFXSwitchRuntimeBundled/{folder}/"
             files = {prefix + str(p.relative_to(root)): p for p in root.rglob("*") if p.is_file()}
             packaged = {n for n in archive.namelist() if n.startswith(prefix) and not n.endswith("/")}
             if not files or packaged != files.keys():
@@ -137,7 +137,7 @@ def build_sdks(stage, resources):
 
 def stage_artifacts(version, stage, dmg):
     artifacts = [dmg]
-    for name in ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchFSR4"):
+    for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
         artifacts.append((stage / f"{name}.zip").replace(stage / f"{name}-{version}.zip"))
     sums = stage / "SHA256SUMS"
     sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"

@@ -366,7 +366,10 @@ final class MFXSwitchController {
         guard !started else { return }
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
-        perform { try provider.registerAtLaunch() }
+        perform {
+            try provider.registerAtLaunch()
+            try provider.installSharedWeights()
+        }
     }
 
     func syncRegistration() {

@@ -20,15 +20,15 @@ draw system "" ""
 draw default "$bundle" ""
 draw rg "$bundle" lossy2
 draw full "$bundle" "mfx.amd.fsr.4.1.1"
-cmp "$home/default" "$home/full"
+cmp "$home/default" "$home/rg"
 for pair in 'rg full' 'rg system' 'full system'; do
     set -- $pair
     if cmp -s "$home/$1" "$home/$2"; then echo "Unexpected match: $pair"; exit 1; fi
 done
 draw invalid "$bundle" unknown
-cmp "$home/invalid" "$home/full"
+cmp "$home/invalid" "$home/rg"
 draw unavailable "$bundle" mfx.amd.fsr.4.1.2
-cmp "$home/unavailable" "$home/full"
+cmp "$home/unavailable" "$home/rg"
 draw fallback "$bundle" system
 cmp "$home/fallback" "$home/system"
 draw first "$plain:$bundle" "mfx.amd.fsr.4.1.1"

@@ -19,6 +19,29 @@ import Foundation
         precondition(!fm.fileExists(atPath: registry.path))
         try manager.registerAtLaunch()
         precondition(manager.registration == .ours && manager.current == .ours)
+        try manager.installSharedWeights()
+        let weights = registry.appendingPathComponent("weights/sha256")
+        let models = try fm.contentsOfDirectory(at: weights, includingPropertiesForKeys: nil)
+        precondition(Set(models.map(\.lastPathComponent)) == ["mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"])
+        let files = try models.flatMap { try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+        precondition(files.count == 4)
+        let file = files[0]
+        let inode = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
+        try manager.installSharedWeights()
+        let reused = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
+        precondition(inode == reused)
+        var corrupt = try Data(contentsOf: file)
+        corrupt[0] ^= 1
+        try corrupt.write(to: file)
+        do {
+            try manager.installSharedWeights()
+            fatalError("Accepted conflicting shared weights")
+        } catch CocoaError.fileReadCorruptFile {}
+        let preserved = try Data(contentsOf: file)
+        precondition(preserved == corrupt)
+        try fm.removeItem(at: file)
+        try manager.installSharedWeights()
+        print("Shared weights installed, reused and protected against conflicts")
         let plugin = NotProtonPlugin(home: home, source: launch.runtime)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")

@@ -79,7 +79,7 @@ def core(stage, out):
 
 
 def fsr4(stage, out, runtime):
-    bundle = stage / "MFXSwitchFSR4"
+    bundle = stage / "MFXSwitchRuntimeBundled"
     copy(ROOT / "sdk/FSR4.md", bundle / "README.md")
     write_notices(bundle / "Notices")
     # All three integrations use identical assets. Ship just one copy.

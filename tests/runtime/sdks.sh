@@ -38,8 +38,8 @@ clang++ "${flags[@]}" -I"$runtime/include" tests/runtime/template.mm "$runtime/l
 "$scratch/game" "$provider/build/Provider"
 bash tests/runtime/injection.sh "$sdk/MFXSwitchRuntime/Launcher/lib/libMFXSwitchRuntime.dylib" "$runtime"
 if [[ ${1:-} == --bundled ]]; then
-    unpack MFXSwitchFSR4
-    bundle="$sdk/MFXSwitchFSR4"
+    unpack MFXSwitchRuntimeBundled
+    bundle="$sdk/MFXSwitchRuntimeBundled"
     while IFS= read -r binary; do
         nm "$binary" > "$scratch/symbols"
         if grep -q '_fsr412_encode_live_frame' "$scratch/symbols"; then

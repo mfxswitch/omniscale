@@ -255,6 +255,14 @@ def package_mfxswitch(runtime: Path, manifest: dict):
         shutil.copy2(ROOT / "build" / source / name, frameworks / name)
         (provider / "lib" / name).symlink_to(Path("../../../Frameworks") / name)
     write_notices(provider / "Notices", include_lite=True)
+    # Keep the original initializer files available to the manager independently
+    # of the generated GPU graph layout and the Full-only iOS SDK.
+    weights = resources / "SharedWeights"
+    weights.mkdir()
+    catalog = json.loads((provider / "Notices/mfxswitch_weights.json").read_text())
+    for model, source in ((FSR_FULL, ROOT / "third_party/fsr411"), (FSR_LITE, ROOT / "build/fsr412_model")):
+        for name in catalog[model]:
+            shutil.copyfile(source / name, weights / name)
     (provider / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

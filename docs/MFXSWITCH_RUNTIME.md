@@ -16,10 +16,10 @@ The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individua
 
 | Package | Bundled upscalers |
 | --- | --- |
-| `MFXSwitchRuntime` | None |
-| `MFXSwitchFSR4` | FSR 4 Full and Full RG |
+| Runtime SDK (`MFXSwitchRuntime`) | None |
+| Runtime Bundled SDK (`MFXSwitchRuntimeBundled`) | FSR 4 Full and Full RG |
 
-On macOS, both packages follow the player’s default provider when available. Without one, `MFXSwitchFSR4` defaults to Full. FSR4Mac’s installed macOS provider also offers Lite and Lite RG. Neither Lite variant ships in the SDKs.
+On macOS, both packages follow the player’s default provider when available. Without one, `MFXSwitchRuntimeBundled` defaults to Full RG. FSR4Mac’s installed macOS provider also offers Lite and Lite RG. Neither Lite variant ships in the SDKs.
 
 In Swift, use `import MFXSwitchRuntime` with either package. For manual linking, follow the README included in the [SDK download](https://github.com/pikandchute/fsr4-native-macos/releases).
 
@@ -55,7 +55,7 @@ Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. 
 
 Add `iOS/include` to the header search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the app’s main bundle as `MFXSwitch`. Call `MFXSwitchInitialize()` before creating your first MetalFX temporal scaler. Keep using the normal MetalFX API.
 
-To vendor the SDK instead, download `MFXSwitchFSR4` from [FSR4Mac Releases](https://github.com/pikandchute/fsr4-native-macos/releases). Follow the included README for the archive’s resource layout.
+To vendor the SDK instead, download `MFXSwitchRuntimeBundled` from [FSR4Mac Releases](https://github.com/pikandchute/fsr4-native-macos/releases). Follow the included README for the archive’s resource layout.
 
 ### Offer a model picker
 

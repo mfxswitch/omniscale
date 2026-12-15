@@ -522,7 +522,7 @@ mfxswitch-launcher: $(MFX_LAUNCHER)
 test-mfxswitch-launcher: mfxswitch-launcher mfxswitch-runtime
 	bash tests/runtime/injection.sh $(MFX_LAUNCHER) $(MFX_RUNTIME_SDK)
 
-# Optional MFX_RUNTIME points at a prepared NativeRuntime for the FSR 4 SDK.
+# Optional MFX_RUNTIME points at a prepared NativeRuntime for the Runtime Bundled SDK.
 .PHONY: mfxswitch-sdks test-mfxswitch-sdks
 mfxswitch-sdks: mfxswitch-runtime mfxswitch-launcher
 	python3 tools/native/build_sdks.py $(if $(MFX_RUNTIME),--runtime "$(MFX_RUNTIME)")

@@ -110,15 +110,15 @@ class ProviderIDTests(unittest.TestCase):
         self.assertEqual(info["FSR4ReleaseVersion"], "5.0-beta.1")
         self.assertEqual(build_app.mfxswitch_manifest("v5.0-beta.1")["version"], "5.0-beta.1")
 
-    def test_release_checksums_include_all_sdks(self):
+    def test_release_checksums_include_only_runtime_sdks(self):
         dmg = self.root / "test.dmg"
-        sdks = ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchFSR4")
+        sdks = ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchRuntimeBundled")
         for path in [dmg, *(self.root / f"{name}.zip" for name in sdks)]:
             path.write_bytes(path.name.encode())
         files = release.stage_artifacts("v1.2", self.root, dmg)
         self.assertEqual([p.name for p in files], [
-            "test.dmg", "MFXSwitchRuntime-v1.2.zip", "MFXSwitchProvider-v1.2.zip",
-            "MFXSwitchFSR4-v1.2.zip", "SHA256SUMS"])
+            "test.dmg", "MFXSwitchRuntime-v1.2.zip",
+            "MFXSwitchRuntimeBundled-v1.2.zip", "SHA256SUMS"])
         self.assertEqual(files[-1].read_text().splitlines(), [
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in files[:-1]])
 

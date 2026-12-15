@@ -9,7 +9,7 @@ can’t redistribute. FSR4Mac registers as a provider when opened.
 Look for `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib`
 at launch to use the runtime supplied by the player’s provider.
 
-To include FSR 4, add the extracted `MFXSwitchFSR4` folder as a local Swift package.
+To include FSR 4, add the extracted `MFXSwitchRuntimeBundled` folder as a local Swift package.
 Select only the `MFXSwitchLauncher` product. SwiftPM packages the dylib and its model
 resources together. Use `import MFXSwitchLauncher` and pass `MFXSwitchLauncher.runtimeURL`
 as the runtime argument below. For manual packaging, keep `Launcher/lib` and

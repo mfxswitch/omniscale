@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
                 results.push_back(std::move(pixels));
                 printf("%s passed\n", model->name);
             }
-            require(results[savedFull ? 1 : 0] == initial, "unexpected initial model");
+            require(results[(bundled || savedFull) ? 1 : 0] == initial, "unexpected initial model");
             if (!bundled) {
                 setMode(@"lite");
                 usleep(300000);

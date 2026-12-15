@@ -9,11 +9,11 @@ To enable MFXSwitch, inject `libMFXSwitchRuntime.dylib` into the game at launch.
 | Runtime source | Launcher integration |
 | --- | --- |
 | Player’s registered provider | Check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib` at each launch. If present, inject this library so the runtime can route MetalFX calls to the player’s default provider. |
-| Bundled FSR 4 | Use the `MFXSwitchFSR4` package to offer Full and Full RG without a provider. |
+| Bundled FSR 4 | Use the `MFXSwitchRuntimeBundled` package to offer Full and Full RG without a provider. |
 
 ### Bundle FSR 4 with Swift Package Manager
 
-Extract the `MFXSwitchFSR4` SDK archive and add the folder containing `Package.swift` as a local package in Xcode. Select only the `MFXSwitchLauncher` product for your launcher target. SwiftPM copies the dylib and model files into a resource bundle.
+Extract the `MFXSwitchRuntimeBundled` SDK archive and add the folder containing `Package.swift` as a local package in Xcode. Select only the `MFXSwitchLauncher` product for your launcher target. SwiftPM copies the dylib and model files into a resource bundle.
 
 ```swift
 import MFXSwitchLauncher
@@ -48,7 +48,7 @@ Set these optional environment variables on the game process before launch.
 
 **`MFXSWITCH_ENABLED`** controls the injected runtime. It’s enabled by default. Set `0` to disable it or `1` to enable it.
 
-**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. The default is FSR 4 Full. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
+**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. The default is FSR 4 Full RG. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
 
 | Launcher choice | `MFXSWITCH_BUNDLED_DEFAULT` |
 | --- | --- |

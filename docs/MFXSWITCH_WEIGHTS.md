@@ -26,6 +26,6 @@ Here, `~` is the player’s account home directory. In a sandboxed game, `NSHome
 
 ## Installing shared weights
 
-When a player imports weights, the provider typically verifies the file and saves it in the model’s folder. Stage the complete file there, then rename it atomically to its digest without replacing an existing entry.
+At launch, FSR4Mac copies the common and Ultra Performance weights for Full and Lite into the shared folder. When a player imports weights, the provider typically verifies the file and saves it in the model’s folder. Stage the complete file there, then rename it atomically to its digest without replacing an existing entry.
 
 If an identical file already exists, reuse it. Report a mismatch instead of overwriting the file. Leave shared weights in place when updating or removing a provider because other implementations may still use them.

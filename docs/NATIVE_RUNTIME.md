@@ -77,12 +77,11 @@ from the image to verify its signature, universal libraries, Mac override modes,
 iOS linking and resources. It also compares the embedded CrossOver files with
 a temporary test package and tests the SDKs.
 
-The release writes five files under `dist/release/` for the example version.
+The release writes four files under `dist/release/` for the example version.
 
 - `FSR4-Installer-v5.0-beta.1.dmg`
 - `MFXSwitchRuntime-v5.0-beta.1.zip`
-- `MFXSwitchProvider-v5.0-beta.1.zip`
-- `MFXSwitchFSR4-v5.0-beta.1.zip`
+- `MFXSwitchRuntimeBundled-v5.0-beta.1.zip`
 - `SHA256SUMS`
 
 The app in the DMG includes the iOS SDK. ANR assets are imported
@@ -92,7 +91,7 @@ separately. Signing is ad hoc. The command does not notarize, tag or publish.
 
 `make test-mfxswitch-sdks` creates the model-free package and provider template.
 Set `MFX_RUNTIME` to a prepared `Contents/Resources/NativeRuntime` directory to
-also build the FSR 4 package. The SDK ZIPs in `build/MFXSwitchSDKs` include
+also build the Runtime Bundled SDK. The SDK ZIPs in `build/MFXSwitchSDKs` include
 generated manifests, local arm64 XCFrameworks and launcher resources. Tests
 build Swift and C game clients and a Swift launcher against each extracted package.
 

@@ -4,7 +4,7 @@ Build a provider to make your upscaler or frame generator available to macOS gam
 
 ## Build the example provider
 
-Extract the `MFXSwitchProvider` SDK archive. On macOS 26 or later with Xcode 27, open Terminal in the folder containing `Provider.m` and run `make test`. The test loads your local build without changing the player’s registry.
+On macOS 26 or later with Xcode 27, run `make mfxswitch-sdks` from the FSR4Mac source checkout. Extract `build/MFXSwitchSDKs/MFXSwitchProvider.zip` and run `make test` in the folder containing `Provider.m`. The test loads your local build without changing the player’s registry.
 
 ```text
 Loaded com.example.bilinear
