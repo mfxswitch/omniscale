@@ -273,7 +273,7 @@ struct ContentView: View {
                         Text("CrossOver bottle")
                         fieldSeparator
                         Text(status(of: bottle))
-                            .foregroundStyle(bottle.installed ? (model.ownsInstall(bottle) ? Color.green : .orange) : .secondary)
+                            .foregroundStyle(bottle.installed ? (bottle.usesMFXSwitch ? Color.green : .orange) : .secondary)
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
@@ -315,7 +315,6 @@ struct ContentView: View {
     private func openSetup(_ item: LibraryItem) {
         if case .bottle(let bottle) = item {
             model.selectedID = bottle.id
-            model.syncOptions()
         }
         plugin.error = nil
         setup = item
@@ -347,12 +346,21 @@ struct ContentView: View {
                 case .notProton(let game):
                     NotProtonSection(plugin: plugin, game: game)
                 case .bottle(let bottle):
-                    if model.selected?.id == bottle.id {
+                    if let selected = model.selected, selected.id == bottle.id {
                         if let banner = model.banner { BannerView(banner: banner) { model.banner = nil } }
                         if !model.requirements.isEmpty && !model.requirementsMet { requirementsSection }
                         Section {
-                            bottleOptions
-                            actionRow
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    if selected.installed {
+                                        StatusIcon(ok: selected.usesMFXSwitch)
+                                    }
+                                    Text(status(of: selected)).font(.headline)
+                                }
+                                Text("Games use the default MFXSwitch provider when available. Otherwise, they use system MetalFX.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            actionRow(for: selected)
                             bottleTools
                         }
                         logSection
@@ -387,7 +395,7 @@ struct ContentView: View {
             Text("Quit the game and close its bottle first: a bottle reads its settings only when it starts.")
         }
         .alert(item: $confirmRemove) { bottle in
-            Alert(title: Text("Remove FSR 4 from “\(bottle.name)”?"),
+            Alert(title: Text("Remove MFXSwitch from “\(bottle.name)”?"),
                   message: Text("The bottle goes back to CrossOver's own D3DMetal. Games and saves are not touched."),
                   primaryButton: .destructive(Text("Remove")) { model.restore(bottle) },
                   secondaryButton: .cancel())
@@ -428,37 +436,13 @@ struct ContentView: View {
     // MARK: Bottles
 
     private func status(of bottle: Bottle) -> String {
-        guard bottle.installed else { return String(localized: "FSR 4 not installed") }
-        guard model.ownsInstall(bottle) else {
-            return String(localized: "Installed from another folder (\(bottle.root ?? "?")). Reinstall to switch to this app.")
-        }
-        if bottle.globalMode { return String(localized: "Installed · Global mode") }
-        switch bottle.profile {
-        case "exact-fast": return String(localized: "Installed · FSR 4.1.1 Full")
-        case "exact": return String(localized: "Installed · FSR 4.1.2 Exact (bit-exact)")
-        case "fsr4": return String(localized: "Installed · FSR 4")
-        case "lossy2": return String(localized: "Installed · FSR 4.1.2 Lossy")
-        case "int8-lite": return String(localized: "Installed · FSR 4.1.2 Lite")
-        default: return String(localized: "Installed · Previous FSR model")
-        }
-    }
-
-    // MARK: Options and actions
-
-    private var bottleOptions: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Show the FSR 4 panel next to the game", isOn: $model.panel)
-                .disabled(model.busy)
-            if model.panel {
-                Text("Switch modes and sharpness while playing, no restart needed.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
+        guard bottle.installed else { return String(localized: "MFXSwitch not installed") }
+        return bottle.usesMFXSwitch ? String(localized: "MFXSwitch installed") :
+            String(localized: "Legacy FSR 4 installation · Upgrade available")
     }
 
     @ViewBuilder
-    private var actionRow: some View {
+    private func actionRow(for bottle: Bottle) -> some View {
         if let activity = model.activity {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
@@ -477,26 +461,26 @@ struct ContentView: View {
                     Text(hint).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if let bottle = model.selected, bottle.installed {
+                if bottle.installed {
                     Button("Remove…", role: .destructive) { confirmRemove = bottle }
                 }
-                Button(installTitle) { startInstall() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!model.canInstall)
+                Group {
+                    if bottle.installed && bottle.usesMFXSwitch {
+                        Button("Reinstall") { startInstall() }
+                    } else {
+                        Button(bottle.installed ? String(localized: "Upgrade to MFXSwitch") :
+                            String(localized: "Install in “\(bottle.name)”")) { startInstall() }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .disabled(!model.canInstall)
             }
         }
     }
 
-    private var installTitle: String {
-        guard let bottle = model.selected else { return String(localized: "Install") }
-        return bottle.installed
-            ? String(localized: "Reinstall in “\(bottle.name)”")
-            : String(localized: "Install in “\(bottle.name)”")
-    }
-
     private var installHint: String? {
-        if model.payload == nil { return String(localized: "This build has no FSR files. Build it with tools/installer/build_app.py.") }
+        if model.payload == nil { return String(localized: "This build has no MFXSwitch runtime. Build it with tools/installer/build_app.py.") }
         if model.selected == nil { return String(localized: "Pick a bottle.") }
         return nil
     }
@@ -544,10 +528,6 @@ struct ContentView: View {
 
     private var bottleTools: some View {
         HStack(spacing: 12) {
-            Button("Open FSR 4 Panel") { model.openPanel() }
-                .disabled(!FileManager.default.fileExists(atPath: model.panelApp.path))
-            Button("Game Log") { model.openLog() }
-                .disabled(!FileManager.default.fileExists(atPath: model.logURL.path))
             Button("Show Files") { model.revealFolder() }
                 .disabled(!FileManager.default.fileExists(atPath: model.root.path))
             Spacer()

@@ -1,0 +1,82 @@
+// Exercise the same NativeLaunch environment as the manager and the actual
+// packaged Steam helper. Child processes are ordinary MetalFX clients.
+import Foundation
+
+@main struct LaunchTest {
+    static func main() throws {
+        let args = CommandLine.arguments
+        let contents = URL(fileURLWithPath: args[1]).appendingPathComponent("Contents")
+        let launch = NativeLaunch(contents: contents)
+        let fixture = URL(fileURLWithPath: args[2])
+        let home = fixture.deletingLastPathComponent()
+        precondition(home.resolvingSymlinksInPath().path == URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path)
+        let game = fixture.appendingPathComponent("Contents/MacOS/Game")
+        let support = home.appendingPathComponent("Library/Application Support")
+        let registry = support.appendingPathComponent("MFXSwitch")
+        let provider = contents.appendingPathComponent("Resources/MFXSwitch")
+        let fm = FileManager.default
+        let manager = MFXSwitch(support: support, runtime: provider)
+        precondition(!fm.fileExists(atPath: registry.path))
+        try manager.registerAtLaunch()
+        precondition(manager.registration == .ours && manager.current == .ours)
+        let plugin = NotProtonPlugin(home: home, source: launch.runtime)
+        try plugin.install()
+        let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")
+        let paths = lines.filter { $0.hasPrefix("requires = ") }.map { home.appendingPathComponent(String($0.dropFirst(11))) }
+        precondition(paths == [plugin.runtime] && lines.contains("env = MFXSWITCH_NOTPROTON=1"))
+        let preference = NativeMode.file(in: support)
+        try fm.createDirectory(at: preference.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func draw(_ route: String, _ mode: NativeMode?) throws -> Data {
+            if let mode {
+                try mode.rawValue.write(to: preference, atomically: true, encoding: .utf8)
+            }
+            let output = home.appendingPathComponent(route + "-" + (mode?.rawValue ?? "default"))
+            try Data().write(to: output)
+            let file = try FileHandle(forWritingTo: output)
+            let task = Process()
+            var env = ProcessInfo.processInfo.environment
+            env["SteamAppId"] = "123"
+            env["FSR4_PROFILE"] = "stale"
+            task.standardOutput = file
+            task.executableURL = game
+            task.arguments = [route, "argument with spaces"]
+            if route == "steam" {
+                task.executableURL = launch.helper
+                task.arguments = ["global", game.path, route, "argument with spaces"]
+            } else if route == "registered" {
+                env["FSR4_PROFILE"] = nil
+                env["DYLD_INSERT_LIBRARIES"] = registry.appendingPathComponent("default/lib/libMFXSwitchRuntime.dylib").path
+            } else if route == "notproton" {
+                env["FSR4_PROFILE"] = nil
+                env["DYLD_INSERT_LIBRARIES"] = paths[0].path
+                env["MFXSWITCH_NOTPROTON"] = "1"
+            } else if route == "direct" {
+                env = launch.environment(env, steamID: "123")
+            }
+            task.environment = env
+            try task.run()
+            task.waitUntilExit()
+            try file.close()
+            precondition(task.terminationStatus == 0)
+            let data = try Data(contentsOf: output)
+            precondition(!data.isEmpty)
+            return data
+        }
+        precondition(!fm.fileExists(atPath: preference.path))
+        let firstLaunch = try draw("direct", nil)
+        let native = try draw("baseline", .system)
+        let lite = try draw("direct", .lite)
+        let full = try draw("steam", .full)
+        precondition(native != lite && native != full && lite != full)
+        precondition(firstLaunch == lite, "Fresh install should render with Lite")
+        print("First launch registered the provider and rendered Lite without saved settings")
+        for (route, mode, expected) in [("direct", NativeMode.full, full), ("steam", .lite, lite),
+                                        ("registered", .full, full), ("registered", .lite, lite), ("registered", .system, native),
+                                        ("notproton", .full, full), ("notproton", .lite, lite), ("notproton", .system, native),
+                                        ("direct", .system, native), ("steam", .system, native)] {
+            let output = try draw(route, mode)
+            precondition(output == expected)
+        }
+        print("Registered runtime, direct, Steam and NotProton launches matched for Lite, Full and system MetalFX")
+    }
+}

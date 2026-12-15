@@ -1,44 +1,16 @@
 #!/usr/bin/env python3
-"""Build the CrossOver release zip from a git revision and verified Lite data.
-
-The zip holds what crossover_fsr4.py install needs (hook, live bridge, panel,
-FSR 4.1.1 sources, FSR 4.1.2 Lite data, shader tools) plus INSTALL.md.
-FSR 4.0.2 weights, optional GPL-derived Lite Lossy weights, Windows DLLs,
-test recordings and local caches are left out. Lite Lossy is an explicit
-external fetch; the portable receipt documents its required input paths.
-
-  python3 tools/crossover/package_release.py v1.0 [--rev HEAD] [--out dist/release]
-"""
-
+"""Package the model-free CrossOver installer from a checkout or built manager."""
 import argparse
 import hashlib
-import io
 import json
 import subprocess
-import tarfile
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXCLUDE_PREFIXES = (
-    "third_party/fsr4/internal/shaders/fsr4_model_v07_i8_",  # FSR 4.0.2 weights
-    "build/fsr412_lossy/",  # GPL-derived initializer stays an explicit external fetch
-    "build/fsr412_upstream/",  # translated original shaders/data stay external
-    "build/netal_src/", "build/netal_runtime/",  # optional source/model stay local
-    "build/anr",  # proprietary models, kernel packs and recordings stay local
-    "tests/netal",  # initialization harness is a source-only developer tool
-    "tests/", "tools/bench/", "tools/installer/", "tools/fsr411/test_", "docs/benchmarks/",
-    "patches/", "build_shaders.sh", ".gitignore",
-)
-
-
-def included(path: str) -> bool:
-    # Keep the source-only optional initialization/seam/UI probes, unlike
-    # the development test suites and their recordings.
-    if path in ("tests/anr/anr_live_test.mm", "tests/anr/anr_ui_test.mm", "tests/anr/anr_motion_test.mm", "tests/netal/netal_probe.mm"):
-        return True
-    return not path.startswith(EXCLUDE_PREFIXES)
+RUNTIME = "libMFXSwitchRuntimeOptIn.dylib"
 
 
 def optional_profile_metadata():
@@ -46,8 +18,7 @@ def optional_profile_metadata():
     # turn an ordinary Lite release into an implicit GPL-weight install.
     required = ["build/fsr412_lossy/initializers-lite-lossy.bin", "build/fsr412_lossy/import.json"]
     return {profile: {"required_inputs": list(required), "weights_included": False,
-                      "fetch_command": "make lite-lossy-weights", "experimental": tiled,
-                      "panel_selectable": not tiled}
+                      "fetch_command": "make lite-lossy-weights", "experimental": tiled}
             for profile, tiled in (("int8-lite-lossy", False), ("int8-lite-lossy-tiled", True))}
 
 
@@ -100,57 +71,44 @@ def build_bottle_cli(output):
 
 
 def prebuilt_files(resources):
-    for folder in ("CrossOver", "NativeRuntime/build", "NativeRuntime/src", "NativeRuntime/third_party"):
-        for path in sorted((resources / folder).rglob("*")):
-            if path.is_file():
-                yield path.relative_to(resources)
-    yield Path("NativeRuntime/libfsr4hook.dylib")
+    return {"dlopen_test": resources / "CrossOver/dlopen_test",
+            RUNTIME: resources.parent / "Frameworks/libMFXSwitchRuntime.dylib"}
+
+
+def build_tools(output, resources=None):
+    output.mkdir(parents=True, exist_ok=True)
+    build_bottle_cli(output / "fsr4-bottle")
+    if resources:
+        for name, source in prebuilt_files(resources).items():
+            shutil.copy2(source, output / name)
+    else:
+        subprocess.run(["make", "mfxswitch-launcher"], cwd=ROOT, check=True)
+        shutil.copy2(ROOT / "build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib", output / RUNTIME)
+        probe = output / "dlopen_test"
+        subprocess.run(["xcrun", "clang", "-arch", "x86_64", ROOT / "tools/crossover/dlopen_test.c",
+                        "-o", probe], check=True)
+        subprocess.run(["codesign", "-fs", "-", "--timestamp=none", probe], check=True)
+    for name in (RUNTIME, "dlopen_test"):
+        subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", output / name], check=True)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("version")
-    p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", default=str(ROOT / "dist" / "release"))
     p.add_argument("--prebuilt", type=Path, help="FSR4Mac.app/Contents/Resources")
     args = p.parse_args()
-
     name = f"fsr4-mac-{args.version}-crossover"
     out = Path(args.out) / f"{name}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
-    tar = subprocess.check_output(["git", "archive", "--format=tar", args.rev], cwd=ROOT)
-    count = 0
-    model_files=model_payload()
-    with tarfile.open(fileobj=io.BytesIO(tar)) as src, \
-            zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as dst:
-        if args.prebuilt:
-            with tempfile.TemporaryDirectory() as tmp:
-                cli = Path(tmp) / "fsr4-bottle"
-                build_bottle_cli(cli)
-                dst.write(cli, f"{name}/CrossOver/fsr4-bottle")
-                count += 1
-            for relative in prebuilt_files(args.prebuilt):
-                dst.write(args.prebuilt / relative, f"{name}/{relative}")
-                count += 1
-        for member in src.getmembers():
-            if not member.isfile() or not included(member.name):
-                continue
-            info = zipfile.ZipInfo(f"{name}/{member.name}", date_time=(2026, 1, 1, 0, 0, 0))
-            info.external_attr = (0o100000 | member.mode) << 16  # keep exec bits for tools/bin
-            info.compress_type = zipfile.ZIP_DEFLATED
-            dst.writestr(info, src.extractfile(member).read())
-            count += 1
-        # The top-level copy is two directories above the source guide.
-        guide = src.extractfile("tools/crossover/INSTALL.md").read().replace(b"](../../", b"](")
-        info = zipfile.ZipInfo(f"{name}/INSTALL.md", date_time=(2026, 1, 1, 0, 0, 0))
-        info.external_attr = 0o100644 << 16
-        info.compress_type = zipfile.ZIP_DEFLATED
-        dst.writestr(info, guide)
-        for path,data,mode in model_files:
-            info=zipfile.ZipInfo(f"{name}/{path}",date_time=(2026,1,1,0,0,0))
-            info.external_attr=(0o100000|mode)<<16;info.compress_type=zipfile.ZIP_DEFLATED
-            dst.writestr(info,data)
-    print(f"{out}: {count + 1 + len(model_files)} files, {out.stat().st_size / 1e6:.1f} MB")
+    with tempfile.TemporaryDirectory() as tmp:
+        tools = Path(tmp) / "CrossOver"
+        build_tools(tools, args.prebuilt)
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as dst:
+            dst.write(ROOT / "tools/crossover/INSTALL.md", f"{name}/INSTALL.md")
+            for file in sorted(tools.iterdir()):
+                dst.write(file, f"{name}/CrossOver/{file.name}")
+    print(f"{out}: {out.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct NotProtonGame: Identifiable, Sendable, Equatable {
     let id: String
@@ -20,6 +21,11 @@ struct NotProtonGame: Identifiable, Sendable, Equatable {
 /// Steam owns activation of the switch for each AppID.
 struct NotProtonPlugin: Sendable {
     let home: URL
+    let source: URL
+    private static let runtimePath = "Library/Application Support/notproton/libMFXSwitchRuntime.dylib"
+    private static let previousPath = "Library/Application Support/notproton/libMFXSwitchHost.dylib"
+    private var previousRuntime: URL { home.appendingPathComponent(Self.previousPath) }
+    var runtime: URL { home.appendingPathComponent(Self.runtimePath) }
     private let relative = ".local/share/fsr4-mac/notproton"
     private var fm: FileManager { .default }
     var root: URL { home.appendingPathComponent(relative) }
@@ -32,27 +38,50 @@ struct NotProtonPlugin: Sendable {
         (try? String(contentsOf: marker, encoding: .utf8)) == "org.fsr4mac.notproton.v1"
     }
 
-    // Version the descriptor independently of any provider or app build.
-    // NotProton evaluates requires in order at game launch.
-    private static let version = 2
     private static let prefix = "# MFXSwitch NotProton plugin v"
-    static let configuration = descriptor(version: version, group: "MFXSwitch (FSR4)")
-    private static let original = descriptor(version: 1, group: "MFXSwitch")
-
-    private static func descriptor(version: Int, group: String) -> Data {
-        Data("""
-        \(prefix)\(version)
+    private static let version = 3
+    private static func header(group: String) -> String {
+        """
         [NOTPROTON_MFXSWITCH_DEFAULT]
         name = MFXSwitch
         label = Use default provider
         description = Load the default MFXSwitch provider for MetalFX.
         group = \(group)
         inject = 1
+        """
+    }
+
+    // Released v1 and v2 loaded the provider directly. Match only exact templates.
+    private static func directProvider(_ version: Int, group: String) -> Data {
+        Data("""
+        \(prefix)\(version)
+        \(header(group: group))
         requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
         requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib
         env = MFXSWITCH_NOTPROTON=1
 
         """.utf8)
+    }
+    private static let directDescriptors = [
+        directProvider(1, group: "MFXSwitch"),
+        directProvider(2, group: "MFXSwitch (FSR4)")
+    ]
+
+    // Bind the shared descriptor to its own copy of the launcher. Moving or
+    // replacing a manager must not break games or claim an unrelated dylib.
+    private static func configuration(_ digest: String, version: Int = Self.version, path: String = Self.runtimePath) -> Data {
+        Data("""
+        \(prefix)\(version)
+        # SHA256 \(digest)
+        \(header(group: version == 2 ? "MFXSwitch" : "MFXSwitch (FSR4)"))
+        requires = \(path)
+        env = MFXSWITCH_NOTPROTON=1
+
+        """.utf8)
+    }
+
+    private func digest(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 
     // Freeze the old templates so migration works even without the old runtime.
@@ -113,27 +142,34 @@ struct NotProtonPlugin: Sendable {
         return try? Data(contentsOf: url)
     }
 
-    // Accept newer revisions with the same directives. A version comment alone
-    // cannot establish compatibility with an edited injection configuration.
-    private func compatible(_ data: Data) -> Bool {
-        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", maxSplits: 1)
-        guard lines.count == 2, lines[0].hasPrefix(Self.prefix),
-              let version = Int(lines[0].dropFirst(Self.prefix.count)), version >= Self.version else { return false }
-        return Self.configuration.drop(while: { $0 != 10 }).dropFirst().elementsEqual(lines[1].utf8)
+    private func compatible(_ data: Data, previous: Bool = false) -> Bool {
+        let path = previous ? Self.previousPath : Self.runtimePath
+        let file = home.appendingPathComponent(path)
+        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", maxSplits: 2)
+        guard lines.count == 3, lines[0].hasPrefix(Self.prefix),
+              let version = Int(lines[0].dropFirst(Self.prefix.count)), version >= 2 else { return false }
+        let hash = String(lines[1].dropFirst("# SHA256 ".count))
+        guard hash.count == 64, hash.allSatisfy(\.isHexDigit),
+              data == Self.configuration(hash, version: version, path: path) else { return false }
+        return !exists(file) || regularFile(file).map(digest) == hash
     }
 
     var state: State {
         let legacy = legacyState
-        guard exists(config) else { return legacy }
+        guard legacy != .conflict else { return .conflict }
+        guard exists(config) else { return exists(runtime) ? .conflict : legacy }
         guard let data = regularFile(config) else { return .conflict }
-        if data == Self.original { return legacy == .conflict ? .conflict : .repair }
+        if Self.directDescriptors.contains(data) || compatible(data, previous: true) { return exists(runtime) ? .conflict : .repair }
         guard compatible(data) else { return .conflict }
-        return legacy == .absent ? .installed : legacy
+        // An unreleased launcher build also used v2, with a verified runtime digest.
+        if data.starts(with: "\(Self.prefix)2\n".utf8) { return .repair }
+        return legacy == .repair || !exists(runtime) ? .repair : .installed
     }
 
     var conflictLocation: URL {
         if exists(root) && !owned { return root }
-        return legacyState == .conflict ? legacyConfig : config
+        if legacyState == .conflict { return legacyConfig }
+        return exists(runtime) ? runtime : config
     }
 
     // Capture the files shown at confirmation. Never move an unmanaged runtime,
@@ -143,7 +179,11 @@ struct NotProtonPlugin: Sendable {
         var files = [URL: Data]()
         if exists(config) {
             guard let data = regularFile(config) else { return nil }
-            if data != Self.original && !compatible(data) { files[config] = data }
+            if !compatible(data) && !compatible(data, previous: true) && !Self.directDescriptors.contains(data) { files[config] = data }
+        }
+        if exists(runtime), regularFile(config).map({ compatible($0) }) != true {
+            guard let data = regularFile(runtime) else { return nil }
+            files[runtime] = data
         }
         if legacyState == .conflict {
             guard let data = regularFile(legacyConfig) else { return nil }
@@ -174,11 +214,25 @@ struct NotProtonPlugin: Sendable {
 
     func install() throws {
         guard state != .conflict else { throw CocoaError(.fileWriteFileExists) }
-        if !exists(config) {
+        if !exists(runtime) {
+            let previous = regularFile(config)
+            let bytes = try Data(contentsOf: source)
+            guard !bytes.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
             try fm.createDirectory(at: plugins, withIntermediateDirectories: true)
-            try Self.configuration.write(to: config, options: .withoutOverwriting)
-        } else if regularFile(config) == Self.original {
-            try Self.configuration.write(to: config, options: .atomic)
+            try bytes.write(to: runtime, options: .withoutOverwriting)
+            do {
+                let options: Data.WritingOptions = exists(config) ? .atomic : .withoutOverwriting
+                try Self.configuration(digest(bytes)).write(to: config, options: options)
+            } catch {
+                try fm.removeItem(at: runtime)
+                throw error
+            }
+            if let previous, compatible(previous, previous: true), exists(previousRuntime) {
+                try fm.removeItem(at: previousRuntime)
+            }
+        } else if let data = regularFile(config), data.starts(with: "\(Self.prefix)2\n".utf8),
+                  compatible(data), let bytes = regularFile(runtime) {
+            try Self.configuration(digest(bytes)).write(to: config, options: .atomic)
         }
         try removeLegacy()
     }
@@ -192,6 +246,10 @@ struct NotProtonPlugin: Sendable {
     func remove() throws {
         guard state != .conflict else { throw CocoaError(.fileWriteFileExists) }
         try removeLegacy()
+        if let data = regularFile(config), compatible(data, previous: true), exists(previousRuntime) {
+            try fm.removeItem(at: previousRuntime)
+        }
+        if exists(runtime) { try fm.removeItem(at: runtime) }
         if exists(config) { try fm.removeItem(at: config) }
     }
 

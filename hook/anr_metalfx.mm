@@ -21,31 +21,16 @@
 #include <string.h>
 
 extern id<MTLLibrary> fsr4_anr_helpers(id<MTLDevice>, NSString *, NSError **);
-#ifdef FSR4_NATIVE_OVERRIDE
-extern "C" void fsr4_configure_provider(void);
-extern "C" id fsr4_fg_monitor(void);
-extern "C" id fsr4_fg_begin(id, id);
-extern "C" void fsr4_fg_end(id, id, id, unsigned);
-extern "C" int fsr4_anr_is_3x_active(void);
-#endif
 
 static IMP originalNew = NULL, originalNew4 = NULL;
 static const void *lifetimeKey = &lifetimeKey;
 static const void *distortionKey = &distortionKey;
 static std::atomic<int> selectedMode{0}; // 0=MetalFX, 1=ANR 2x, 2=ANR 3x
-static std::mutex methodMutex, settingsMutex, presentMutex;
+static std::mutex methodMutex, settingsMutex;
 static NSHashTable *owners = nil;
 static dispatch_source_t settingsTimer;
 static void encode(id, SEL, id);
 static void resetNativeOnce(id, SEL, id);
-static thread_local bool g_inExtraPresent = false;
-
-struct ScopedExtraPresentGuard {
-    bool prev;
-    ScopedExtraPresentGuard() : prev(g_inExtraPresent) { g_inExtraPresent = true; }
-    ~ScopedExtraPresentGuard() { g_inExtraPresent = prev; }
-};
-
 struct AtomicClass {
     std::atomic<void *> value{nullptr};
     Class load(std::memory_order order = std::memory_order_seq_cst) const { return (__bridge Class)value.load(order); }
@@ -61,9 +46,6 @@ static AnrEncodeHook slots[8];
 @public
     std::atomic<bool> resetPending, originalDirty;
     IMP original;
-#ifdef FSR4_NATIVE_OVERRIDE
-    id monitor;
-#endif
 }
 @property(nonatomic, strong) id<MTLDevice> device;
 @property(nonatomic, assign) void *owner;
@@ -120,603 +102,24 @@ static void setEncode(Class cls, IMP original, IMP replacement) {
         logHook("foreign FG encode retained; no competing swizzle", cls);
         return;
     }
-#ifdef FSR4_NATIVE_OVERRIDE
-    if (replacement == original) replacement = (IMP)resetNativeOnce;
-#endif
     if (current == replacement) return;
     class_addMethod(cls, sel, original, method_getTypeEncoding(m));
     method_setImplementation(class_getInstanceMethod(cls, sel), replacement);
 }
 
-// ---------- 3x Extra-Frame Presentation Blit & Queue Hooks ----------
-
-constexpr unsigned kPresentSlots = 8u;
-
-struct Metal4PresentSlot {
-    id<MTL4CommandAllocator> allocator = nil;
-    id<MTL4CommandBuffer> command = nil;
-    id<MTL4ArgumentTable> argTable = nil;
-    id<MTLResidencySet> residency = nil;
-    MTL4RenderPassDescriptor *renderPassDesc = nil;
-    std::array<uintptr_t, 2> residencyKey = {};
-    id<MTLTexture> retainedSrc = nil;
-    id<MTLTexture> retainedDst = nil;
-    uint64_t signalValue = 0;
-    uint64_t ticket = 0;
-    bool inFlight = false;
-};
-
-struct PresentResources {
-    id<MTLLibrary> helperLib = nil;
-    std::map<MTLPixelFormat, id<MTLRenderPipelineState>> renderPSOs;
-    id<MTLSharedEvent> event = nil;
-    uint64_t nextSignal = 1;
-    Metal4PresentSlot m4Slots[kPresentSlots];
-    unsigned nextM4Slot = 0;
-};
-
-static std::map<uintptr_t, PresentResources> g_presentRes;
-// Metal 4: drawable ptr -> queue4, and device ptr -> last active queue4
-static std::map<uintptr_t, __weak id<MTL4CommandQueue>> g_drawableQueue4;
-static std::map<uintptr_t, __weak id<MTL4CommandQueue>> g_deviceQueue4;
-// Metal 3: commandBuffer ptr -> pending extra frame to commit right after originalCommit
-struct Metal3PendingCommit {
-    id drawable1 = nil;
-    id<MTLTexture> extraTex = nil;
-    double stepSec = 0.0;
-    uint64_t ticket = 0;
-};
-static std::map<uintptr_t, Metal3PendingCommit> g_m3PendingCommit;
-
-static std::atomic<bool> g_drawableHooked{false};
-static IMP g_origDrawablePresent = NULL;
-static IMP g_origDrawablePresentAfter = NULL;
-
-static std::map<Class, IMP> g_origQueue4SignalDrawable;
-static std::map<Class, IMP> g_origCB3Present;
-static std::map<Class, IMP> g_origCB3PresentAfter;
-static std::map<Class, IMP> g_origCB3Commit;
-
-static id<MTLRenderPipelineState> getPresentPSO(id<MTLDevice> device, MTLPixelFormat fmt, PresentResources &res) {
-    auto it = res.renderPSOs.find(fmt);
-    if (it != res.renderPSOs.end()) return it->second;
-    if (!res.helperLib) {
-        const char *root = getenv("FSR4_BOTTLE_ASSETS") ?: getenv("FSR4_ROOT");
-        if (!root || !*root) return nil;
-        NSString *path = [[NSString stringWithUTF8String:root] stringByAppendingPathComponent:@"build/anr_helpers_ui_v2.metallib"];
-        NSError *err = nil;
-        res.helperLib = fsr4_anr_helpers(device, path, &err);
-        if (!res.helperLib) return nil;
-    }
-    id<MTLFunction> vs = [res.helperLib newFunctionWithName:@"anr_present_vs"];
-    id<MTLFunction> fs = [res.helperLib newFunctionWithName:@"anr_present_fs"];
-    if (!vs || !fs) return nil;
-    MTLRenderPipelineDescriptor *rpd = [MTLRenderPipelineDescriptor new];
-    rpd.vertexFunction = vs;
-    rpd.fragmentFunction = fs;
-    rpd.colorAttachments[0].pixelFormat = fmt;
+static bool presentationActive() { return selectedMode.load() == 2; }
+static id<MTLLibrary> presentationLibrary(id<MTLDevice> device) {
+    const char *root = getenv("FSR4_BOTTLE_ASSETS") ?: getenv("FSR4_ROOT");
+    if (!root || !*root) return nil;
+    NSString *path = [[NSString stringWithUTF8String:root] stringByAppendingPathComponent:@"build/anr_helpers_ui_v2.metallib"];
     NSError *err = nil;
-    id<MTLRenderPipelineState> pso = [device newRenderPipelineStateWithDescriptor:rpd error:&err];
-    if (pso) res.renderPSOs[fmt] = pso;
-    return pso;
+    return fsr4_anr_helpers(device, path, &err);
 }
-
-static bool initMetal4PresentResources(id<MTLDevice> device, PresentResources &res) {
-    if (!res.event) {
-        res.event = [device newSharedEvent];
-        if (!res.event) return false;
-    }
-    for (auto &s : res.m4Slots) {
-        if (s.allocator) continue;
-        NSError *err = nil;
-        s.allocator = [device newCommandAllocator];
-        s.command = [device newCommandBuffer];
-        MTL4ArgumentTableDescriptor *td = [MTL4ArgumentTableDescriptor new];
-        td.maxTextureBindCount = 1;
-        s.argTable = [device newArgumentTableWithDescriptor:td error:&err];
-        MTLResidencySetDescriptor *rd = [MTLResidencySetDescriptor new];
-        rd.initialCapacity = 4;
-        s.residency = [device newResidencySetWithDescriptor:rd error:&err];
-        s.renderPassDesc = [MTL4RenderPassDescriptor new];
-        s.renderPassDesc.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        s.renderPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
-        if (!s.allocator || !s.command || !s.argTable || !s.residency || !s.renderPassDesc) return false;
-    }
-    return true;
-}
-
-static void retireCompletedM4SlotsLocked(PresentResources &res, uint64_t *retiredTickets, unsigned &retiredCount) {
-    if (!res.event) return;
-    const uint64_t signaled = res.event.signaledValue;
-    for (auto &s : res.m4Slots) {
-        if (s.inFlight && signaled >= s.signalValue) {
-            if (retiredCount < kPresentSlots) retiredTickets[retiredCount++] = s.ticket;
-            s.inFlight = false;
-            s.ticket = 0;
-            s.retainedSrc = nil;
-            s.retainedDst = nil;
-        }
-    }
-}
-
-static void retireCompletedM4SlotsForDevice(id<MTLDevice> device) {
-    if (!device) return;
-    uint64_t retired[kPresentSlots] = {};
-    unsigned retiredCount = 0;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        auto it = g_presentRes.find((uintptr_t)(__bridge void *)device);
-        if (it != g_presentRes.end()) retireCompletedM4SlotsLocked(it->second, retired, retiredCount);
-    }
-    for (unsigned i = 0; i < retiredCount; ++i) fsr4_anr_release_extra_ticket(retired[i], 1);
-}
-
-static id acquireExtraDrawable(id drawable1, id<MTLDevice> device, double *outWaitSec) {
-    if (outWaitSec) *outWaitSec = 0.0;
-    SEL layerSel = @selector(layer);
-    if (!drawable1 || ![drawable1 respondsToSelector:layerSel]) return nil;
-    id layer = ((id(*)(id, SEL))objc_msgSend)(drawable1, layerSel);
-    if (!layer) return nil;
-    SEL maxCountSel = @selector(maximumDrawableCount);
-    SEL setMaxCountSel = @selector(setMaximumDrawableCount:);
-    if ([layer respondsToSelector:maxCountSel] && [layer respondsToSelector:setMaxCountSel]) {
-        NSUInteger cur = ((NSUInteger(*)(id, SEL))objc_msgSend)(layer, maxCountSel);
-        if (cur < 3) {
-            @try {
-                ((void(*)(id, SEL, NSUInteger))objc_msgSend)(layer, setMaxCountSel, (NSUInteger)3);
-            } @catch (NSException *) {}
-        }
-    }
-    SEL nextSel = @selector(nextDrawable);
-    if (![layer respondsToSelector:nextSel]) return nil;
-    const auto t0 = std::chrono::steady_clock::now();
-    id d2 = ((id(*)(id, SEL))objc_msgSend)(layer, nextSel);
-    const double waitSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (outWaitSec) *outWaitSec = waitSec;
-    if (waitSec > 0.0015) {
-        fsr4_anr_report_present_stall((__bridge void *)device, waitSec);
-    }
-    if (!d2) return nil;
-    SEL texSel = @selector(texture);
-    id<MTLTexture> dst = [d2 respondsToSelector:texSel] ? ((id<MTLTexture>(*)(id, SEL))objc_msgSend)(d2, texSel) : nil;
-    if (!dst || dst.device != device || dst.width < 64 || dst.height < 64) return nil;
-    return d2;
-}
-
-static bool layerFramebufferOnly(id drawable) {
-    SEL layerSel = @selector(layer);
-    if (!drawable || ![drawable respondsToSelector:layerSel]) return true;
-    id layer = ((id(*)(id, SEL))objc_msgSend)(drawable, layerSel);
-    SEL fbSel = @selector(framebufferOnly);
-    if (layer && [layer respondsToSelector:fbSel]) {
-        return ((BOOL(*)(id, SEL))objc_msgSend)(layer, fbSel) != NO;
-    }
-    return true;
-}
-
-static void submitExtraMetal4(id<MTLDevice> device, id<MTL4CommandQueue> queue4, id drawable1,
-                              id<MTLTexture> extraTex, double stepSec, uint64_t ticket) {
-    if (!device || !queue4 || !drawable1 || !extraTex) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-    ScopedExtraPresentGuard guard;
-    double waitSec = 0.0;
-    id d2 = acquireExtraDrawable(drawable1, device, &waitSec);
-    if (!d2) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-    // If nextDrawable already blocked heavily, present immediately to drain backlog.
-    if (waitSec > 0.012) stepSec = 0.0;
-    id<MTLTexture> dst = ((id<MTLTexture>(*)(id, SEL))objc_msgSend)(d2, @selector(texture));
-
-    uint64_t retired[kPresentSlots] = {};
-    unsigned retiredCount = 0;
-    id<MTL4CommandBuffer> cmd = nil;
-    id<MTLSharedEvent> ev = nil;
-    uint64_t sigVal = 0;
-    bool ready = false;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        auto &res = g_presentRes[(uintptr_t)(__bridge void *)device];
-        if (initMetal4PresentResources(device, res)) {
-            retireCompletedM4SlotsLocked(res, retired, retiredCount);
-
-            Metal4PresentSlot *slot = nullptr;
-            for (unsigned i = 0; i < kPresentSlots; ++i) {
-                auto &cand = res.m4Slots[(res.nextM4Slot + i) % kPresentSlots];
-                if (!cand.inFlight) {
-                    slot = &cand;
-                    res.nextM4Slot = (res.nextM4Slot + i + 1) % kPresentSlots;
-                    break;
-                }
-            }
-            if (slot) {
-                const bool fbOnly = layerFramebufferOnly(d2);
-                const bool exactCopy = !fbOnly && extraTex.pixelFormat == dst.pixelFormat
-                    && extraTex.width == dst.width && extraTex.height == dst.height;
-
-                id<MTLRenderPipelineState> pso = exactCopy ? nil : getPresentPSO(device, dst.pixelFormat, res);
-                if (exactCopy || pso) {
-                    const std::array<uintptr_t, 2> nextKey = {
-                        (uintptr_t)(__bridge void *)extraTex,
-                        (uintptr_t)(__bridge void *)dst,
-                    };
-                    if (slot->residencyKey != nextKey) {
-                        [slot->residency removeAllAllocations];
-                        [slot->residency addAllocation:extraTex];
-                        [slot->residency addAllocation:dst];
-                        [slot->residency commit];
-                        slot->residencyKey = nextKey;
-                    }
-
-                    [slot->allocator reset];
-                    [slot->command beginCommandBufferWithAllocator:slot->allocator];
-                    [slot->command useResidencySet:slot->residency];
-
-                    bool encoded = false;
-                    if (exactCopy) {
-                        id<MTL4ComputeCommandEncoder> cenc = [slot->command computeCommandEncoder];
-                        if (cenc) {
-                            [cenc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageBlit visibilityOptions:MTL4VisibilityOptionDevice];
-                            [cenc copyFromTexture:extraTex toTexture:dst];
-                            [cenc endEncoding];
-                            encoded = true;
-                        }
-                    } else {
-                        slot->renderPassDesc.colorAttachments[0].texture = dst;
-                        id<MTL4RenderCommandEncoder> renc = [slot->command renderCommandEncoderWithDescriptor:slot->renderPassDesc];
-                        if (renc) {
-                            [renc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageFragment visibilityOptions:MTL4VisibilityOptionDevice];
-                            [renc setRenderPipelineState:pso];
-                            [slot->argTable setTexture:extraTex.gpuResourceID atIndex:0];
-                            [renc setArgumentTable:slot->argTable atStages:MTLRenderStageFragment];
-                            [renc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-                            [renc endEncoding];
-                            encoded = true;
-                        }
-                    }
-                    [slot->command endCommandBuffer];
-                    if (encoded) {
-                        sigVal = res.nextSignal++;
-                        slot->retainedSrc = extraTex;
-                        slot->retainedDst = dst;
-                        slot->signalValue = sigVal;
-                        slot->ticket = ticket;
-                        slot->inFlight = true;
-                        cmd = slot->command;
-                        ev = res.event;
-                        ready = true;
-                    }
-                }
-            }
-        }
-    }
-    // Release completed tickets and submit to Metal 4 queue AFTER unlocking presentMutex
-    // (signalDrawable: re-enters hookedQueue4SignalDrawable which locks presentMutex).
-    for (unsigned i = 0; i < retiredCount; ++i) fsr4_anr_release_extra_ticket(retired[i], 1);
-    if (!ready) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-
-    [queue4 waitForDrawable:d2];
-    id<MTL4CommandBuffer> cbs[] = {cmd};
-    [queue4 commit:cbs count:1];
-    [queue4 signalEvent:ev value:sigVal];
-    [queue4 signalDrawable:d2];
-    if (stepSec > 0.0 && [d2 respondsToSelector:@selector(presentAfterMinimumDuration:)]) {
-        ((void(*)(id, SEL, CFTimeInterval))objc_msgSend)(d2, @selector(presentAfterMinimumDuration:), stepSec);
-    } else {
-        ((void(*)(id, SEL))objc_msgSend)(d2, @selector(present));
-    }
-}
-
-static void submitExtraMetal3(id<MTLCommandQueue> queue3, id drawable1,
-                              id<MTLTexture> extraTex, double stepSec, uint64_t ticket) {
-    if (!queue3 || !drawable1 || !extraTex) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-    ScopedExtraPresentGuard guard;
-    id<MTLDevice> device = queue3.device;
-    double waitSec = 0.0;
-    id d2 = acquireExtraDrawable(drawable1, device, &waitSec);
-    if (!d2) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-    if (waitSec > 0.012) stepSec = 0.0;
-    id<MTLTexture> dst = ((id<MTLTexture>(*)(id, SEL))objc_msgSend)(d2, @selector(texture));
-    const bool fbOnly = layerFramebufferOnly(d2);
-    const bool exactCopy = !fbOnly && extraTex.pixelFormat == dst.pixelFormat
-        && extraTex.width == dst.width && extraTex.height == dst.height;
-
-    id<MTLRenderPipelineState> pso = nil;
-    if (!exactCopy) {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        auto &res = g_presentRes[(uintptr_t)(__bridge void *)device];
-        pso = getPresentPSO(device, dst.pixelFormat, res);
-        if (!pso) {
-            fsr4_anr_release_extra_ticket(ticket, 0);
-            return;
-        }
-    }
-
-    id<MTLCommandBuffer> cb2 = [queue3 commandBuffer];
-    if (!cb2) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-    bool encoded = false;
-    if (exactCopy) {
-        id<MTLBlitCommandEncoder> benc = [cb2 blitCommandEncoder];
-        if (benc) {
-            [benc copyFromTexture:extraTex toTexture:dst];
-            [benc endEncoding];
-            encoded = true;
-        }
-    } else {
-        MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-        rp.colorAttachments[0].texture = dst;
-        rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLRenderCommandEncoder> renc = [cb2 renderCommandEncoderWithDescriptor:rp];
-        if (renc) {
-            [renc setRenderPipelineState:pso];
-            [renc setFragmentTexture:extraTex atIndex:0];
-            [renc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-            [renc endEncoding];
-            encoded = true;
-        }
-    }
-    if (!encoded) {
-        fsr4_anr_release_extra_ticket(ticket, 0);
-        return;
-    }
-
-    id<MTLTexture> keepSrc = extraTex;
-    [cb2 addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        (void)keepSrc;
-        fsr4_anr_release_extra_ticket(ticket, done.status == MTLCommandBufferStatusCompleted ? 1 : 0);
-    }];
-    if (stepSec > 0.0) {
-        [cb2 presentDrawable:d2 afterMinimumDuration:stepSec];
-    } else {
-        [cb2 presentDrawable:d2];
-    }
-    [cb2 commit];
-}
-
-// Metal 4 hooks: queue4 signalDrawable: + CAMetalDrawable present / presentAfterMinimumDuration:
-static void hookedQueue4SignalDrawable(id self, SEL sel, id drawable) {
-    IMP orig = NULL;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        for (Class c = object_getClass(self); c && !orig; c = class_getSuperclass(c)) {
-            auto it = g_origQueue4SignalDrawable.find(c);
-            if (it != g_origQueue4SignalDrawable.end()) orig = it->second;
-        }
-        if (!g_inExtraPresent && selectedMode.load(std::memory_order_relaxed) == 2 && drawable) {
-            id<MTL4CommandQueue> q4 = self;
-            g_drawableQueue4[(uintptr_t)(__bridge void *)drawable] = q4;
-            if (q4.device) {
-                g_deviceQueue4[(uintptr_t)(__bridge void *)q4.device] = q4;
-            }
-        }
-    }
-    if (orig) ((void(*)(id, SEL, id))orig)(self, sel, drawable);
-}
-
-static void handleDrawablePresent(id self, SEL, bool hasDuration, CFTimeInterval duration) {
-    auto callOriginal = [&](bool useDur, CFTimeInterval dur) {
-        if (useDur && g_origDrawablePresentAfter) {
-            ((void(*)(id, SEL, CFTimeInterval))g_origDrawablePresentAfter)(self, @selector(presentAfterMinimumDuration:), dur);
-        } else if (g_origDrawablePresent) {
-            ((void(*)(id, SEL))g_origDrawablePresent)(self, @selector(present));
-        }
-    };
-
-    if (g_inExtraPresent || selectedMode.load(std::memory_order_relaxed) != 2) {
-        callOriginal(hasDuration, duration);
-        return;
-    }
-
-    id<MTLTexture> tex = [self respondsToSelector:@selector(texture)]
-        ? ((id<MTLTexture>(*)(id, SEL))objc_msgSend)(self, @selector(texture)) : nil;
-    id<MTLDevice> dev = tex ? tex.device : nil;
-    if (!dev || tex.width < 64 || tex.height < 64) {
-        callOriginal(hasDuration, duration);
-        return;
-    }
-
-    id<MTL4CommandQueue> q4 = nil;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        auto it = g_drawableQueue4.find((uintptr_t)(__bridge void *)self);
-        if (it != g_drawableQueue4.end()) {
-            q4 = it->second;
-            g_drawableQueue4.erase(it);
-        } else {
-            auto dit = g_deviceQueue4.find((uintptr_t)(__bridge void *)dev);
-            if (dit != g_deviceQueue4.end()) q4 = dit->second;
-        }
-    }
-    // If no Metal 4 queue signaled this drawable, Metal 3 handles it via MTLCommandBuffer hooks.
-    if (!q4) {
-        callOriginal(hasDuration, duration);
-        return;
-    }
-
-    void *extraRaw = nullptr;
-    double stepSec = 0.0;
-    uint64_t ticket = 0;
-    const int event = fsr4_anr_on_present_event((__bridge void *)dev, &extraRaw, &stepSec, &ticket);
-    if (event == 1 && extraRaw) {
-        id<MTLTexture> extraTex = (__bridge_transfer id<MTLTexture>)extraRaw;
-        // Present I_{1/3} with 1/3 pacing, then immediately submit & present I_{2/3}.
-        const double pace = stepSec > 0.0 ? stepSec : duration;
-        callOriginal(pace > 0.0, pace);
-        submitExtraMetal4(dev, q4, self, extraTex, stepSec, ticket);
-        return;
-    }
-    if (event == 2 && stepSec > 0.0) {
-        // OutputReal (R_n) following inserted I_{2/3}: pace with stepSec.
-        callOriginal(true, stepSec);
-        return;
-    }
-    callOriginal(hasDuration, duration);
-}
-
-static void hookedDrawablePresent(id self, SEL sel) {
-    handleDrawablePresent(self, sel, false, 0.0);
-}
-
-static void hookedDrawablePresentAfter(id self, SEL sel, CFTimeInterval duration) {
-    handleDrawablePresent(self, sel, true, duration);
-}
-
-// Metal 3 hooks: MTLCommandBuffer presentDrawable* + commit
-static IMP findCB3Orig(const std::map<Class, IMP> &table, id obj) {
-    for (Class c = object_getClass(obj); c; c = class_getSuperclass(c)) {
-        auto it = table.find(c);
-        if (it != table.end()) return it->second;
-    }
-    return NULL;
-}
-
-static void handleCB3Present(id self, SEL, id drawable, bool hasDuration, CFTimeInterval duration) {
-    IMP origPlain = NULL, origAfter = NULL;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        origPlain = findCB3Orig(g_origCB3Present, self);
-        origAfter = findCB3Orig(g_origCB3PresentAfter, self);
-    }
-    auto callOriginal = [&](bool useDur, CFTimeInterval dur) {
-        if (useDur && origAfter) {
-            ((void(*)(id, SEL, id, CFTimeInterval))origAfter)(self, @selector(presentDrawable:afterMinimumDuration:), drawable, dur);
-        } else if (origPlain) {
-            ((void(*)(id, SEL, id))origPlain)(self, @selector(presentDrawable:), drawable);
-        }
-    };
-
-    if (g_inExtraPresent || selectedMode.load(std::memory_order_relaxed) != 2 || !drawable) {
-        callOriginal(hasDuration, duration);
-        return;
-    }
-
-    id<MTLCommandBuffer> cb = self;
-    id<MTLDevice> dev = cb.device;
-    void *extraRaw = nullptr;
-    double stepSec = 0.0;
-    uint64_t ticket = 0;
-    const int event = fsr4_anr_on_present_event((__bridge void *)dev, &extraRaw, &stepSec, &ticket);
-    if (event == 1 && extraRaw) {
-        id<MTLTexture> extraTex = (__bridge_transfer id<MTLTexture>)extraRaw;
-        const double pace = stepSec > 0.0 ? stepSec : duration;
-        callOriginal(pace > 0.0, pace);
-        std::lock_guard<std::mutex> lock(presentMutex);
-        g_m3PendingCommit[(uintptr_t)(__bridge void *)self] = {drawable, extraTex, stepSec, ticket};
-        return;
-    }
-    if (event == 2 && stepSec > 0.0) {
-        callOriginal(true, stepSec);
-        return;
-    }
-    callOriginal(hasDuration, duration);
-}
-
-static void hookedCB3Present(id self, SEL sel, id drawable) {
-    handleCB3Present(self, sel, drawable, false, 0.0);
-}
-
-static void hookedCB3PresentAfter(id self, SEL sel, id drawable, CFTimeInterval duration) {
-    handleCB3Present(self, sel, drawable, true, duration);
-}
-
-static void hookedCB3Commit(id self, SEL sel) {
-    IMP orig = NULL;
-    Metal3PendingCommit pending = {};
-    bool hasPending = false;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        orig = findCB3Orig(g_origCB3Commit, self);
-        auto it = g_m3PendingCommit.find((uintptr_t)(__bridge void *)self);
-        if (it != g_m3PendingCommit.end()) {
-            pending = it->second;
-            hasPending = true;
-            g_m3PendingCommit.erase(it);
-        }
-    }
-    if (orig) ((void(*)(id, SEL))orig)(self, sel);
-    if (hasPending) {
-        id<MTLCommandBuffer> cb = self;
-        submitExtraMetal3(cb.commandQueue, pending.drawable1, pending.extraTex, pending.stepSec, pending.ticket);
-    }
-}
-
-static void ensurePresentHooks(id<MTLDevice> device, id commandBuffer) {
-    if (selectedMode.load(std::memory_order_acquire) != 2 || !device) return;
-    std::lock_guard<std::mutex> lock(presentMutex);
-
-    if (!g_drawableHooked.load(std::memory_order_relaxed)) {
-        Class dCls = objc_getClass("CAMetalDrawable");
-        if (dCls) {
-            Method m1 = class_getInstanceMethod(dCls, @selector(present));
-            Method m2 = class_getInstanceMethod(dCls, @selector(presentAfterMinimumDuration:));
-            if (m1 && method_getImplementation(m1) != (IMP)hookedDrawablePresent) {
-                g_origDrawablePresent = method_getImplementation(m1);
-                method_setImplementation(m1, (IMP)hookedDrawablePresent);
-            }
-            if (m2 && method_getImplementation(m2) != (IMP)hookedDrawablePresentAfter) {
-                g_origDrawablePresentAfter = method_getImplementation(m2);
-                method_setImplementation(m2, (IMP)hookedDrawablePresentAfter);
-            }
-            g_drawableHooked.store(true, std::memory_order_release);
-            logHook("3x presentation hook ready on", dCls);
-        }
-    }
-
-    const bool isM4 = commandBuffer && [commandBuffer respondsToSelector:@selector(useResidencySet:)]
-        && ![commandBuffer respondsToSelector:@selector(addCompletedHandler:)];
-    if (isM4) {
-        if ([device respondsToSelector:@selector(newMTL4CommandQueue)]) {
-            id<MTL4CommandQueue> probeQ4 = [device newMTL4CommandQueue];
-            if (probeQ4) {
-                Class q4Cls = object_getClass(probeQ4);
-                if (q4Cls && !g_origQueue4SignalDrawable.count(q4Cls)) {
-                    SEL sigSel = @selector(signalDrawable:);
-                    Method ms = class_getInstanceMethod(q4Cls, sigSel);
-                    if (ms && method_getImplementation(ms) != (IMP)hookedQueue4SignalDrawable) {
-                        IMP orig = method_getImplementation(ms);
-                        g_origQueue4SignalDrawable[q4Cls] = orig;
-                        class_addMethod(q4Cls, sigSel, orig, method_getTypeEncoding(ms));
-                        method_setImplementation(class_getInstanceMethod(q4Cls, sigSel), (IMP)hookedQueue4SignalDrawable);
-                        logHook("3x Metal 4 queue hook ready on", q4Cls);
-                    }
-                }
-            }
-        }
-    } else if (commandBuffer) {
-        Class cbCls = object_getClass(commandBuffer);
-        if (cbCls && !g_origCB3Commit.count(cbCls)) {
-            auto hookM = [&](SEL s, IMP repl, std::map<Class, IMP> &store) {
-                Method m = class_getInstanceMethod(cbCls, s);
-                if (m && method_getImplementation(m) != repl) {
-                    IMP orig = method_getImplementation(m);
-                    store[cbCls] = orig;
-                    class_addMethod(cbCls, s, orig, method_getTypeEncoding(m));
-                    method_setImplementation(class_getInstanceMethod(cbCls, s), repl);
-                }
-            };
-            hookM(@selector(presentDrawable:), (IMP)hookedCB3Present, g_origCB3Present);
-            hookM(@selector(presentDrawable:afterMinimumDuration:), (IMP)hookedCB3PresentAfter, g_origCB3PresentAfter);
-            hookM(@selector(commit), (IMP)hookedCB3Commit, g_origCB3Commit);
-            logHook("3x Metal 3 commandBuffer hook ready on", cbCls);
-        }
-    }
-}
+static constexpr auto releaseExtraTicket = fsr4_anr_release_extra_ticket;
+static constexpr auto reportPresentStall = fsr4_anr_report_present_stall;
+static constexpr auto onPresentEvent = fsr4_anr_on_present_event;
+using PresentTicket = uint64_t;
+#include "extra_presentation.h"
 
 // ---------- Mode & Settings Control ----------
 
@@ -791,117 +194,20 @@ extern "C" void fsr4_anr_refresh_settings(void) {
     }
 }
 
-static NSUInteger optionalExtent(id object, const char *name) {
-    SEL sel = sel_registerName(name);
-    if (![object respondsToSelector:sel]) return 0;
-    return ((NSUInteger(*)(id, SEL))objc_msgSend)(object, sel);
-}
+#include "anr_frame.h"
 
 static int replace(id object, id command, id originalCommand) {
     id<MTLFXFrameInterpolatorBase> fg = object;
-    if ([objc_getAssociatedObject(object, distortionKey) boolValue]) {
-        fsr4_anr_set_inactive("ANR: distortion texture unsupported");
-        return 0;
-    }
     if (selectedMode.load(std::memory_order_acquire) == 2 && fg.colorTexture.device) {
         ensurePresentHooks(fg.colorTexture.device, originalCommand);
         retireCompletedM4SlotsForDevice(fg.colorTexture.device);
     }
-    Fsr4AnrFrame f = {};
-    auto offset = [&](const char *name) {
-        // Saturate rather than narrowing an invalid NSUInteger into a valid rect.
-        return (uint32_t)MIN(optionalExtent(object, name), (NSUInteger)UINT32_MAX);
-    };
-    f.colorOffsetX = offset("colorContentOffsetX");
-    f.colorOffsetY = offset("colorContentOffsetY");
-    f.depthOffsetX = offset("depthContentOffsetX");
-    f.depthOffsetY = offset("depthContentOffsetY");
-    f.motionOffsetX = offset("motionContentOffsetX");
-    f.motionOffsetY = offset("motionContentOffsetY");
-    f.outputOffsetX = offset("outputOffsetX");
-    f.outputOffsetY = offset("outputOffsetY");
-    auto srgbView = [](MTLPixelFormat fmt) {
-        return fmt == MTLPixelFormatBGRA8Unorm_sRGB || fmt == MTLPixelFormatRGBA8Unorm_sRGB;
-    };
-    f.colorIsSrgbView = srgbView(fg.colorTexture.pixelFormat);
-    f.outputIsSrgbView = srgbView(fg.outputTexture.pixelFormat);
-    f.uiIsSrgbView = srgbView(fg.uiTexture.pixelFormat);
-    f.structSize = sizeof(f);
-    f.abiVersion = FSR4_ANR_FG_ABI;
-    f.owner = (__bridge void *)object;
-    f.commandBuffer = (__bridge void *)command;
-    f.color = (__bridge void *)fg.colorTexture;
-    f.previousColor = (__bridge void *)fg.prevColorTexture;
-    f.depth = (__bridge void *)fg.depthTexture;
-    f.motion = (__bridge void *)fg.motionTexture;
-    f.output = (__bridge void *)fg.outputTexture;
-    f.ui = (__bridge void *)fg.uiTexture;
-    f.uiComposited = fg.isUITextureComposited;
-    f.fence = (__bridge void *)fg.fence;
-    f.device = (__bridge void *)fg.colorTexture.device;
-    NSUInteger rw = optionalExtent(object, "contentWidth"), rh = optionalExtent(object, "contentHeight");
-    if (!rw && !rh) { rw = fg.inputWidth; rh = fg.inputHeight; }
-    if (rw > UINT32_MAX || rh > UINT32_MAX || fg.outputWidth > UINT32_MAX || fg.outputHeight > UINT32_MAX) return 0;
-    f.rw = (uint32_t)rw;
-    f.rh = (uint32_t)rh;
-    f.uw = (uint32_t)fg.outputWidth;
-    f.uh = (uint32_t)fg.outputHeight;
-    f.motionScaleX = fg.motionVectorScaleX;
-    f.motionScaleY = fg.motionVectorScaleY;
-    f.jitterX = fg.jitterOffsetX;
-    f.jitterY = fg.jitterOffsetY;
-    f.nearPlane = fg.nearPlane;
-    f.farPlane = fg.farPlane;
-    f.fieldOfView = fg.fieldOfView;
-    f.aspectRatio = fg.aspectRatio;
-    f.deltaTime = fg.deltaTime;
-    f.reset = fg.shouldResetHistory;
-    f.depthReversed = fg.isDepthReversed;
-    auto byteColor = [&](MTLPixelFormat fmt) {
-        return srgbView(fmt) || fmt == MTLPixelFormatRGBA8Unorm || fmt == MTLPixelFormatBGRA8Unorm;
-    };
-    MTLPixelFormat inputFormat = fg.colorTexture.pixelFormat;
-    MTLPixelFormat format = fg.outputTexture.pixelFormat;
-    // Only the precomposited adapter can determine a float hudless input's
-    // transfer function from the backbuffer. Keep ambiguous mixtures out.
-    bool matchedHudless = f.ui && f.uiComposited && inputFormat == MTLPixelFormatRGBA16Float
-        && (byteColor(format) || format == MTLPixelFormatRGB10A2Unorm);
-    if (inputFormat != format && !(byteColor(inputFormat) && byteColor(format)) && !matchedHudless) {
-        fsr4_anr_set_inactive("ANR: input/output color formats differ");
-        return 0;
-    }
-    if (format == MTLPixelFormatRGB10A2Unorm) f.colorEncoding = 2;
-    else if (byteColor(format)) f.colorEncoding = 1;
-    else if (format == MTLPixelFormatRGBA16Float || format == MTLPixelFormatRGB9E5Float
-             || format == MTLPixelFormatRG11B10Float) f.colorEncoding = 0;
-    else {
-        fsr4_anr_set_inactive("ANR: color format unsupported");
-        return 0;
-    }
-    if (const char *encoding = getenv("FSR4_ANR_COLOR")) {
-        if (*encoding) {
-            if (!strcmp(encoding, "linear")) f.colorEncoding = 0;
-            else if (!strcmp(encoding, "srgb")) f.colorEncoding = 1;
-            else if (!strcmp(encoding, "pq10")) f.colorEncoding = 2;
-            else {
-                fsr4_anr_set_inactive("ANR: FSR4_ANR_COLOR must be linear, srgb or pq10");
-                return 0;
-            }
-        }
-    }
-    return fsr4_anr_encode_frame(&f);
+    return encodeInterpolation(object, command, [objc_getAssociatedObject(object, distortionKey) boolValue], false);
 }
 
 static void nativeFrame(AnrOwnerLifetime *life, IMP original, id self, SEL selector, id command) {
-#ifdef FSR4_NATIVE_OVERRIDE
-    id monitor = life ? life->monitor : nil;
-    id sampled = fsr4_fg_begin(monitor, command);
-    ((void(*)(id, SEL, id))original)(self, selector, sampled);
-    fsr4_fg_end(monitor, command, sampled, 1);
-#else
     (void)life;
     ((void(*)(id, SEL, id))original)(self, selector, command);
-#endif
 }
 
 static void resetNativeOnce(id self, SEL selector, id command) {
@@ -945,15 +251,8 @@ static void encode(id self, SEL selector, id command) {
         }
         AnrOwnerLifetime *life = objc_getAssociatedObject(self, lifetimeKey);
         id sampled = command;
-#ifdef FSR4_NATIVE_OVERRIDE
-        id monitor = life ? life->monitor : nil;
-        sampled = fsr4_fg_begin(monitor, command);
-#endif
         int result = replace(self, sampled, command);
         if (result == 1) {
-#ifdef FSR4_NATIVE_OVERRIDE
-            fsr4_fg_end(monitor, command, sampled, fsr4_anr_is_3x_active() ? 3 : 2);
-#endif
             if (life) life->originalDirty.store(true, std::memory_order_release);
             return;
         }
@@ -967,10 +266,6 @@ static void encode(id self, SEL selector, id command) {
         }
         if (reset) fg.shouldResetHistory = YES;
         ((void(*)(id, SEL, id))original)(self, selector, sampled);
-#ifdef FSR4_NATIVE_OVERRIDE
-        // Priming presents the original frame. It is not an ANR-generated frame.
-        fsr4_fg_end(monitor, command, sampled, result == 2 ? 0 : 4);
-#endif
         fg.shouldResetHistory = previous;
     }
 }
@@ -979,9 +274,6 @@ static void remember(id object, id descriptor, id<MTLDevice> device) {
     if (!object) return;
     AnrOwnerLifetime *life = [AnrOwnerLifetime new];
     life.device = device;
-#ifdef FSR4_NATIVE_OVERRIDE
-    life->monitor = fsr4_fg_monitor();
-#endif
     life.owner = (__bridge void *)object;
     objc_setAssociatedObject(object, lifetimeKey, life, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     BOOL distortion = NO;
@@ -1021,9 +313,6 @@ static void remember(id object, id descriptor, id<MTLDevice> device) {
             slot.original.store(current);
             slot.cls.store(cls, std::memory_order_release);
             if (selectedMode.load() != 0) setEncode(cls, current, (IMP)encode);
-#ifdef FSR4_NATIVE_OVERRIDE
-            else if (life->monitor) setEncode(cls, current, (IMP)resetNativeOnce);
-#endif
             logHook(selectedMode.load() != 0 ? "hooked encode" : "native FG encode", cls);
             return;
         }
@@ -1047,13 +336,6 @@ static id newFG4(id self, SEL selector, id device, id compiler) {
 
 __attribute__((constructor)) static void initializeFG() {
     @autoreleasepool {
-        // The two constructors can run in either order. Resolve the provider
-        // independently even when temporal upscaling is set to passthrough.
-#ifdef FSR4_NATIVE_OVERRIDE
-        if (!getenv("FSR4_ROOT")) fsr4_configure_provider();
-        if (!getenv("FSR4_GLOBAL_MODE")) return;
-        if (!getenv("FSR4_BOTTLE_ASSETS")) setenv("FSR4_ANR_STATUS_DISABLED", "1", 1);
-#endif
         if (getenv("FSR4_GLOBAL_MODE")) {
             NSString *support = [NSHomeDirectory() stringByAppendingPathComponent:
                 @"Library/Application Support/fsr4-native-macos"];

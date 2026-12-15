@@ -146,8 +146,6 @@ struct FrameGenerationPicker: View {
                 try await Task.detached(priority: .userInitiated) {
                     try ANRRuntime.install(from: source, into: destination)
                 }.value
-                overrides.perform { try overrides.provider.register() }
-                failure = overrides.failure
             } catch ANRRuntime.Failure.unmanaged {
                 failure = String(localized: "Another file occupies the ANR installation path. No files were replaced.")
             } catch {

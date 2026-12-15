@@ -40,7 +40,7 @@ final class NativeLibrary {
     private var running: [String: Process] = [:]
     var visibleNotProtonGames: [NotProtonGame] { notProtonGames.filter { showAll || $0.dlssDetected } }
     var visible: [NativeGame] { games.filter { showAll || $0.suggested } }
-    var launch: NativeLaunch { NativeLaunch(contents: Bundle.main.bundleURL.appendingPathComponent("Contents"), mode: mode) }
+    var launch: NativeLaunch { NativeLaunch(contents: Bundle.main.bundleURL.appendingPathComponent("Contents")) }
 
     private(set) var confirmedGames = Set<String>()
 

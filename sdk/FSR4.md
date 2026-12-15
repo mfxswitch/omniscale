@@ -1,0 +1,28 @@
+# MFXSwitch v2 with bundled FSR 4
+
+The static runtime includes Full, Lite and their reduced-grid variants. The injected runtime and both static builds share the assets under `Launcher/Resources`. Preserve all subdirectories and shader sources.
+
+## Swift Package Manager on macOS
+
+Add the extracted `MFXSwitchFSR4` folder as a local package in Xcode. Choose one SDK package per project.
+For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchFSR4` product.
+Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime.h>` in C.
+Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles linking and resources.
+
+For a launcher, select only the `MFXSwitchLauncher` product. Use `import MFXSwitchLauncher`
+and pass `MFXSwitchLauncher.runtimeURL` to your launch code. The URL points to the injectable
+dylib inside the package resource bundle. Keep the bundle intact.
+
+## Games on macOS 26 and iOS 26 or later
+
+1. Choose `macOS` (arm64 and x86_64) or `iOS` (arm64 device). Add its `include` directory and link its `lib/libMFXSwitchRuntime.a`, libc++, Foundation, Metal and MetalFX. Also link Security on macOS.
+2. Copy `Launcher/Resources` into the main bundle's resources as `MFXSwitch`. Verify that `MFXSwitch/Graphs/runtime-msl-v1` exists.
+3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` once before creating MetalFX objects. Continue using ordinary MetalFX calls.
+
+macOS follows the registered provider when available and defaults to bundled Lite otherwise. Use `MFXSwitchInitializeWithoutProvider()` instead for bundled-only testing. iOS defaults to Lite RG and never loads external providers.
+
+## Mac launchers
+
+Keep `Launcher/lib` and `Launcher/Resources` together. The injected runtime resolves its own resources. Set `MFXSWITCH_BUNDLED_DEFAULT=system` to use MetalFX when no upscaling provider is available.
+
+Review the included notices before distributing assets.

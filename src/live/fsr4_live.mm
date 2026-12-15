@@ -36,11 +36,6 @@ using fsr4::zero_tex;
 
 #include <Metal/Metal.h>
 
-#if TARGET_OS_IOS
-// The iOS encoder has no desktop panel. Allow hosts with existing stubs.
-extern "C" __attribute__((weak)) void fsr4_panel_request(void) {}
-extern "C" __attribute__((weak)) void fsr4_panel_publish(void) {}
-#endif
 #include <mach/mach_time.h>
 #include <cstdio>
 #include <cstdlib>
@@ -142,6 +137,9 @@ static double now_ms() {
 
 static void flog(const char *msg) {
     fprintf(stderr, "[fsr4] %s\n", msg);
+#ifdef MFXSWITCH_BUNDLED_FSR4
+    return; // An injected provider's log destination belongs to that provider.
+#endif
     const char *path = getenv("FSR4_HOOK_LOG");
     if (!path || !path[0]) return;
     FILE *f = fopen(path, "a");
@@ -241,6 +239,11 @@ static void select_global_profile_locked(int profile) {
 static void settings_load_locked() {
     if (g_set.loaded) return;
     g_set.loaded = true;
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    // No bottle, panel settings, or global environment overrides in a game.
+    g_set.rcas = false;
+    return;
+#endif
     // An explicit legacy install keeps its previous default. New installs
     // and an unset version use the smaller AMD 4.1.2 INT8 Lite architecture.
     if (const char *version = getenv("FSR4_VERSION"))
@@ -397,15 +400,21 @@ extern "C" void fsr4_live_get_lossy_grid_beta2(int *fast_history, int *skip_rule
 extern "C" void fsr4_live_get_profile(int *profile) {
     std::lock_guard<std::mutex> lk(g_set_mu);
     settings_refresh_locked();
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    if (profile) *profile = g_set.profile;
+#else
     if (profile) *profile = g_set.profile == 5 && g_set.pixelFix && getenv("FSR4_BOTTLE_ASSETS") ? 6 : g_set.profile;
+#endif
 }
 
 // FSR4_VERSION=4.0.2 pins the legacy model. Named panel modes otherwise
 // select their actual architectures, so existing 4.1.1 preferences remain
 // meaningful and INT8 Lite never silently executes the older lossy network.
 extern "C" const char *fsr4_live_model_version(void) {
+#ifndef FSR4_MFXSWITCH_PROVIDER
     const char *version = getenv("FSR4_VERSION");
     if (version && *version && strcmp(version, "4.1.1") && strcmp(version, "4.1.2")) return version;
+#endif
     int profile = 5;
     fsr4_live_get_profile(&profile);
     return profile == 9 ? "netal" : profile == 3 ? "4.0.2" : profile >= 5 && profile <= 8 ? "4.1.2" : "4.1.1";
@@ -443,7 +452,6 @@ extern "C" void fsr4_live_set_status(const Fsr4LiveStatus *status) {
         g_status.model[sizeof(g_status.model) - 1] = 0;
         g_status.variant[sizeof(g_status.variant) - 1] = 0;
     }
-    fsr4_panel_publish();
 }
 
 extern "C" void fsr4_live_set_inactive(const char *reason) {
@@ -453,10 +461,9 @@ extern "C" void fsr4_live_set_inactive(const char *reason) {
         snprintf(g_status.reason, sizeof g_status.reason, "%s", reason ? reason : "");
         g_status.encodes++;
     }
-    fsr4_panel_publish();
 }
 
-// encoder exit with a reason for the panel
+// Record the reason for an inactive encoder.
 static int fail_reason(const char *reason) {
     fsr4_live_set_inactive(reason);
     return 0;
@@ -1359,7 +1366,6 @@ static int encode_legacy_frame(const Fsr4LiveFrame *f, const Fsr4InputGeometry &
         if (!stub) g_status.replaced++;
         g_status.sharpness = sharpness;
     }
-    fsr4_panel_publish();
     static int once = 0;
     if (!once++ || trace)
         flogf("encode %s %ux%u -> %ux%u (aligned %ux%u) preset=%s variant=%s view=%d mv_scale %.6f,%.6f reset=%u sharpness=%.2f%s qbarrier=%d%s",
@@ -1377,7 +1383,7 @@ extern "C" void fsr411_release_owner(void *, void *) __attribute__((weak_import)
 extern "C" int fsr412_encode_live_frame(const Fsr4LiveFrameV2 *) __attribute__((weak_import));
 extern "C" void fsr412_invalidate_owner(void *, void *) __attribute__((weak_import));
 extern "C" void fsr412_release_owner(void *, void *) __attribute__((weak_import));
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || defined(FSR4_MFXSWITCH_PROVIDER)
 // Netal is optional in the desktop dylib and absent from the static SDK.
 static constexpr int (*fsr4_netal_encode_live_frame)(const Fsr4LiveFrameV2 *, void *) = nullptr;
 static constexpr void (*fsr4_netal_invalidate_owner)(void *, void *) = nullptr;
@@ -1442,8 +1448,6 @@ int fsr4_encode_live_frame_with_fence_v2(const Fsr4LiveFrameV2 *v2, void *fence)
     const Fsr4LiveFrame *f = &v2->frame;
     if (!f->device || !f->commandBuffer || !f->color || !f->depth || !f->motion || !f->output)
         return fail_input_frame(f, "missing scaler textures or command buffer");
-    // All model versions share the panel; request it before routing.
-    fsr4_panel_request();
     id<MTLDevice> dev = (__bridge id<MTLDevice>)f->device;
     if (!surface_matches_texture(v2->geometry.color, (__bridge id<MTLTexture>)f->color, dev)
         || !surface_matches_texture(v2->geometry.depth, (__bridge id<MTLTexture>)f->depth, dev)

@@ -52,8 +52,8 @@ enum NativeMode: String, Sendable, CaseIterable {
     }
 
     static func saved(in support: URL = .applicationSupportDirectory) -> NativeMode {
-        guard let value = try? String(contentsOf: file(in: support), encoding: .utf8) else { return .full }
-        return NativeMode(rawValue: value) ?? .full
+        guard let value = try? String(contentsOf: file(in: support), encoding: .utf8) else { return .lite }
+        return NativeMode(rawValue: value) ?? .lite
     }
 
     var profile: String? {
@@ -72,20 +72,17 @@ enum NativeMode: String, Sendable, CaseIterable {
 // existing libraries (notably the Steam overlay) and game-specific variables.
 struct NativeLaunch: Sendable {
     let contents: URL
-    let mode: NativeMode
-    var root: URL { contents.appendingPathComponent("Resources/NativeRuntime") }
-    var hook: URL { root.appendingPathComponent("libfsr4hook.dylib") }
+    var runtime: URL { contents.appendingPathComponent("Frameworks/libMFXSwitchRuntime.dylib") }
     var helper: URL { contents.appendingPathComponent("Helpers/FSR4Steam") }
-    private var resolvedHook: String? {
-        let path = hook.resolvingSymlinksInPath().path
-        guard path.hasPrefix(contents.resolvingSymlinksInPath().path + "/"),
-              !path.contains(":"), FileManager.default.isReadableFile(atPath: path) else { return nil }
-        return path
+    private var resolvedRuntime: String? {
+        let file = runtime.resolvingSymlinksInPath()
+        let frameworks = contents.resolvingSymlinksInPath().appendingPathComponent("Frameworks")
+        guard file.path.hasPrefix(frameworks.path + "/"), !file.path.contains(":"),
+              FileManager.default.isReadableFile(atPath: file.path),
+              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return file.path
     }
-    var ready: Bool {
-        resolvedHook != nil &&
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("build/runtime-msl-v1").path)
-    }
+    var ready: Bool { resolvedRuntime != nil }
     var steamOptions: String { "\"\(helper.path)\" global %command%" }
 
     func environment(_ inherited: [String: String], steamID: String? = nil) -> [String: String] {
@@ -94,18 +91,15 @@ struct NativeLaunch: Sendable {
             env["SteamAppId"] = steamID
             env["SteamGameId"] = steamID
         }
-        guard let path = resolvedHook else { return env }
+        guard let path = resolvedRuntime else { return env }
+        // Retire only our own old injection paths. A different launcher's
+        // runtime can coexist and will defer to the first participating runtime.
+        let ours: Set<String> = [path, runtime.path,
+            contents.appendingPathComponent("Frameworks/libMFXSwitchHost.dylib").path,
+            contents.appendingPathComponent("Frameworks/libMFXSwitch.dylib").path,
+            contents.appendingPathComponent("Resources/NativeRuntime/libfsr4hook.dylib").path]
         let libraries = (env["DYLD_INSERT_LIBRARIES"] ?? "").split(separator: ":").map(String.init)
-        env["DYLD_INSERT_LIBRARIES"] = ([path] + libraries.filter { $0 != path && $0 != hook.path }).joined(separator: ":")
-        env["FSR4_ROOT"] = root.path
-        env["FSR4_GLOBAL_MODE"] = mode.rawValue
-        if mode.profile != nil { env["FSR4_VERSION"] = mode.version }
-        env["FSR4_PROFILE"] = mode.profile
-        env["FSR4_REPLACE"] = "1"
-        env["FSR4_COMPILE"] = "0"
-        env["FSR4_PANEL"] = "0"
-        env["FSR4_SETTINGS"] = "none"
-        env["FSR4_RCAS"] = "0"
+        env["DYLD_INSERT_LIBRARIES"] = ([path] + libraries.filter { !ours.contains($0) }).joined(separator: ":")
         return env
     }
 }

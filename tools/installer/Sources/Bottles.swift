@@ -4,15 +4,8 @@ import Foundation
 struct Bottle: Identifiable, Hashable, Sendable {
     let name: String
     let conf: URL
-    /// D3DMETAL_FRAMEWORK_PATH (24/25) or FSR4_FRAMEWORK (26+) is set: the
-    /// bottle loads the patched D3DMetal.
     let installed: Bool
-    /// FSR4_ROOT: the folder the bottle's FSR files come from.
-    let root: String?
-    /// FSR4_PROFILE: lossy (FSR 4.1 Lite), exact-fast (FSR 4.1), ...
-    let profile: String?
-    let panel: Bool
-    var globalMode = false
+    let usesMFXSwitch: Bool
 
     var id: String { conf.path }
 }
@@ -101,10 +94,9 @@ enum Bottles {
         return Bottle(
             name: conf.deletingLastPathComponent().lastPathComponent,
             conf: conf,
-            installed: values["D3DMETAL_FRAMEWORK_PATH"] != nil || values["FSR4_FRAMEWORK"] != nil,
-            root: values["FSR4_ROOT"],
-            profile: values["FSR4_PROFILE"],
-            panel: values["FSR4_PANEL"] == "1", globalMode: values["FSR4_GLOBAL_MODE"] == "1")
+            installed: values["D3DMETAL_FRAMEWORK_PATH"] != nil || values["FSR4_FRAMEWORK"] != nil ||
+                values["MFXSWITCH_FRAMEWORK"] != nil,
+            usesMFXSwitch: values["MFXSWITCH_ENABLED"] == "1")
     }
 
     static func list(in directory: URL? = nil, apps: [URL]? = nil) -> [Bottle] {
@@ -144,12 +136,12 @@ enum Bottles {
     static func updating(_ text: String, with values: [String: String]) -> String {
         let owned: Set<String> = ["FSR4_GLOBAL_MODE", "D3DMETAL_FRAMEWORK_PATH", "FSR4_HOOK_LOG",
             "FSR4_ROOT", "FSR4_REPLACE", "FSR4_PANEL", "FSR4_VERSION", "FSR4_PROFILE",
-            "FSR4_FRAMEWORK", "FSR4_NETAL_RUNTIME", "FSR4_FG", "FSR4_ANR_RUNTIME",
+            "FSR4_FRAMEWORK", "MFXSWITCH_FRAMEWORK", "FSR4_NETAL_RUNTIME", "FSR4_FG", "FSR4_ANR_RUNTIME",
             "FSR4_BOTTLE_ASSETS", "FSR4_COMPILE"]
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
         let saved = ";; fsr4-mac saved "
-        let metal = "D3DM_ENABLE_METALFX"
-        let generated = "\"D3DM_ENABLE_METALFX\" = \"1\" ; fsr4-mac"
+        let switches = ["D3DM_ENABLE_METALFX", "MFXSWITCH_ENABLED"]
+        let generated = switches.map { "\"\($0)\" = \"1\" ; fsr4-mac" }
         var lines = [String]()
         var insertion: Int?
         var environment = false
@@ -164,22 +156,22 @@ enum Bottles {
             // The source installer appended its marked block at EOF.
             if trimmed == ";; fsr4-mac" { legacyBlock = true; continue }
             if environment || legacyBlock {
-                if trimmed == generated { continue }
+                if generated.contains(trimmed) { continue }
                 if line.hasPrefix(saved) {
                     lines.append(values.isEmpty ? String(line.dropFirst(saved.count)) : line)
                     continue
                 }
                 if let (key, _) = configField(trimmed) {
                     if owned.contains(key) { continue }
-                    if key == metal && !values.isEmpty { lines.append(saved + line); continue }
+                    if switches.contains(key) && !values.isEmpty { lines.append(saved + line); continue }
                 }
             }
             lines.append(line)
         }
         if !values.isEmpty {
             if insertion == nil { lines += ["[EnvironmentVariables]", ""]; insertion = lines.count - 1 }
-            var fields = [";; fsr4-mac", generated]
-            for (key, value) in values.sorted(by: { $0.key < $1.key }) where key != metal {
+            var fields = [";; fsr4-mac"] + generated
+            for (key, value) in values.sorted(by: { $0.key < $1.key }) where !switches.contains(key) {
                 let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
                 fields.append("\"\(key)\" = \"\(escaped)\"")
             }

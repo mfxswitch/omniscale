@@ -26,13 +26,9 @@ class LiteLossyInstallerTest(unittest.TestCase):
             self.assertEqual(options["fetch_command"], "make lite-lossy-weights")
             self.assertFalse(options["weights_included"])
             self.assertEqual(options["experimental"], profile.endswith("-tiled"))
-            self.assertEqual(options["panel_selectable"], not profile.endswith("-tiled"))
             self.assertEqual(options["required_inputs"],
                              ["build/fsr412_lossy/initializers-lite-lossy.bin", "build/fsr412_lossy/import.json"])
-            for path in options["required_inputs"]:
-                self.assertFalse(package.included(path), path)
-        self.assertFalse(package.included("build/fsr412_lossy/provider.dll"))
-        self.assertTrue(package.included("tools/fsr412/fetch_lossy_weights.py"))
+            self.assertTrue(set(options["required_inputs"]).isdisjoint(package.prebuilt_files(Path("Resources"))))
 
     def test_install_options_accept_both_actual_profiles(self):
         for profile in installer.LITE_LOSSY_PROFILES:

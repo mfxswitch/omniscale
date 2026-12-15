@@ -1,11 +1,10 @@
 #pragma once
-#include <iterator>
-#include <cstring>
+#include "../runtime/MFXSwitchRuntime.h"
 
 namespace {
 struct Entry {
     int profile;
-    MFXSwitchUpscalerModel model;
+    MFXSwitchModel model;
 };
 // Public IDs are independent of the runtime profile names.
 constexpr Entry models[] = {
@@ -14,14 +13,4 @@ constexpr Entry models[] = {
     {7, {"int8-lite-lossy", "FSR 4 Lite RG", "mfx.amd.fsr.4.1.2"}},
     {4, {"lossy2", "FSR 4 Full RG", "mfx.amd.fsr.4.1.1"}},
 };
-}
-
-static inline uint32_t upscalerModelCount() { return std::size(models); }
-static inline const MFXSwitchUpscalerModel *upscalerModelAt(uint32_t index) {
-    return index < upscalerModelCount() ? &models[index].model : nullptr;
-}
-static inline const MFXSwitchUpscalerModel *upscalerModelByID(const char *id) {
-    for (const auto &entry : models)
-        if (std::strcmp(entry.model.identifier, id) == 0) return &entry.model;
-    return nullptr;
 }

@@ -125,8 +125,11 @@ enum NativeGames {
             if builtIn[tool] == nil {
                 let runner = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
                     .appendingPathComponent(tool).appendingPathComponent("run")
-                builtIn[tool] = !tool.contains("/") &&
-                    (try? String(contentsOf: runner, encoding: .utf8))?.contains("np_mfxswitch()") == true
+                // v1 runners use the same function name but load the old provider directly.
+                let script = tool.contains("/") ? nil : try? String(contentsOf: runner, encoding: .utf8)
+                builtIn[tool] = script?.contains("np_mfxswitch()") == true &&
+                    script?.contains("libMFXSwitchRuntime.dylib") == true ||
+                    script?.contains("libMFXSwitchHost.dylib") == true
             }
             return NotProtonGame(id: id, name: fields(file, "name").first ?? install.lastPathComponent,
                                  installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install),

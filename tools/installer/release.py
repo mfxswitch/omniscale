@@ -5,7 +5,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import posixpath
 import subprocess
 import sys
 import tempfile
@@ -29,53 +28,119 @@ def revision():
 
 def check_payload(app, crossover, version):
     resources = app / "Contents/Resources"
-    for suffix in ("", "ANR"):
-        provider = resources / ("MFXSwitch" + suffix)
-        expected = installer.mfxswitch_manifest(version, release=True)
-        if suffix:
-            expected["overrides"].append("frame-generation")
-        if json.loads((provider / "manifest.json").read_text()) != expected:
-            raise ValueError(f"Unexpected provider metadata in {provider}")
-        lib = (provider / "lib/libMFXSwitch.dylib").resolve(strict=True)
-        if lib != (app / "Contents/Frameworks/libMFXSwitch.dylib").resolve(strict=True):
-            raise ValueError(f"Unexpected library target in {provider}")
+    frameworks = app / "Contents/Frameworks"
+    provider = resources / "MFXSwitch"
+    expected = installer.mfxswitch_manifest(version, release=True)
+    if json.loads((provider / "manifest.json").read_text()) != expected:
+        raise ValueError(f"Unexpected provider metadata in {provider}")
+    if {p.name for p in (provider / "lib").iterdir()} != set(installer.REGISTERED_LIBRARIES):
+        raise ValueError("Unexpected registered libraries")
+    for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime/libfsr4hook.dylib",
+                     provider / "include/mfxswitch.h", provider / "iOS/include/mfxswitch.h",
+                     provider / "iOS/lib/libMFXSwitch.a", resources / "MFXSwitchANR"):
+        if obsolete.exists() or obsolete.is_symlink():
+            raise ValueError(f"Unexpected v1 payload at {obsolete}")
+    for name in installer.REGISTERED_LIBRARIES:
+        lib = frameworks / name
+        if lib.is_symlink() or (provider / "lib" / name).resolve(strict=True) != lib.resolve(strict=True):
+            raise ValueError(f"Unexpected library target for {name}")
         archs = subprocess.check_output(["lipo", "-archs", lib], text=True).split()
         if not {"arm64", "x86_64"}.issubset(archs):
             raise ValueError(f"Missing Mac architecture in {lib} ({archs})")
         run("codesign", "--verify", "--strict", "--all-architectures", lib)
     if (resources / "CrossOver/fsr4-bottle").exists():
         raise ValueError("Standalone installer included in the app")
-    for name in ("FSR4 Panel.app", "dlopen_test"):
-        run("codesign", "--verify", "--strict", resources / "CrossOver" / name)
+    if (resources / "CrossOver/FSR4 Panel.app").exists():
+        raise ValueError("Unexpected legacy panel")
+    run("codesign", "--verify", "--strict", resources / "CrossOver/dlopen_test")
     with zipfile.ZipFile(crossover) as archive:
-        # Check the entry points as read from the distributed archive.
-        members = set(archive.namelist())
-        for page in ("INSTALL.md", "tools/crossover/INSTALL.md", "README.md", "docs/GUIDE.md"):
-            name = f"{crossover.stem}/{page}"
-            for link in re.findall(r"\]\(([^\s)]+)\)", archive.read(name).decode()):
-                target = link.partition("#")[0]
-                if target and "://" not in target:
-                    path = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
-                    if path not in members:
-                        raise ValueError(f"Broken CrossOver ZIP link in {page}: {link}")
-        cli = archive.getinfo(f"{crossover.stem}/CrossOver/fsr4-bottle")
-        if not (cli.external_attr >> 16) & 0o111:
+        files = installer.package_release.prebuilt_files(resources)
+        prefix = f"{crossover.stem}/CrossOver/"
+        expected = {prefix + name for name in files} | {prefix + "fsr4-bottle", f"{crossover.stem}/INSTALL.md"}
+        if set(archive.namelist()) != expected:
+            raise ValueError("Unexpected standalone CrossOver payload")
+        if not (archive.getinfo(prefix + "fsr4-bottle").external_attr >> 16) & 0o111:
             raise ValueError("Standalone installer is not executable")
-        for relative in installer.package_release.prebuilt_files(resources):
-            source = resources / relative
-            info = archive.getinfo(f"{crossover.stem}/{relative}")
+        for name, source in files.items():
+            info = archive.getinfo(prefix + name)
             if archive.read(info) != source.read_bytes() or (info.external_attr >> 16 ^ source.stat().st_mode) & 0o111:
-                raise ValueError(f"CrossOver file differs at {relative}")
+                raise ValueError(f"CrossOver file differs at {name}")
 
 
-def check_provider_zip(archive, expected):
-    with zipfile.ZipFile(archive) as package:
-        for folder in ("MFXSwitch", "MFXSwitchANR"):
-            path = f"{installer.APP_NAME}.app/Contents/Resources/{folder}/manifest.json"
-            actual = json.loads(package.read(path)).get("id")
-            if actual != expected:
-                raise ValueError(f"{folder} has provider ID {actual!r}, expected {expected!r}. "
-                                 f"{installer.provider_help(expected)} Rebuild before publishing.")
+def check_dmg_layout(volume, expected):
+    applications = volume / "Applications"
+    if not applications.is_symlink() or applications.readlink() != Path("/Applications"):
+        raise ValueError("Expected Applications link to /Applications in the DMG")
+    app = volume / f"{installer.APP_NAME}.app"
+    if app.is_symlink() or not app.is_dir():
+        raise ValueError("Expected an app bundle in the DMG")
+    contents = app / "Contents"
+    provider = contents / "Resources/MFXSwitch"
+    manifest = json.loads((provider / "manifest.json").read_text())
+    actual = manifest.get("id")
+    if actual != expected:
+        raise ValueError(f"MFXSwitch has provider ID {actual!r}, expected {expected!r}. "
+                         f"{installer.provider_help(expected)} Rebuild before publishing.")
+    if manifest.get("schemaVersion") != 2 or "api" in manifest:
+        raise ValueError("Expected MFXSwitch v2 manifest")
+    for name in installer.REGISTERED_LIBRARIES:
+        link = provider / "lib" / name
+        binary = contents / "Frameworks" / name
+        if (not link.is_symlink() or link.readlink() != Path("../../../Frameworks") / name or
+                binary.is_symlink() or not binary.is_file() or not binary.stat().st_size):
+            raise ValueError(f"Incorrect MFXSwitch link or binary for {name}")
+    return app
+
+
+def check_dmg(dmg, expected, extract_to=None):
+    run("hdiutil", "verify", dmg)
+    with tempfile.TemporaryDirectory() as tmp:
+        volume = Path(tmp) / "volume"
+        volume.mkdir()
+        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", volume, dmg)
+        try:
+            app = check_dmg_layout(volume, expected)
+            if extract_to is not None:
+                run("ditto", app, extract_to)
+        finally:
+            run("hdiutil", "detach", volume)
+
+
+def check_sdk_payloads(stage, resources):
+    # The SDK must ship the same launcher and model data tested inside the app.
+    with zipfile.ZipFile(stage / "MFXSwitchRuntime.zip") as archive:
+        runtime = "libMFXSwitchRuntime.dylib"
+        if archive.read(f"MFXSwitchRuntime/Launcher/lib/{runtime}") != (resources / "MFXSwitch/lib" / runtime).read_bytes():
+            raise ValueError("SDK and registered launcher differ")
+    with zipfile.ZipFile(stage / "MFXSwitchFSR4.zip") as archive:
+        for source, folder in (("iOS/Resources", "Launcher/Resources"), ("Notices", "Notices")):
+            root = resources / "MFXSwitch" / source
+            prefix = f"MFXSwitchFSR4/{folder}/"
+            files = {prefix + str(p.relative_to(root)): p for p in root.rglob("*") if p.is_file()}
+            packaged = {n for n in archive.namelist() if n.startswith(prefix) and not n.endswith("/")}
+            if not files or packaged != files.keys():
+                raise ValueError(f"Unexpected SDK files in {folder}")
+            for name, path in files.items():
+                if archive.read(name) != path.read_bytes():
+                    raise ValueError(f"SDK file differs from manager at {name}")
+
+
+def build_sdks(stage, resources):
+    run("make", "mfxswitch-runtime", "mfxswitch-launcher")
+    run(sys.executable, ROOT / "tools/native/build_sdks.py", "--out", stage,
+        "--runtime", resources / "NativeRuntime")
+    check_sdk_payloads(stage, resources)
+    run("bash", "tests/runtime/sdks.sh", "--bundled", stage)
+
+
+def stage_artifacts(version, stage, dmg):
+    artifacts = [dmg]
+    for name in ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchFSR4"):
+        artifacts.append((stage / f"{name}.zip").replace(stage / f"{name}-{version}.zip"))
+    sums = stage / "SHA256SUMS"
+    sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                            for p in artifacts))
+    return [*artifacts, sums]
 
 
 def release(version, out):
@@ -94,45 +159,39 @@ def release(version, out):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
         app = installer.build_app(version, commit, stage, release=True)
-        launcher = stage / f"FSR4-Mac-{version}.zip"
-        run("ditto", "-c", "-k", "--keepParent", app, launcher)
-        check_provider_zip(launcher, expected)
-        run("ditto", "-x", "-k", launcher, stage / "extracted")
+        dmg = installer.build_dmg(app, version, stage)
         extracted = stage / "extracted" / app.name
+        check_dmg(dmg, expected, extracted)
         run("codesign", "--verify", "--deep", "--strict", extracted)
         run(sys.executable, ROOT / "tools/crossover/package_release.py", version,
-            "--rev", commit, "--out", stage, "--prebuilt", extracted / "Contents/Resources")
+            "--out", stage, "--prebuilt", extracted / "Contents/Resources")
         crossover = stage / f"fsr4-mac-{version}-crossover.zip"
         check_payload(extracted, crossover, version)
         run("bash", "tests/installer/mfxswitch/test.sh", extracted)
-        dmg = installer.build_dmg(app, version, stage)
-        run("hdiutil", "verify", dmg)
+        run("bash", "tests/installer/mfxswitch/launch.sh", extracted)
+        build_sdks(stage, extracted / "Contents/Resources")
         if revision() != commit:
             raise SystemExit("Git revision changed during the build")
-        artifacts = [dmg, launcher]
-        sums = stage / "SHA256SUMS"
-        sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
-                                for p in artifacts))
-        for path in [*artifacts, sums]:
+        for path in stage_artifacts(version, stage, dmg):
             path.replace(out / path.name)
     print(f"Verified {version} from {commit} in {out}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", help="Release version such as v4.5")
+    parser.add_argument("version", help="Release version such as v5.0 or v5.0-beta.1")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/release")
     parser.add_argument("--check-repo", metavar="OWNER/REPO",
-                        help="verify the existing Mac ZIP against the intended GitHub destination")
+                        help="verify the existing DMG against the intended GitHub destination")
     args = parser.parse_args()
-    if not re.fullmatch(r"v?\d+\.\d+(?:\.\d+)?", args.version):
-        parser.error("Use a numeric version such as v4.5 or v4.5.1")
+    if not re.fullmatch(r"v?\d+\.\d+(?:\.\d+)?(?:-beta\.[1-9]\d*)?", args.version):
+        parser.error("Use a version such as v5.0, v5.0.1 or v5.0-beta.1")
     try:
         if args.check_repo:
-            archive = args.out / f"FSR4-Mac-{args.version}.zip"
+            dmg = args.out / f"FSR4-Installer-{args.version}.dmg"
             expected = installer.repository_id(args.check_repo)
-            check_provider_zip(archive, expected)
-            print(f"{archive}: verified {expected}")
+            check_dmg(dmg, expected)
+            print(f"{dmg}: verified {expected}")
         else:
             release(args.version, args.out.resolve())
     except (ValueError, KeyError, zipfile.BadZipFile) as error:

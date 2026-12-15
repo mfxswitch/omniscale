@@ -1,0 +1,31 @@
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "@PACKAGE@",
+    platforms: [.macOS("26.0")],
+    products: [
+        .library(name: "@PACKAGE@", type: .static, targets: ["MFXSwitchRuntime"]),
+        .library(name: "MFXSwitchLauncher", targets: ["MFXSwitchLauncher"]),
+    ],
+    targets: [
+        .binaryTarget(name: "MFXSwitchCore", path: "MFXSwitchCore.xcframework"),
+        .target(
+            name: "MFXSwitchRuntime", dependencies: ["MFXSwitchCore"], path: ".",
+            exclude: ["iOS", "macOS/lib", "Launcher.swift", "MFXSwitchCore.xcframework", @EXCLUDE@],
+            sources: ["Runtime.m"],
+            resources: [@RESOURCES@],
+            publicHeadersPath: "macOS/include",
+            linkerSettings: [
+                .linkedLibrary("c++"), .linkedFramework("Foundation"),
+                .linkedFramework("Metal"), .linkedFramework("MetalFX"), .linkedFramework("Security"),
+            ]
+        ),
+        .target(
+            name: "MFXSwitchLauncher", path: ".",
+            exclude: ["iOS", "macOS", "Runtime.m", "MFXSwitchCore.xcframework"],
+            sources: ["Launcher.swift"],
+            resources: [.copy("Launcher")@NOTICES@]
+        ),
+    ]
+)

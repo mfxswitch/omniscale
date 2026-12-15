@@ -13,6 +13,20 @@ spec.loader.exec_module(installer)
 
 
 class CrossoverReferenceTest(unittest.TestCase):
+    def test_default_install_and_restore_use_swift_installer(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(installer, "run_bottle_tool") as tool:
+            conf = Path(directory) / "cxbottle.conf"
+            conf.write_text('[EnvironmentVariables]\n')
+            for extra in ([], ["--global-mode"]):
+                with patch("sys.argv", ["installer", "install", "--bottle", str(conf), *extra]):
+                    installer.main()
+                tool.assert_called_with("install", conf, "")
+            conf.write_text('[EnvironmentVariables]\n"MFXSWITCH_FRAMEWORK" = "/example"\n')
+            self.assertTrue(installer.has_install(conf))
+            with patch("sys.argv", ["installer", "restore", "--bottle", str(conf)]):
+                installer.main()
+            tool.assert_called_with("restore", conf)
+
     def test_external_bottles_follow_config_and_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -533,7 +547,6 @@ class CrossoverReferenceTest(unittest.TestCase):
                  patch.object(installer, "build_dlopen", return_value=root / "dlopen_test"), \
                  patch.object(installer, "build_live", return_value=root / "live_test"), \
                  patch.object(installer, "build_reference", return_value=root / "ref.bin"), \
-                 patch.object(installer, "build_panel_app"), \
                  patch.object(installer, "install_inplace") as install_inplace, \
                  patch.object(installer, "run", side_effect=fake_run), \
                  patch("sys.argv", ["crossover_fsr4.py", "install", "--no-bottle"]):
@@ -606,16 +619,15 @@ class CrossoverReferenceTest(unittest.TestCase):
             installer.main()
         build.assert_not_called()
 
-    def test_release_zip_leaves_out_fsr402_weights_and_tests(self):
+    def test_prebuilt_payload_only_needs_runtime_and_probe(self):
         spec = importlib.util.spec_from_file_location(
             "package_release", Path(__file__).resolve().parents[2] / "tools/crossover/package_release.py")
         package = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(package)
-        self.assertFalse(package.included("third_party/fsr4/internal/shaders/fsr4_model_v07_i8_quality/initializers.bin"))
-        self.assertFalse(package.included("tests/crossover/test_crossover_reference.py"))
-        for path in ("third_party/fsr4/internal/shaders/rcas.hlsl", "third_party/fsr411/initializers.bin",
-                     "tools/crossover/crossover_fsr4.py", "src/live/fsr4_live.mm", "tools/bin/dxc", "Makefile"):
-            self.assertTrue(package.included(path), path)
+        files = package.prebuilt_files(Path("Contents/Resources"))
+        self.assertEqual(files, {
+            "libMFXSwitchRuntimeOptIn.dylib": Path("Contents/Frameworks/libMFXSwitchRuntime.dylib"),
+            "dlopen_test": Path("Contents/Resources/CrossOver/dlopen_test")})
 
     def test_411_rejects_reference_report_from_old_version(self):
         with tempfile.TemporaryDirectory() as directory:

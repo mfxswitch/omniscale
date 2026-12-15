@@ -93,7 +93,7 @@ int fsr4_encode_live(void *device, void *commandBuffer,
                      float mvScaleX, float mvScaleY,
                      float preExposure, int reset, int depthReversed);
 
-// --- status / settings for the panel (src/live/fsr4_panel.mm) and the hook ---
+// --- status / settings for the live encoder ---
 
 typedef struct Fsr4LiveStatus {
     int active;              // the last real encode ran FSR4
@@ -161,20 +161,12 @@ void fsr4_live_set_profile(int profile);
 // otherwise "4.1.1". A legacy FSR4_VERSION pin still takes precedence.
 const char *fsr4_live_model_version(void);
 
-// FSR4_PANEL=1: launch dist/crossover/FSR4 Panel.app once (src/live/fsr4_panel.mm).
-void fsr4_panel_request(void);
-// Publish the status for the panel app to dist/crossover/status.conf (2 Hz).
-void fsr4_panel_publish(void);
-
 #ifdef __cplusplus
 }
 
 #include <cstdio>
 #include <cstdlib>
 
-// Shared by the live reader and the standalone panel (which does not link
-// the encoder). Prefer the full-grid dll-2026-11-22 Lossy path for image
-// quality. Opt into Reduced-Grid Beta via the panel, lossy_grid=1 or FSR4_LOSSY_GRID=1.
 namespace fsr4_settings {
 inline int environment_flag(const char *name) {
     const char *value = std::getenv(name);

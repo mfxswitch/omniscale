@@ -69,9 +69,9 @@ do {
     check(Set(list.map(\.name)) == ["steam", "Игры"], "folders without cxbottle.conf skipped: \(list.map(\.name))")
     check(list.map(\.name) == list.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }, "sorted")
     let steam = list.first { $0.name == "steam" }
-    check(steam?.installed == false && steam?.panel == false, "plain bottle")
+    check(steam?.installed == false && steam?.usesMFXSwitch == false, "plain bottle")
     let games = list.first { $0.name == "Игры" }
-    check(games?.installed == true && games?.root == "/x" && games?.profile == "exact-fast" && games?.panel == true,
+    check(games?.installed == true && games?.usesMFXSwitch == false,
           "installed bottle: \(String(describing: games))")
     let modern = scratch.appendingPathComponent("Modern/cxbottle.conf")
     write("""
@@ -112,10 +112,10 @@ do {
 }
 
 do {
-    let original = "[EnvironmentVariables]\r\n\"D3DM_ENABLE_METALFX\" = \"0\"\r\n[Other]\r\n\"FSR4_PANEL\" = \"0\"\r\n"
-    let settings = ["FSR4_ROOT": "/tmp/\"Game\"\\Test", "FSR4_GLOBAL_MODE": "1"]
+    let original = "[EnvironmentVariables]\r\n\"MFXSWITCH_ENABLED\" = \"0\"\r\n\"D3DM_ENABLE_METALFX\" = \"0\"\r\n[Other]\r\n\"FSR4_PANEL\" = \"0\"\r\n"
+    let settings = ["MFXSWITCH_FRAMEWORK": "/tmp/\"Game\"\\Test", "MFXSWITCH_ENABLED": "1"]
     let installed = Bottles.updating(original, with: settings)
-    check(Bottles.values(in: installed)["FSR4_ROOT"] == settings["FSR4_ROOT"], "escaped root")
+    check(Bottles.values(in: installed)["MFXSWITCH_FRAMEWORK"] == settings["MFXSWITCH_FRAMEWORK"], "escaped framework")
     check(Bottles.values(in: installed)["D3DM_ENABLE_METALFX"] == "1", "MetalFX enabled")
     check(Bottles.updating(installed, with: settings) == installed, "idempotent bottle update")
     check(Bottles.updating(installed, with: [:]) == original, "restore user fields")
@@ -127,7 +127,7 @@ do {
 // MARK: Step names and requirements
 
 check(InstallerModel.describe("codesign -f -s - /x/dist/crossover/D3DMetal.framework/Versions/A/D3DMetal") != nil, "D3DMetal step")
-check(InstallerModel.describe("/x/CrossOver/dlopen_test D3DMetal --require-hook") != nil, "live test step")
+check(InstallerModel.describe("/x/CrossOver/dlopen_test D3DMetal --require-runtime") != nil, "live test step")
 check(InstallerModel.describe("unrelated") == nil, "unknown command has no step")
 
 do {
@@ -329,7 +329,10 @@ do {
     write("RR", plugins.appendingPathComponent("nvngx_dlssd.dll"))
     check(NativeGames.notProtonGames(steam).first?.dlssDetected == false, "frame generation and RR alone do not confirm DLSS SR")
     write("SR", plugins.appendingPathComponent("NVNGX_DLSS.DLL"))
-    write("np_mfxswitch() { :; }", steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d/notproton-26.3/run"))
+    let runner = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d/notproton-26.3/run")
+    write("np_mfxswitch() { echo libMFXSwitch.dylib; }", runner)
+    check(NativeGames.notProtonGames(steam).first?.builtInMFXSwitch == false, "v1 runners require the launcher plugin")
+    write("np_mfxswitch() { echo libMFXSwitchRuntime.dylib; }", runner)
     let versioned = NativeGames.notProtonGames(steam)
     check(versioned.first?.ready(supported: false, state: .absent) == true, "built-in support needs no plugin")
     check(versioned.first?.ready(supported: true, state: .repair) == false, "legacy plugin takes precedence")
@@ -345,54 +348,92 @@ do {
     check(NativeGames.scan(roots: [], steamRoot: steam).count == 1, "cleared override restores native actions")
     write(#""Steam" { "CompatToolMapping" {"#, config)
     check(NativeGames.scan(roots: [], steamRoot: steam).isEmpty, "skip Steam games during incomplete config writes")
-    let launch = NativeLaunch(contents: scratch.appendingPathComponent("FSR 4.app/Contents"), mode: .lite)
-    let binary = launch.contents.appendingPathComponent("Frameworks/libMFXSwitch.dylib")
-    write("hook", binary)
-    try FileManager.default.createDirectory(at: launch.root, withIntermediateDirectories: true)
-    try FileManager.default.createSymbolicLink(atPath: launch.hook.path, withDestinationPath: "../../Frameworks/libMFXSwitch.dylib")
-    let resolved = binary.resolvingSymlinksInPath().path
+    let launch = NativeLaunch(contents: scratch.appendingPathComponent("FSR 4.app/Contents"))
+    check(!launch.ready, "missing launcher runtime")
+    write("runtime", launch.runtime)
+    check(launch.ready, "launcher needs no private runtime or registered provider")
+    let resolved = launch.runtime.resolvingSymlinksInPath().path
     let direct = launch.environment(["SteamAppId": "42"], steamID: spatial.first?.steamID)
     check(direct["SteamAppId"] == "123" && direct["SteamGameId"] == "123" &&
           direct["DYLD_INSERT_LIBRARIES"] == resolved, "direct native Steam launch")
-    let settings = launch.environment(["DYLD_INSERT_LIBRARIES": launch.hook.path + ":overlay.dylib", "SteamAppId": "123", "FSR4_BUILD_DIR": "old"])
-    check(settings["FSR4_BUILD_DIR"] == nil && settings["FSR4_PROFILE"] == "int8-lite", "isolate native profile")
-    check(settings["SteamAppId"] == "123" && settings["DYLD_INSERT_LIBRARIES"] == resolved + ":overlay.dylib",
-          "preserve Steam ID and overlay")
-    try FileManager.default.removeItem(at: launch.hook)
-    try FileManager.default.createSymbolicLink(at: launch.hook, withDestinationURL: config)
-    check(launch.environment([:])["DYLD_INSERT_LIBRARIES"] == nil, "skip hook outside the bundle")
+    let libraries = [launch.runtime.path,
+                     launch.contents.appendingPathComponent("Frameworks/libMFXSwitchHost.dylib").path,
+                     launch.contents.appendingPathComponent("Frameworks/libMFXSwitch.dylib").path,
+                     launch.contents.appendingPathComponent("Resources/NativeRuntime/libfsr4hook.dylib").path,
+                     "overlay.dylib", "/another/libMFXSwitchRuntime.dylib"]
+    let settings = launch.environment(["DYLD_INSERT_LIBRARIES": libraries.joined(separator: ":"),
+                                       "SteamAppId": "123", "FSR4_BUILD_DIR": "old", "FSR4_PROFILE": "lossy"])
+    check(!settings.keys.contains { $0.hasPrefix("FSR4_") }, "provider manages its own settings")
+    check(settings["SteamAppId"] == "123" && settings["DYLD_INSERT_LIBRARIES"] ==
+          resolved + ":overlay.dylib:/another/libMFXSwitchRuntime.dylib", "preserve unrelated runtimes and overlay")
+    try FileManager.default.removeItem(at: launch.runtime)
+    try FileManager.default.createSymbolicLink(at: launch.runtime, withDestinationURL: config)
+    check(!launch.ready && launch.environment([:])["DYLD_INSERT_LIBRARIES"] == nil, "skip runtime outside the bundle")
     check(launch.steamOptions == "\"" + launch.helper.path + "\" global %command%", "quoted Steam launch option")
 }
 
 // MARK: NotProton plugin lifecycle
 do {
     let home = scratch.appendingPathComponent("Fake Home")
-    let full = NotProtonPlugin(home: home)
+    let source = scratch.appendingPathComponent("Manager.app/Contents/Frameworks/libMFXSwitchRuntime.dylib")
+    write("runtime", source)
+    let full = NotProtonPlugin(home: home, source: source)
     check(!NotProtonPlugin.supportsPlugins("1.0.0") && NotProtonPlugin.supportsPlugins("1.3.0"), "plugin version gate")
     check(full.state == .absent, "fresh home")
     try full.install()
     let config = try String(contentsOf: full.config, encoding: .utf8)
     let paths = config.components(separatedBy: "\n").filter { $0.hasPrefix("requires = ") }
-    check(paths == ["requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib",
-                    "requires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib"],
-          "NotProton resolves user before machine at launch")
-    check(config.contains("inject = 1") && config.contains("plugin v2") && !config.contains("env = FSR4") &&
+    check(paths == ["requires = Library/Application Support/notproton/libMFXSwitchRuntime.dylib"] &&
+          (try? Data(contentsOf: full.runtime)) == Data("runtime".utf8), "install the launcher runtime")
+    check(config.contains("inject = 1") && config.contains("plugin v3") && !config.contains("env = FSR4") &&
+          config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]") &&
           !config.contains(".app") && !exists(full.root), "shared config without a private runtime")
-    check(config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]"),
-          "identify FSR4 in Steam while keeping the activation key")
-    let original = config.replacingOccurrences(of: "plugin v2", with: "plugin v1")
-        .replacingOccurrences(of: "group = MFXSwitch (FSR4)", with: "group = MFXSwitch")
-    write(original, full.config)
-    check(full.state == .repair && !full.needsLegacyRemoval && full.replacement == nil, "offer normal update for v1")
-    try full.install()
-    check((try? Data(contentsOf: full.config)) == NotProtonPlugin.configuration, "update the shared heading")
-    let moved = NotProtonPlugin(home: home)
-    let other = NativeLaunch(contents: scratch.appendingPathComponent("Other.app/Contents"), mode: .lite)
-    write("different build", other.hook)
-    write("new helper", other.root.appendingPathComponent("build/anr_helpers.metal"))
+    let other = NativeLaunch(contents: scratch.appendingPathComponent("Other.app/Contents"))
+    let moved = NotProtonPlugin(home: home, source: other.runtime)
+    write("different build", other.runtime)
+    write("new helper", other.contents.appendingPathComponent("Resources/NativeRuntime/build/anr_helpers.metal"))
     check(moved.state == .installed && full.state == .installed, "different app copies share the descriptor")
     try moved.install()
     try moved.remove()
+    check(!exists(full.runtime), "remove shared launcher")
+    let previous = full.runtime.deletingLastPathComponent().appendingPathComponent("libMFXSwitchHost.dylib")
+    write(config.replacingOccurrences(of: full.runtime.lastPathComponent, with: previous.lastPathComponent), full.config)
+    write("modified", previous)
+    check(full.state == .conflict && (try? full.remove()) == nil, "protect modified previous runtime")
+    write("runtime", previous)
+    check(full.state == .repair && full.replacement == nil, "recognize previous runtime")
+    try full.install()
+    check(!exists(previous) && exists(full.runtime) && full.state == .installed, "migrate verified runtime")
+    try full.remove()
+    let v2 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
+        .replacingOccurrences(of: "plugin v3", with: "plugin v2")
+        .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib\nrequires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib")
+    let v1 = v2.replacingOccurrences(of: "plugin v2", with: "plugin v1")
+        .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
+    for descriptor in [v1, v2] {
+        write(descriptor + "env = EXTRA=1\n", full.config)
+        check(full.state == .conflict, "protect customized direct-provider plugin")
+        write(descriptor, full.config)
+        check(full.state == .repair && !full.needsLegacyRemoval && full.replacement == nil, "upgrade released descriptor")
+        try full.install()
+        check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to v3 launcher")
+        try full.remove()
+    }
+    let preview = config.replacingOccurrences(of: "plugin v3", with: "plugin v2")
+        .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
+    write(preview, full.config)
+    write("runtime", full.runtime)
+    check(full.state == .repair, "recognize preview launcher")
+    try moved.install()
+    check((try? String(contentsOf: full.config, encoding: .utf8)) == config && full.state == .installed,
+          "update preview descriptor without replacing the verified runtime")
+    try FileManager.default.removeItem(at: full.runtime)
+    check(full.state == .repair, "missing launcher")
+    try full.install()
+    write("modified runtime", full.runtime)
+    check(full.state == .conflict && (try? full.remove()) == nil, "protect modified launcher")
+    write("runtime", full.runtime)
+    try full.remove()
     let old = """
     [NOTPROTON_FSR4_MAC]
     name = FSR 4 for Mac
@@ -422,7 +463,7 @@ do {
     check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
-    let newer = config.replacingOccurrences(of: "plugin v2", with: "plugin v3")
+    let newer = config.replacingOccurrences(of: "plugin v3", with: "plugin v4")
     write(newer, full.config)
     try full.install()
     check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,
@@ -437,8 +478,8 @@ do {
     guard let files = full.replacement else { throw CocoaError(.fileReadUnknown) }
     let backups = try full.replace(files)
     let originals = try backups.map { try String(contentsOf: $0, encoding: .utf8) }
-    check(full.state == .installed && Set(originals) == ["modified", "custom legacy"] &&
-          backups.allSatisfy { $0.pathExtension == "bak" }, "confirmed replacement keeps both originals out of plugin discovery")
+    check(full.state == .installed && Set(originals) == ["modified", "custom legacy", "runtime"] &&
+          backups.allSatisfy { $0.pathExtension == "bak" }, "confirmed replacement keeps originals out of plugin discovery")
     try full.remove()
     check(full.state == .absent && FileManager.default.fileExists(atPath: sibling.path), "remove only managed files")
     try FileManager.default.createSymbolicLink(at: full.config, withDestinationURL: sibling)
@@ -455,7 +496,7 @@ do {
     let mac = NativeGame(app: scratch.appendingPathComponent("Example.app"), executable: scratch,
                          steamID: "123", signing: .ordinary, temporal: true, suggested: true)
     let bottle = Bottle(name: "Example", conf: scratch.appendingPathComponent("Example/cxbottle.conf"),
-                        installed: false, root: nil, profile: nil, panel: false)
+                        installed: false, usesMFXSwitch: false)
     let windows = NotProtonGame(id: "123", name: "Example", installation: scratch)
     let initial = LibraryItem.sorted(games: [mac], steam: [windows], bottles: [bottle])
     check(initial.count == 3 && Set(initial.map(\.id)).count == 3, "same-name rows keep distinct actions")
@@ -630,46 +671,33 @@ do {
 do {
     let support = scratch.appendingPathComponent("Overrides Test/Application Support")
     let runtime = scratch.appendingPathComponent("Installed App/NativeRuntime")
-    let emptySystem = scratch.appendingPathComponent("Empty System")
-    let missing = MFXSwitch(support: support, runtime: runtime, machineSupport: emptySystem)
+    let missing = MFXSwitch(support: support, runtime: runtime)
     let fm = FileManager.default
     check(missing.directory.path == support.appendingPathComponent("MFXSwitch").path, "MFXSwitch registry path")
     check((try? missing.register()) == nil, "reject missing provider")
-    write("library", runtime.appendingPathComponent("lib/libMFXSwitch.dylib"))
+    write("library", runtime.appendingPathComponent("lib/libMFXSwitchProvider.dylib"))
     for badID in ["../escape", "a/b.c", "bad..id", "", String(repeating: "a", count: 256) + ".id"] {
-        write(#"{"schemaVersion":1,"id":"\#(badID)","name":"FSR","overrides":["temporal-upscaling"]}"#,
+        write(#"{"schemaVersion":2,"id":"\#(badID)","name":"FSR","overrides":["temporal-upscaling"]}"#,
               runtime.appendingPathComponent("manifest.json"))
-        let invalid = MFXSwitch(support: support, runtime: runtime, machineSupport: emptySystem)
+        let invalid = MFXSwitch(support: support, runtime: runtime)
         try invalid.registerAtLaunch()
         check(invalid.registration == .blocked && !exists(invalid.directory), "reject unsafe provider ID")
     }
-    write(#"{"schemaVersion":1,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling"]}"#,
+    write(#"{"schemaVersion":2,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling"]}"#,
           runtime.appendingPathComponent("manifest.json"))
-    let fsr = MFXSwitch(support: support, runtime: runtime, machineSupport: emptySystem)
+    let fsr = MFXSwitch(support: support, runtime: runtime)
     check(fsr.provider.lastPathComponent == "io.github.example.fork", "register the bundled fork ID")
     write("", runtime.appendingPathComponent("build/runtime-msl-v1"))
-    let system = scratch.appendingPathComponent("System Support")
-    let shared = system.appendingPathComponent("MFXSwitch")
-    let scoped = MFXSwitch(support: support, runtime: runtime, machineSupport: system)
-    let systemProvider = shared.appendingPathComponent("providers/" + fsr.provider.lastPathComponent)
-    try fm.createDirectory(at: systemProvider.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try fm.createSymbolicLink(at: systemProvider, withDestinationURL: runtime)
-    let systemLink = shared.appendingPathComponent("default")
-    try fm.createSymbolicLink(atPath: systemLink.path, withDestinationPath: "providers/" + fsr.provider.lastPathComponent)
-    check(scoped.registeredProvider(fsr.provider.lastPathComponent)?.path == systemProvider.path, "machine provider discovery")
-    try scoped.registerAtLaunch()
-    check(scoped.current == .other(systemProvider.path) && !exists(scoped.selection), "inherit machine default")
-    check(scoped.registeredProvider(fsr.provider.lastPathComponent)?.path == fsr.provider.path, "user ID wins")
-    check((try? scoped.makeDefault()) == nil, "respect machine default until approved")
-    try scoped.makeDefault(replacing: systemProvider.path)
-    check(scoped.current == .ours && exists(systemLink), "override in user scope")
-    try scoped.unregister()
-    check(scoped.current == .other(systemProvider.path) && exists(systemProvider), "return to machine default")
-    // An alternative in the user scope takes priority over machine inheritance.
-    try scoped.registerAtLaunch()
-    try scoped.makeDefault(replacing: systemProvider.path)
+    try fsr.registerAtLaunch()
+    check(fsr.registeredProvider(fsr.provider.lastPathComponent) == fsr.provider, "lookup by ID")
+    let second = MFXSwitch(support: scratch.appendingPathComponent("Second account"), runtime: runtime)
+    check(second.current == .missing && second.registeredProvider(fsr.provider.lastPathComponent) == nil,
+          "a different account has its own registry")
+    try second.registerAtLaunch()
+    try second.unregister()
+    check(fsr.current == .ours && second.current == .missing, "account selections stay independent")
     let alternative = scratch.appendingPathComponent("User alternative")
-    write(#"{"schemaVersion":1,"id":"example.user","name":"User","overrides":["temporal-upscaling"]}"#,
+    write(#"{"schemaVersion":2,"id":"example.user","name":"User","overrides":["temporal-upscaling"]}"#,
           alternative.appendingPathComponent("manifest.json"))
     // Build a real ad hoc library so a regular file cannot pass for a provider.
     let fixture = scratch.appendingPathComponent("fixture.dylib")
@@ -679,54 +707,36 @@ do {
     try compiler.run()
     compiler.waitUntilExit()
     func copyLibrary(to folder: URL) throws {
-        let lib = folder.appendingPathComponent("lib/libMFXSwitch.dylib")
+        let lib = folder.appendingPathComponent("lib/libMFXSwitchProvider.dylib")
         try fm.createDirectory(at: lib.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.copyItem(at: fixture, to: lib)
     }
     try copyLibrary(to: alternative)
-    let alternativeLink = scoped.directory.appendingPathComponent("providers/example.user")
+    let retired = scratch.appendingPathComponent("Retired")
+    try copyLibrary(to: retired)
+    write(#"{"schemaVersion":1,"id":"org.example.retired","name":"Old","overrides":["temporal-upscaling"]}"#,
+          retired.appendingPathComponent("manifest.json"))
+    let oldLink = fsr.directory.appendingPathComponent("providers/org.example.retired")
+    try fm.createSymbolicLink(at: oldLink, withDestinationURL: retired)
+    let ignored = try fsr.replacementProvider { _ in true }
+    check(ignored == nil, "ignore v1 even when the provider library exists")
+    try fm.removeItem(at: oldLink)
+    let alternativeLink = fsr.directory.appendingPathComponent("providers/example.user")
     try fm.createSymbolicLink(at: alternativeLink, withDestinationURL: alternative)
-    try scoped.unregister()
-    check(scoped.current == .other("providers/example.user") && exists(systemLink), "prefer same-scope replacement")
+    try fsr.unregister()
+    check(fsr.current == .other("providers/example.user"), "select another registered provider")
     try fm.removeItem(at: alternativeLink)
-    try fm.removeItem(at: scoped.selection)
+    try fm.removeItem(at: fsr.selection)
 
-    let account = scratch.appendingPathComponent("Shared install account")
-    let machine = scratch.appendingPathComponent("Shared install machine")
-    let applications = runtime.deletingLastPathComponent()
-    try fm.createDirectory(at: machine, withIntermediateDirectories: true)
-    let global = MFXSwitch(support: account, runtime: runtime, machineSupport: machine, applications: applications)
-    try global.registerAtLaunch()
-    check(global.directory.path == machine.appendingPathComponent("MFXSwitch").path &&
-          global.current == .ours && !exists(account), "shared writable install registers machine-wide")
-    let another = global.directory.appendingPathComponent("providers/example.user")
-    try fm.createSymbolicLink(at: another, withDestinationURL: alternative)
-    try global.unregister()
-    check(global.current == .other("providers/example.user") && !exists(global.provider), "machine replacement stays in scope")
-    try global.registerAtLaunch()
-    check(global.current == .other("providers/example.user"), "preserve shared default")
-    try global.makeDefault(replacing: "providers/example.user")
-    try fm.removeItem(at: another)
-    try global.unregister()
-    check(global.current == .missing && !exists(global.selection), "last machine registration clears default")
-    let unavailable = scratch.appendingPathComponent("Unavailable system")
-    let privateInstall = MFXSwitch(support: account, runtime: runtime, machineSupport: unavailable, applications: applications)
-    try privateInstall.registerAtLaunch()
-    check(privateInstall.directory.path == account.appendingPathComponent("MFXSwitch").path &&
-          privateInstall.current == .ours, "unavailable machine scope falls back to user")
-    let existingUser = MFXSwitch(support: account, runtime: runtime, machineSupport: machine, applications: applications)
-    try existingUser.registerAtLaunch()
-    check(existingUser.current == .ours && !exists(global.provider), "retain existing user registration")
-    try existingUser.unregister()
     let bundled = scratch.appendingPathComponent("Host.app/Contents/Resources/MFXSwitch")
-    let binary = scratch.appendingPathComponent("Host.app/Contents/Frameworks/libMFXSwitch.dylib")
+    let binary = scratch.appendingPathComponent("Host.app/Contents/Frameworks/libMFXSwitchProvider.dylib")
     write("library", binary)
-    let bridge = bundled.appendingPathComponent("lib/libMFXSwitch.dylib")
+    let bridge = bundled.appendingPathComponent("lib/libMFXSwitchProvider.dylib")
     try fm.createDirectory(at: bridge.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.createSymbolicLink(at: bridge, withDestinationURL: binary)
     check(MFXSwitch.library(in: bundled) != nil, "same bundle library")
     try fm.removeItem(at: bridge)
-    try fm.createSymbolicLink(at: bridge, withDestinationURL: runtime.appendingPathComponent("lib/libMFXSwitch.dylib"))
+    try fm.createSymbolicLink(at: bridge, withDestinationURL: runtime.appendingPathComponent("lib/libMFXSwitchProvider.dylib"))
     check(MFXSwitch.library(in: bundled) == nil, "reject link outside app")
     try fsr.registerAtLaunch()
     try fsr.registerAtLaunch()
@@ -734,19 +744,26 @@ do {
     let updatePath = scratch.appendingPathComponent("Update/NativeRuntime")
     try fm.createDirectory(at: updatePath.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.copyItem(at: runtime, to: updatePath)
-    let updated = MFXSwitch(support: support, runtime: updatePath, machineSupport: emptySystem)
+    let updated = MFXSwitch(support: support, runtime: updatePath)
+    let previousManifest = runtime.appendingPathComponent("manifest.json")
+    let currentBytes = try Data(contentsOf: previousManifest)
+    write(#"{"schemaVersion":1,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling"]}"#,
+          previousManifest)
+    check(MFXSwitch(support: support, runtime: runtime).registration == .blocked,
+          "do not register a v1 package")
     try updated.registerAtLaunch()
+    try currentBytes.write(to: previousManifest)
     check(updated.registration == .ours && updated.current == .ours &&
           updated.selection.resolvingSymlinksInPath() == updated.runtime.resolvingSymlinksInPath(),
-          "launch replaces a previous copy under the same ID")
+          "launch upgrades a v1 registration under the same ID without losing the default")
     try fsr.register()
     check(fsr.registration == .ours && fsr.current == .ours, "explicit registration replaces by ID")
     let dev = scratch.appendingPathComponent("Local/NativeRuntime")
     try fm.createDirectory(at: dev.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.copyItem(at: runtime, to: dev)
-    write(#"{"schemaVersion":1,"id":"io.github.example.fork.local","name":"FSR","overrides":["temporal-upscaling"]}"#,
+    write(#"{"schemaVersion":2,"id":"io.github.example.fork.local","name":"FSR","overrides":["temporal-upscaling"]}"#,
           dev.appendingPathComponent("manifest.json"))
-    let local = MFXSwitch(support: support, runtime: dev, machineSupport: emptySystem)
+    let local = MFXSwitch(support: support, runtime: dev)
     try local.registerAtLaunch()
     check(local.provider.path == fsr.provider.path + ".local" && local.registration == .ours &&
           fsr.registration == .ours && fsr.current == .ours, "local preserves the release default")
@@ -762,7 +779,7 @@ do {
     try fsr.register()
     try fsr.register()
     check(fsr.registration == .ours && fsr.current == .missing, "register without claiming default")
-    check(fsr.mode == .full, "initial provider mode")
+    check(fsr.mode == .lite, "initial provider mode")
     for mode in NativeMode.allCases {
         try fsr.setMode(mode)
         check(fsr.mode == mode, "persist mode " + mode.rawValue)
@@ -796,30 +813,18 @@ do {
     try fsr.registerAtLaunch()
     check(fsr.registration == .ours && fsr.current == .other("providers/other"), "startup preserves default")
     let anr = scratch.appendingPathComponent("Installed App/NativeRuntimeANR")
-    let marker = fsr.anrDirectory.appendingPathComponent("current/manifest.json")
-    write("{}", marker)
-    try fm.copyItem(at: runtime, to: anr)
-    check((try? fsr.register()) == nil && fsr.registration == .ours, "reject missing frame generation flag")
-    write(#"{"schemaVersion":1,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling","frame-generation"]}"#,
-          anr.appendingPathComponent("manifest.json"))
-    let sharedAccount = scratch.appendingPathComponent("ANR account")
-    let sharedInstall = MFXSwitch(support: sharedAccount, runtime: runtime, machineSupport: machine, applications: applications)
-    try sharedInstall.registerAtLaunch()
-    let sharedLink = sharedInstall.provider
-    write("{}", sharedInstall.anrDirectory.appendingPathComponent("current/manifest.json"))
-    try sharedInstall.register()
-    check(sharedInstall.current == .ours &&
-          sharedInstall.selection.resolvingSymlinksInPath().path == anr.resolvingSymlinksInPath().path &&
-          sharedLink.resolvingSymlinksInPath().path == runtime.resolvingSymlinksInPath().path,
-          "ANR follows the selected provider only in the importing account")
-    try sharedInstall.unregister()
-    check(global.current == .ours && exists(sharedLink), "user unregister preserves shared installation")
-    try global.unregister()
-    try fsr.register()
-    check(fsr.provider.resolvingSymlinksInPath().path == anr.resolvingSymlinksInPath().path && fsr.current == .other("providers/other"), "setup preserves another default")
-    try fm.removeItem(at: marker)
+    try fm.createSymbolicLink(at: anr, withDestinationURL: runtime)
+    try fm.removeItem(at: fsr.provider)
+    try fm.createSymbolicLink(at: fsr.provider, withDestinationURL: anr)
     try fsr.registerAtLaunch()
-    check(fsr.provider.resolvingSymlinksInPath().path == runtime.resolvingSymlinksInPath().path && fsr.current == .other("providers/other"), "removed ANR restores temporal only")
+    let marker = fsr.anrDirectory.appendingPathComponent("current/manifest.json")
+    for available in [true, false] {
+        if available { write("{}", marker) } else { try fm.removeItem(at: marker) }
+        try fsr.registerAtLaunch()
+        let destination = try fm.destinationOfSymbolicLink(atPath: fsr.provider.path)
+        check(fsr.hasANR == available && destination == runtime.path && fsr.current == .other("providers/other"),
+              "migrate old ANR links and keep one registration regardless of installed resources")
+    }
     try fm.removeItem(at: fsr.selection)
     try fm.createSymbolicLink(atPath: fsr.selection.path, withDestinationPath: "providers/dangling")
     try fsr.registerAtLaunch()
@@ -832,17 +837,17 @@ do {
     try fsr.register()
     let providers = fsr.provider.deletingLastPathComponent()
     let invalidRoot = scratch.appendingPathComponent("Invalid Model App")
-    write(#"{"schemaVersion":1,"id":"org.bad","name":"Invalid","overrides":["temporal-upscaling"]}"#,
+    write(#"{"schemaVersion":2,"id":"org.bad","name":"Invalid","overrides":["temporal-upscaling"]}"#,
           invalidRoot.appendingPathComponent("manifest.json"))
-    write("not a dylib", invalidRoot.appendingPathComponent("lib/libMFXSwitch.dylib"))
+    write("not a dylib", invalidRoot.appendingPathComponent("lib/libMFXSwitchProvider.dylib"))
     try fm.createSymbolicLink(at: providers.appendingPathComponent("org.bad"), withDestinationURL: invalidRoot)
     let linked = scratch.appendingPathComponent("Model App")
     let older = providers.appendingPathComponent("org.example.older")
     let olderRoot = scratch.appendingPathComponent("Older Model App")
-    write(#"{"schemaVersion":1,"id":"org.example.newer","kind":"model","name":"Model","overrides":["temporal-upscaling"]}"#,
+    write(#"{"schemaVersion":2,"id":"org.example.newer","kind":"model","name":"Model","overrides":["denoised-upscaling"]}"#,
           linked.appendingPathComponent("manifest.json"))
     try copyLibrary(to: linked)
-    write(#"{"schemaVersion":1,"id":"org.example.older","name":"Older","overrides":["frame-generation"]}"#,
+    write(#"{"schemaVersion":2,"id":"org.example.older","name":"Older","overrides":["frame-generation"]}"#,
           olderRoot.appendingPathComponent("manifest.json"))
     try copyLibrary(to: olderRoot)
     try fm.createSymbolicLink(at: older, withDestinationURL: olderRoot)
@@ -854,7 +859,7 @@ do {
     write("updated", older.appendingPathComponent("updated"))
     check(MFXSwitch.hasPublisherSignature(URL(fileURLWithPath: "/usr/bin/true")), "accept Apple publisher")
     check(!MFXSwitch.hasPublisherSignature(fixture), "ad hoc signature is not a publisher")
-    let preferred = try fsr.replacementProvider { $0.path == linked.resolvingSymlinksInPath().appendingPathComponent("lib/libMFXSwitch.dylib").path }
+    let preferred = try fsr.replacementProvider { $0.path == linked.resolvingSymlinksInPath().appendingPathComponent("lib/libMFXSwitchProvider.dylib").path }
     check(preferred == "org.example.newer", "publisher outranks older unsigned provider")
     let signedChoice = try fsr.replacementProvider { _ in true }
     check(signedChoice == "org.example.older", "oldest signed registration wins")
@@ -906,44 +911,47 @@ if let tool = ProcessInfo.processInfo.environment["FSR4_E2E"] {
         wait(60) { !model.checking }
         model.selectedID = model.bottles.first { $0.name == "E2E Bottle" }?.id
         check(model.canInstall, "can install: requirements \(model.requirementsMet)")
-        check(!model.panel, "panel defaults off")
-        model.panel = true
-        model.syncOptions()
-        check(!model.panel, "new bottle does not inherit another bottle's panel")
         model.install()
         var steps = Set<String>()
         wait(120) { if !model.step.isEmpty { steps.insert(model.step) }; return !model.busy }
-        check(model.banner == nil, "install: \(String(describing: model.banner))\n\(model.log.suffix(2000))")
+        let firstBanner = model.banner
+        check(firstBanner?.style == .success && firstBanner?.title.contains("E2E Bottle") == true,
+              "install: \(String(describing: model.banner))\n\(model.log.suffix(2000))")
         check(model.log.contains("dlopen_test") == SystemCheck.canLoadIntelCode(), "optional Intel probe")
         print("  steps: \(steps.sorted())")
         let installed = Bottles.list(in: bottles).first { $0.name == "E2E Bottle" }
-        check(installed?.installed == true && installed?.globalMode == true && installed?.panel == false,
+        check(installed?.installed == true && installed?.usesMFXSwitch == true,
               "bottle after install: \(String(describing: installed))")
-        check(installed.map(model.ownsInstall) == true, "installed from the app's root")
-        check(exists(model.root.appendingPathComponent("BottleRuntime/build/runtime-msl-v1")), "prebuilt shaders")
-        check(exists(model.root.appendingPathComponent("dist/crossover/FSR4 Panel.app/Contents/MacOS/FSR4 Panel")), "panel")
+        check(!exists(model.root.appendingPathComponent("BottleRuntime")), "no per-bottle model assets")
+        check(!exists(model.root.appendingPathComponent("dist/crossover/FSR4 Panel.app")), "no panel")
         let installedValues = Bottles.values(in: (try? String(contentsOf: conf, encoding: .utf8)) ?? "")
-        if let framework = installedValues["FSR4_FRAMEWORK"] {
+        check(installedValues["D3DM_ENABLE_METALFX"] == "1" && installedValues["MFXSWITCH_ENABLED"] == "1" &&
+              !installedValues.keys.contains { $0.hasPrefix("FSR4_") }, "only MFXSwitch and MetalFX switches")
+        if let framework = installedValues["MFXSWITCH_FRAMEWORK"] {
             check(FileManager.default.fileExists(atPath: framework + ".fsr4-original"),
                   "in-place backup next to \(framework)")
             check(installedValues["D3DMETAL_FRAMEWORK_PATH"] == nil, "no redirect key on CrossOver 26")
         }
         if let installed {
+            model.install()
+            wait(120) { !model.busy }
+            check(model.banner?.style == .success && model.banner?.title.contains(installed.name) == true &&
+                  model.banner?.title != firstBanner?.title, "reinstall: \(String(describing: model.banner))")
             model.restore(installed)
             wait(120) { !model.busy }
             check(model.banner?.style == .success, "restore: \(String(describing: model.banner))")
             check(Bottles.list(in: bottles).first { $0.name == "E2E Bottle" }?.installed == false, "bottle after restore")
             let restored = Bottles.values(in: (try? String(contentsOf: conf, encoding: .utf8)) ?? "")
-            check(restored["FSR4_FRAMEWORK"] == nil, "framework key removed")
+            check(restored["MFXSWITCH_FRAMEWORK"] == nil && restored["MFXSWITCH_ENABLED"] == nil, "framework key removed")
         }
         // Exercise the no-Rosetta path even on Macs that can run Intel code.
         var messages: [String] = []
         let installer = BottleInstaller(tools: URL(fileURLWithPath: tool), intelAvailable: false) { messages.append($0) }
-        try installer.execute(.install(app: SystemCheck.crossoverOverride!, panel: true), bottle: conf)
+        try installer.execute(.install(app: SystemCheck.crossoverOverride!), bottle: conf)
         check(!messages.contains { $0.contains("dlopen_test") }, "no Intel process without Rosetta")
         check(messages.contains { $0.contains("--verify") }, "signature validation still ran")
         check(messages.contains { $0.contains("Skipping Intel") }, "skipped probe logged")
-        check(Bottles.bottle(conf: conf)?.panel == true, "install without Rosetta")
+        check(Bottles.bottle(conf: conf)?.usesMFXSwitch == true, "install without Rosetta")
         try installer.execute(.restore, bottle: conf)
         check(Bottles.bottle(conf: conf)?.installed == false, "restore without Rosetta")
         print("  end to end: done (including simulated missing Rosetta)")

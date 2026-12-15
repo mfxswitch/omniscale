@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
-"""Point one CrossOver bottle at a D3DMetal that loads libfsr4hook.
+"""Install the MFXSwitch launcher or run the source-only FSR reference tests.
 
-CrossOver 24/25: libd3dshared reads D3DMETAL_FRAMEWORK_PATH and dlopens that
-path (RTLD_NOW); CrossOver.app is not modified and restore deletes only the
-bottle keys.
-
-CrossOver 26+: libd3dshared no longer reads that variable and loads
-@rpath/D3DMetal.framework/D3DMetal from the app. The framework's
-Versions/A/D3DMetal is patched in place, with the original binary kept beside
-it as D3DMetal.fsr4-original; restore copies that back and removes the hook.
+Ordinary installs use the same Swift bottle tool as FSR4Mac. Explicit model
+experiments and --no-bottle retain the local developer build workflow.
 """
-
 import argparse
 import hashlib
 import json
@@ -21,6 +14,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,9 +27,6 @@ NETAL_SRC = ROOT / "src" / "netal" / "netal_live.mm"
 sys.path.insert(0, str(ROOT / "tools"))
 from netal.netal_integration import prepare_sources, validate_runtime
 from anr.manifest import validate_runtime as validate_anr_runtime
-PANEL_SRC = ROOT / "src" / "live" / "fsr4_panel.mm"  # hook side: status publish + app launch
-PANEL_APP_SRC = ROOT / "tools" / "crossover" / "panel_app.mm"
-PANEL_APP = DIST / "FSR4 Panel.app"
 SMOKE_SRC = ROOT / "tools" / "crossover" / "smoke.m"
 LIVE_TEST_SRC = ROOT / "tools" / "crossover" / "live_test.mm"
 DLOPEN_SRC = ROOT / "tools" / "crossover" / "dlopen_test.c"
@@ -115,7 +106,7 @@ def build_hook(log_path: Path, netal_source=None) -> Path:
               "-isysroot", sdk(), *SRC_INC]
     objects = []
     for name, source in (("hook", HOOK_SRC), ("live", LIVE_SRC), ("live411", LIVE411_SRC),
-                         ("live412", LIVE412_SRC), ("panel", PANEL_SRC),
+                         ("live412", LIVE412_SRC),
                          ("display_hook", ROOT / "hook/fsr4_display_hook.mm"),
                          ("anr_hook", ROOT / "hook/anr_metalfx.mm"),
                          ("anr_live", ROOT / "src/anr/anr_live.mm"), ("anr_runtime", ROOT / "src/anr/anr_runtime.mm")):
@@ -125,7 +116,6 @@ def build_hook(log_path: Path, netal_source=None) -> Path:
         std = ["-std=c++17"] if compiler == "clang++" else []
         run([compiler, "-c", *std, *common, str(source), "-o", object_path])
         objects.append(object_path)
-    anr_objects = objects[5:]
     # Keep the old helper intact for hooks already mapped in a running game.
     # UI v2 adds noise-aware recomposition and sampled statistics (ABI 36 bytes).
     helper = ROOT / "build/anr_helpers_ui_v2.metallib"
@@ -144,7 +134,7 @@ def build_hook(log_path: Path, netal_source=None) -> Path:
             netal_objects.append(out_object)
     run([
         "clang++", "-dynamiclib", *common,
-        *objects[:5], *netal_objects, *anr_objects,
+        *objects, *netal_objects,
         "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
         "-framework", "QuartzCore", "-framework", "CoreGraphics",
         # Darwin ld needs an explicit allowance as well as weak_import when
@@ -256,6 +246,7 @@ def cmd_frame_generation(args):
     if is_anr:
         runtime = check_anr_runtime(args.anr_runtime)
     bottle = resolve_bottle(args.bottle) if args.bottle else default_bottle(crossover=args.crossover)
+    require_reference_bottle(bottle)
     # Do not change the SR profile or panel preferences. Install the combined
     # hook and update only FG/root/framework keys in the selected bottle.
     if is_anr:
@@ -282,53 +273,11 @@ def cmd_frame_generation(args):
                   "; SR profile remains unchanged because a complete Netal runtime is not supplied"))
         print("ANR FG hook verified; only the chosen bottle will use the new runtime")
         preserve_panel_preferences(bottle)
-        build_panel_app()
         conf_set(bottle, values)
     else:
         conf_set(bottle, {FG_KEY: "metalfx"})
     select_frame_generation(args.mode)
     print("Frame generation selected: " + args.mode + "; SR profile/settings were not changed")
-
-
-def build_panel_app() -> Path:
-    """dist/crossover/FSR4 Panel.app: native (arm64) Dock app showing the hook's
-    status and setting the RCAS sharpness (tools/crossover/panel_app.mm)"""
-    macos = PANEL_APP / "Contents" / "MacOS"
-    res = PANEL_APP / "Contents" / "Resources"
-    macos.mkdir(parents=True, exist_ok=True)
-    res.mkdir(parents=True, exist_ok=True)
-    exe = macos / "FSR4 Panel"
-    run([
-        "clang++", "-O2", "-fobjc-arc", "-std=c++17", "-arch", "arm64",
-        f"-mmacosx-version-min={MIN_MACOS}", "-isysroot", sdk(),
-        str(PANEL_APP_SRC),
-        "-framework", "Foundation", "-framework", "AppKit", "-framework", "QuartzCore",
-        "-o", str(exe),
-    ])
-    (PANEL_APP / "Contents" / "Info.plist").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>FSR 4</string>
-  <key>CFBundleDisplayName</key><string>FSR 4</string>
-  <key>CFBundleExecutable</key><string>FSR4 Panel</string>
-  <key>CFBundleIdentifier</key><string>org.fsr4mac.panel</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleIconFile</key><string>icon</string>
-  <key>LSMinimumSystemVersion</key><string>{MIN_MACOS}</string>
-  <key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-""")
-    iconset = DIST / "icon.iconset"
-    if iconset.exists():
-        shutil.rmtree(iconset)
-    iconset.mkdir()
-    run([str(exe), "--make-icon", str(iconset)])
-    run(["iconutil", "-c", "icns", str(iconset), "-o", str(res / "icon.icns")])
-    shutil.rmtree(iconset)
-    run(["codesign", "-f", "-s", "-", str(PANEL_APP)])
-    return PANEL_APP
 
 
 def build_dlopen() -> Path:
@@ -525,7 +474,7 @@ def bottle_names(crossover=None) -> list:
 
 def has_install(conf: Path) -> bool:
     text = conf.read_text(errors="replace")
-    return MARKER in text or f'"{KEY}"' in text or f'"{FRAMEWORK_KEY}"' in text
+    return MARKER in text or f'"{KEY}"' in text or f'"{FRAMEWORK_KEY}"' in text or bool(conf_get(conf, "MFXSWITCH_FRAMEWORK"))
 
 
 def default_bottle(for_restore: bool = False, crossover=None) -> Path:
@@ -629,6 +578,9 @@ def copy_framework(hook: Path, source: Path) -> Path:
     In-place installs keep the pristine binary as
     Versions/A/D3DMetal.fsr4-original next to the patched one; a reinstall
     must patch a clean binary, not one that already has the load command."""
+    image = (source / "Versions/A/D3DMetal").read_bytes()
+    if b"@loader_path/libMFXSwitchRuntimeOptIn.dylib" in image or b"@loader_path/libMFXSwitchHostOptIn.dylib" in image:
+        raise SystemExit("Remove MFXSwitch from this CrossOver app before building a reference hook.")
     dest = DIST / "D3DMetal.framework"
     if dest.exists():
         shutil.rmtree(dest)
@@ -944,7 +896,30 @@ def build_reference(env):
     return refdir / "f00_out.bin"
 
 
+def run_bottle_tool(operation, conf, crossover=""):
+    if __package__:
+        from .package_release import build_tools
+    else:
+        from package_release import build_tools
+    with tempfile.TemporaryDirectory() as tmp:
+        tools = Path(tmp)
+        build_tools(tools)
+        command = [str(tools / "fsr4-bottle"), operation, "--bottle", str(conf.resolve())]
+        if crossover:
+            command.extend(["--crossover", str(Path(crossover).expanduser().resolve())])
+        run(command)
+
+
+def require_reference_bottle(conf):
+    if conf_get(conf, "MFXSWITCH_FRAMEWORK") or conf_get(conf, "MFXSWITCH_ENABLED") == "1":
+        raise SystemExit("Remove MFXSwitch from this bottle before using the reference hook.")
+
+
 def cmd_install(args):
+    if not args.no_bottle and not args.reference:
+        conf = resolve_bottle(args.bottle, args.crossover) if args.bottle else default_bottle(crossover=args.crossover)
+        return run_bottle_tool("install", conf, args.crossover)
+
     netal_source = getattr(args, "netal_source", "") or os.environ.get("FSR4_NETAL_SOURCE")
     netal_runtime = getattr(args, "netal_runtime", "") or os.environ.get(NETAL_RUNTIME_KEY)
     fg = getattr(args, "frame_generation", "metalfx")
@@ -981,6 +956,7 @@ def cmd_install(args):
         bottle = None
     else:
         bottle = resolve_bottle(args.bottle, args.crossover) if args.bottle else default_bottle(crossover=args.crossover)
+        require_reference_bottle(bottle)
         print(f"bottle: {bottle}")
     framework = find_framework(args.crossover)
     mode = framework_mode(framework)
@@ -1041,7 +1017,6 @@ def cmd_install(args):
         receipt["runtime"] = str(netal_runtime)
         receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     print(loaded.strip())
-    build_panel_app()
     installed = None
     if bottle:
         if mode == "inplace":
@@ -1074,8 +1049,6 @@ def cmd_install(args):
             values[NETAL_RUNTIME_KEY] = str(netal_runtime)
         if args.global_mode:
             values["FSR4_GLOBAL_MODE"] = "1"
-        if args.panel:
-            values[PANEL_KEY] = "1"   # status/sharpness panel in the game process
         # DLSS reaches MetalFX only with this D3DMetal switch. Not in OURS:
         # restore leaves it, as it may have been set before the install.
         values[METALFX_KEY] = "1"
@@ -1106,6 +1079,8 @@ def cmd_install(args):
 
 def cmd_restore(args):
     conf = resolve_bottle(args.bottle) if args.bottle else default_bottle(for_restore=True)
+    if conf_get(conf, "MFXSWITCH_FRAMEWORK") or conf_get(conf, "MFXSWITCH_ENABLED"):
+        return run_bottle_tool("restore", conf)
     binary = conf_get(conf, FRAMEWORK_KEY)
     if binary:
         installed = Path(binary).expanduser()
@@ -1150,15 +1125,13 @@ def main():
     i.add_argument("--fsr-version", choices=("4.0.2", "4.1.1", "4.1.2"), default="4.1.2",
                    help="FSR model version for the live bridge and installation test (default: 4.1.2)")
     i.add_argument("--profile", choices=PROFILES, default="int8-lite",
-                   help="initial panel mode: FSR variants or experimental Netal DLSS SR")
+                   help="initial profile: FSR variants or experimental Netal DLSS SR")
     i.add_argument("--netal-source", default="", help="pinned local Netal checkout to link SR (no upstream hook)")
     i.add_argument("--netal-runtime", default="", help="complete local netal.sr.runtime.v2 Preset K bundle; no model download")
     i.add_argument("--frame-generation", choices=("metalfx", "anr", "anr3x"), default="metalfx",
                    help="replace MetalFX FG used for DLSS FG with experimental ANR (2x: anr, 3x: anr3x)")
     i.add_argument("--anr-runtime", default="", help="prepared ANR Metal runtime or resolution-profile directory")
     i.add_argument("--global-mode", action="store_true", help="resolve the global upscaling mode at game startup")
-    i.add_argument("--panel", action="store_true",
-                   help="also set FSR4_PANEL=1 in the bottle (status/sharpness panel)")
     i.set_defaults(func=cmd_install)
     r = sub.add_parser("restore")
     r.add_argument("--bottle", default="",
@@ -1174,6 +1147,11 @@ def main():
     fg.add_argument("--netal-runtime", default="", help="optional complete local Netal SR runtime; no automatic model download")
     fg.set_defaults(func=cmd_frame_generation)
     args = p.parse_args()
+    if args.cmd == "install":
+        args.reference = any(arg.partition("=")[0] in {
+            "--profile", "--fsr-version", "--netal-source", "--netal-runtime",
+            "--frame-generation", "--anr-runtime"
+        } for arg in sys.argv[2:])
     args.func(args)
 
 

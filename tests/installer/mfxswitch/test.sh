@@ -12,6 +12,8 @@ for route in plugin builtin native; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" TEST_STEAM_ROUTE="$route" "$home/check" "$home" \
         "$app/Contents/Resources/NativeRuntime" full
 done
+env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$home" \
+    "$app/Contents/Resources/NativeRuntime" lite --default
 for mode in full lite fullRG liteRG system V3 V4 BBR; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$home" \
         "$app/Contents/Resources/NativeRuntime" "$mode"

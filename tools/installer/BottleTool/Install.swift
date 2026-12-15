@@ -10,8 +10,11 @@ struct BottleTool {
             guard let index = args.firstIndex(of: flag), index+1 < args.count else { return nil }
             return args[index+1]
         }
-        guard args.count > 1, ["install","restore"].contains(args[1]), let path = option("--bottle") else {
-            throw InstallFailure("Usage: fsr4-bottle install|restore --bottle /path/to/cxbottle.conf [--crossover /path/to/CrossOver.app] [--panel]")
+        let flags = stride(from: 2, to: args.count, by: 2).map { args[$0] }
+        guard [4, 6].contains(args.count), ["install","restore"].contains(args[1]),
+              Set(flags).isSubset(of: ["--bottle", "--crossover"]), Set(flags).count == flags.count,
+              let path = option("--bottle") else {
+            throw InstallFailure("Usage: fsr4-bottle install|restore --bottle /path/to/cxbottle.conf [--crossover /path/to/CrossOver.app]")
         }
         let tools = URL(fileURLWithPath: args[0]).resolvingSymlinksInPath().deletingLastPathComponent()
         let installer = BottleInstaller(tools: tools) { print($0) }
@@ -19,7 +22,7 @@ struct BottleTool {
         if args[1] == "install" {
             let app = option("--crossover").map { URL(fileURLWithPath: $0) } ?? SystemCheck.checkCrossOver().location
             guard let app else { throw InstallFailure("Choose a CrossOver app.") }
-            operation = .install(app: app, panel: args.contains("--panel"))
+            operation = .install(app: app)
         } else {
             operation = .restore
         }

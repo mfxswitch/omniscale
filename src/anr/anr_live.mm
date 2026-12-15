@@ -34,7 +34,27 @@ id<MTLLibrary> fsr4_anr_helpers(id<MTLDevice> device, NSString *path, NSError **
     return source ? [device newLibraryWithSource:source options:nil error:error] : nil;
 }
 
+#ifdef FSR4_MFXSWITCH_PROVIDER
+namespace fsr4_live_bridge {
+extern const char *providerRoot, *anrRuntime;
+}
+#endif
+
 namespace {
+const char *runtimeBase() {
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    return fsr4_live_bridge::anrRuntime;
+#else
+    return getenv("FSR4_ANR_RUNTIME");
+#endif
+}
+const char *resourceRoot() {
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    return fsr4_live_bridge::providerRoot;
+#else
+    return getenv("FSR4_BOTTLE_ASSETS") ?: getenv("FSR4_ROOT");
+#endif
+}
 
 constexpr uint32_t kNativeEncodingBit = 8u;
 constexpr uint32_t kRenderDmBit = 16u;
@@ -247,6 +267,9 @@ void write_status_file(const std::string &path, const std::string &payload) {
 }
 
 void publish(bool sync = false) {
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    return; // v2 reports through per-process manager activity only.
+#endif
     auto &state = live_state();
     auto &status = state.status;
     auto &lastPublish = state.lastPublish;
@@ -284,7 +307,7 @@ void publish(bool sync = false) {
         status.uiSamples ? double(status.uiOpacitySum) / (4096.0 * status.uiSamples) : 0.0,
         status.motionScaleX, status.motionScaleY, status.anrMotionScaleX, status.anrMotionScaleY,
         mode_string(selMode), selMode == 0 ? 1 : 0,
-        getenv("FSR4_ANR_RUNTIME") && *getenv("FSR4_ANR_RUNTIME") ? 1 : 0,
+        runtimeBase() && *runtimeBase() ? 1 : 0,
         status.multiplier ? status.multiplier : (uint32_t)(selMode == 2 ? 3 : (selMode == 1 ? 2 : 1)),
         (unsigned long long)status.generatedExtra3x,
         status.release[0] ? status.release : "",
@@ -366,7 +389,7 @@ constexpr size_t kRuntimePathMaxResolutions = 32;
 // Caller holds live_state().mutex. A V2 root serves all resolutions; do not
 // construct paths or read its manifest again on the render thread.
 std::string runtime_path(uint32_t width, uint32_t height) {
-    const char *base = getenv("FSR4_ANR_RUNTIME");
+    const char *base = runtimeBase();
     if (!base) base = "";
     auto &cache = live_state().runtimePath;
     if (cache.envBase != base) {
@@ -487,7 +510,7 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
     const char *coalesced = getenv("FSR4_ANR_COALESCED");
     v->runtime->set_coalesced(!coalesced || *coalesced != '0');
 
-    const char *root = getenv("FSR4_BOTTLE_ASSETS") ?: getenv("FSR4_ROOT");
+    const char *root = resourceRoot();
     if (!root || !*root) {
         error = "FSR4_ROOT required for ANR helper shaders";
         return {};
@@ -924,7 +947,7 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
 
         const std::string directory = runtime_path(f.uw, f.uh);
         if (directory.empty()) {
-            if (!getenv("FSR4_ANR_RUNTIME") || !*getenv("FSR4_ANR_RUNTIME")) {
+            if (!runtimeBase() || !*runtimeBase()) {
                 return reject("ANR: FSR4_ANR_RUNTIME not configured");
             }
             char why[160];

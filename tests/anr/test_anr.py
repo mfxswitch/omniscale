@@ -342,7 +342,7 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
             returns={"validate_anr_runtime":root/"runtime","find_framework":root/"D3DMetal.framework",
                 "framework_mode":"redirect","build_hook":dist/"hook.dylib","copy_framework":dist/"D3DMetal",
                 "build_smoke":dist/"smoke","build_dlopen":dist/"dlopen_test","build_live":dist/"live_test",
-                "build_reference":dist/"reference.bin","build_panel_app":dist/"Panel.app"}
+                "build_reference":dist/"reference.bin"}
             for name,value in returns.items():stack.enter_context(patch.object(installer,name,return_value=value))
             installer.main()
             self.assertEqual([name for name,_ in calls],["smoke","dlopen_test","live_test"])
@@ -409,15 +409,19 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
         for size in prepare.PROGRAM_PACKS:
             self.assertNotEqual(prepare.PACKED_PROGRAMS[size], prepare.PROGRAM_PACKS[size])
 
-    def test_source_package_leaves_out_proprietary_anr_data(self):
+    def test_release_packages_leave_out_proprietary_anr_data(self):
         package = module("anr_package_test", "tools/crossover/package_release.py")
-        for path in ("build/anr_runtime_1080p/weights.bin", "build/anr_runtime_1080p/kernels/k1/kernel.metallib",
-                     "build/anr_reference_buffers/b14.bin"):
-            self.assertFalse(package.included(path))
-        self.assertTrue(package.included("tests/anr/anr_live_test.mm"))
-        self.assertTrue(package.included("tests/anr/anr_ui_test.mm"))
-        self.assertTrue(package.included("tests/anr/anr_motion_test.mm"))
-        self.assertTrue(package.included("src/anr/anr_runtime.mm"))
+        with patch.object(sys, "path", sys.path.copy()):
+            manager = module("anr_manager_test", "tools/installer/build_app.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            resources = Path(tmp) / "Resources"
+            resources.mkdir()
+            manager.package_anr(resources)
+            self.assertEqual(list(resources.iterdir()), [resources / "ANR-README.txt"])
+            self.assertEqual(package.prebuilt_files(resources), {
+                "dlopen_test": resources / "CrossOver/dlopen_test",
+                "libMFXSwitchRuntimeOptIn.dylib": resources.parent / "Frameworks/libMFXSwitchRuntime.dylib",
+            })
 
 
 if __name__ == "__main__":

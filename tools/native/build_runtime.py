@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build a relocatable universal MetalFX hook with generated Metal source and model data."""
+"""Build the relocatable Metal source and model data used by the provider."""
 
 import argparse
 import hashlib
@@ -18,28 +18,6 @@ PROFILES = ("exact-fast", "int8-lite", "int8-lite-lossy", "exact", "lossy", "los
 def generate(script, *args):
     subprocess.run([sys.executable, ROOT / "tools" / script, *map(str, args)],
                    cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
-
-
-def build_hook(out, scratch):
-    flags = ["-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=26.0", "-O2", "-fobjc-arc",
-             "-Isrc", "-Isrc/common", "-Isrc/live", "-Isrc/fsr402", "-Isrc/fsr41x",
-             "-Isrc/anr", "-Isrc/netal"]
-    shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", out / "build/anr_helpers.metal")
-    obj = scratch / "hook.o"
-    subprocess.run(["clang", *flags, "-DFSR4_NATIVE_OVERRIDE=1", "-c", "hook/fsr4_metalfx.m", "-o", obj], cwd=ROOT, check=True)
-    subprocess.run(["clang++", *flags, "-std=c++17", "-DFSR4_NATIVE_OVERRIDE=1", "-dynamiclib", obj,
-                    "hook/fsr4_display_hook.mm", "hook/anr_metalfx.mm", "src/anr/anr_live.mm", "src/anr/anr_runtime.mm",
-                    "-framework", "QuartzCore", "-framework", "CoreGraphics",
-                    "src/live/fsr4_live.mm", "src/live/fsr4_panel.mm", "src/live/mfxswitch.mm",
-                    "src/fsr41x/fsr411_live.mm", "src/fsr41x/fsr412_live.mm", "src/netal/netal_live.mm",
-                    "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
-                    "-install_name", "@rpath/libfsr4hook.dylib", "-o", out / "libfsr4hook.dylib"],
-                   cwd=ROOT, check=True)
-
-    # The linker only ad-hoc signs the arm64 slice by default.
-    library = out / "libfsr4hook.dylib"
-    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", library], check=True)
-    subprocess.run(["codesign", "--verify", "--all-architectures", "--strict", library], check=True)
 
 
 def export_graph(path, dest):
@@ -127,7 +105,7 @@ def build(out, scratch, args):
         if "_pc1" in path.parent.name:
             export_graph(path, build_dir)
     (build_dir / "runtime-msl-v1").touch()
-    build_hook(out, scratch)
+    shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", build_dir / "anr_helpers.metal")
 
 
 def variant(value):

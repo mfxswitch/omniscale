@@ -1,0 +1,45 @@
+#!/bin/bash
+set -eu
+app="$(cd "${1:?Pass the built FSR4Mac.app}" && pwd -P)"
+cd "$(dirname "$0")/../.."
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+home=$(cd "$scratch" && pwd -P)
+plain="$PWD/build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib"
+bundle="$PWD/build/MFXSwitchLauncherBundled/lib/libMFXSwitchRuntime.dylib"
+registry="$home/Library/Application Support/MFXSwitch"
+support="$home/Library/Application Support/fsr4-native-macos"
+mkdir -p "$support" "$registry"
+clang++ -std=c++17 -O2 -fobjc-arc tests/provider/launcher.mm -framework Foundation \
+    -framework Metal -framework MetalFX -o "$home/game"
+draw() {
+    env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$2" \
+        MFXSWITCH_BUNDLED_DEFAULT="$3" "$home/game" >"$home/$1"
+}
+draw system "" ""
+draw lite "$bundle" ""
+draw full "$bundle" "mfx.amd.fsr.4.1.1"
+for pair in 'lite full' 'lite system' 'full system'; do
+    set -- $pair
+    if cmp -s "$home/$1" "$home/$2"; then echo "Unexpected match: $pair"; exit 1; fi
+done
+draw invalid "$bundle" unknown
+cmp "$home/invalid" "$home/lite"
+draw fallback "$bundle" system
+cmp "$home/fallback" "$home/system"
+draw first "$plain:$bundle" "mfx.amd.fsr.4.1.1"
+cmp "$home/first" "$home/system"
+draw second "$bundle:$plain" "mfx.amd.fsr.4.1.1"
+cmp "$home/second" "$home/full"
+echo 'Launcher GPU precedence and bundled preference passed'
+ln -s "$app/Contents/Resources/MFXSwitch" "$registry/default"
+printf lite >"$support/override-mode"
+draw preferredProvider "$bundle" system
+cmp "$home/preferredProvider" "$home/lite"
+echo 'System fallback preserved provider loading'
+draw managed "$bundle" "mfx.amd.fsr.4.1.1"
+cmp "$home/managed" "$home/lite"
+printf system >"$support/override-mode"
+draw native "$bundle" "mfx.amd.fsr.4.1.1"
+cmp "$home/native" "$home/system"
+echo 'Launcher followed provider Lite and system selections'

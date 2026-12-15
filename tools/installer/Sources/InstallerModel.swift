@@ -18,7 +18,6 @@ final class InstallerModel {
     private(set) var bottles: [Bottle] = []
     private(set) var checking = false
     var selectedID: String? = nil
-    var panel = false
 
     /// Title of the running action and its current step; nil when idle.
     private(set) var activity: String? = nil
@@ -44,8 +43,6 @@ final class InstallerModel {
     var requirementsMet: Bool { !requirements.isEmpty && requirements.allSatisfy(\.ok) }
     var busy: Bool { activity != nil || checking }
     var canInstall: Bool { payload != nil && selected != nil && !busy }
-    var logURL: URL { root.appendingPathComponent("dist/crossover/hook.log") }
-    var panelApp: URL { root.appendingPathComponent("dist/crossover/FSR4 Panel.app") }
 
     // MARK: State
 
@@ -69,25 +66,12 @@ final class InstallerModel {
     private func reloadBottles() { apply(Bottles.list()) }
 
     private func apply(_ list: [Bottle]) {
-        let previous = selectedID
         let added = extraBottleConfigs.compactMap(Bottles.bottle(conf:))
         var seen: Set<String> = []
         bottles = (list + added).filter { seen.insert($0.conf.resolvingSymlinksInPath().path).inserted }
         if selected == nil {
             selectedID = (bottles.first(where: \.installed) ?? bottles.first)?.id
         }
-        if selectedID != previous { syncOptions() }
-    }
-
-    /// Shows the selected bottle's panel setting.
-    func syncOptions() {
-        panel = selected.map { $0.installed && $0.panel } ?? false
-    }
-
-    func ownsInstall(_ bottle: Bottle) -> Bool {
-        guard let path = bottle.root else { return false }
-        // crossover_fsr4.py writes FSR4_ROOT with symlinks resolved.
-        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
     }
 
     // MARK: Actions
@@ -110,8 +94,14 @@ final class InstallerModel {
 
     private func installChecked(_ bottle: Bottle) {
         guard let app = requirements.first?.location else { return }
-        runInstaller(String(localized: "Installing into “\(bottle.name)”"), bottle, .install(app: app, panel: panel)) { [weak self] ok in
-            if !ok { self?.reportFailure(String(localized: "Installation failed")) }
+        runInstaller(String(localized: "Installing into “\(bottle.name)”"), bottle, .install(app: app)) { [weak self] ok in
+            guard let self else { return }
+            guard ok else { reportFailure(String(localized: "Installation failed")); return }
+            let title = bottle.installed
+                ? String(localized: "MFXSwitch reinstalled in “\(bottle.name)”")
+                : String(localized: "MFXSwitch installed in “\(bottle.name)”")
+            banner = Banner(style: .success, title: title,
+                            message: String(localized: "Changes take effect the next time the bottle starts. If it’s running, quit all apps in the bottle before relaunching your game."))
         }
     }
 
@@ -120,7 +110,7 @@ final class InstallerModel {
         runInstaller(String(localized: "Removing from “\(bottle.name)”"), bottle, .restore) { [weak self] ok in
             guard let self else { return }
             if ok {
-                self.banner = Banner(style: .success, title: String(localized: "FSR 4 is removed from “\(bottle.name)”"),
+                self.banner = Banner(style: .success, title: String(localized: "MFXSwitch is removed from “\(bottle.name)”"),
                                      message: String(localized: "The bottle uses CrossOver's own D3DMetal again from its next launch."))
             } else {
                 self.reportFailure(String(localized: "Removal failed"))
@@ -176,12 +166,9 @@ final class InstallerModel {
         extraBottleConfigs.append(conf)
         reloadBottles()
         selectedID = bottles.first { $0.conf.resolvingSymlinksInPath() == bottle.conf.resolvingSymlinksInPath() }?.id
-        syncOptions()
         return selected
     }
 
-    func openPanel() { NSWorkspace.shared.open(panelApp) }
-    func openLog() { NSWorkspace.shared.open(logURL) }
     func revealFolder() { NSWorkspace.shared.activateFileViewerSelecting([root]) }
     func copyLog() {
         NSPasteboard.general.clearContents()

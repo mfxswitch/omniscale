@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+sdk=$1
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+registry="$tmp/Library/Application Support/MFXSwitch"
+clang -I"$sdk/include" -dynamiclib tests/runtime/marker.c -o "$tmp/marker.dylib"
+clang -Wall -Wextra -Werror -dynamiclib -I"$sdk/include" tests/runtime/provider.m -framework Foundation -o "$tmp/provider.dylib"
+clang++ -std=c++17 -Wall -Wextra -Werror -fobjc-arc -Wl,-dead_strip -I"$sdk/include" \
+    tests/runtime/game.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework MetalFX -framework Foundation \
+    -framework Metal -framework Security -o "$tmp/game"
+for id in org.test.z org.test.a org.test.v1 org.test.legacy; do
+    dir="$registry/providers/$id"
+    mkdir -p "$dir/lib"
+    version=2
+    library=libMFXSwitchProvider.dylib
+    if [ "$id" = org.test.legacy ]; then library=libMFXSwitch.dylib; fi
+    if [ "$id" = org.test.v1 ]; then version=1; fi
+    cp "$tmp/provider.dylib" "$dir/lib/$library"
+    echo "{\"schemaVersion\":$version,\"id\":\"$id\",\"name\":\"Test\",\"version\":\"1\",\"overrides\":[\"temporal-upscaling\"]}" > "$dir/manifest.json"
+done
+ln -s providers/org.test.z "$registry/default"
+clang -I"$sdk/include" -c tests/runtime/launcher.c -o "$tmp/launcher.o"
+clang++ "$tmp/launcher.o" "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework Security -o "$tmp/launcher"
+env -i HOME="$tmp" CFFIXED_USER_HOME="$tmp" DYLD_INSERT_LIBRARIES="$tmp/marker.dylib" "$tmp/launcher"
+for mode in default interpolation selector reject hybrid deferred invalid denoising denoising-hybrid stale; do
+    if [ "$mode" = denoising ]; then
+        echo '{"schemaVersion":2,"id":"org.test.z","name":"Test","version":"1","overrides":["denoised-upscaling"]}' > "$registry/default/manifest.json"
+    fi
+    env -i HOME="$tmp" CFFIXED_USER_HOME="$tmp" DYLD_INSERT_LIBRARIES="$tmp/marker.dylib" \
+        "$tmp/game" "$mode" "$tmp/provider.dylib"
+    echo "MFXSwitch runtime: $mode passed"
+done

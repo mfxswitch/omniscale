@@ -12,47 +12,21 @@ final class MFXSwitch {
     private let id: String
     let support: URL
     let runtime: URL
-    private let userDirectory: URL
-    private let machineDirectory: URL
-    private(set) var directory: URL
-    init(support: URL, runtime: URL, machineSupport: URL = URL(fileURLWithPath: "/Library/Application Support"),
-         applications: URL = URL(fileURLWithPath: "/Applications")) {
-        userDirectory = support.appendingPathComponent("MFXSwitch")
-        directory = userDirectory
-        self.machineDirectory = machineSupport.appendingPathComponent("MFXSwitch")
+    let directory: URL
+
+    init(support: URL, runtime: URL) {
+        directory = support.appendingPathComponent("MFXSwitch")
         self.support = support
         self.runtime = runtime
         // A provider ID is a single registry path component. Never infer a missing ID.
         let data = try? Data(contentsOf: runtime.appendingPathComponent("manifest.json"))
         let manifest = data.flatMap { try? JSONDecoder().decode(Manifest.self, from: $0) }
-        if let manifest, manifest.schemaVersion == 1, manifest.id.utf8.count <= 255,
+        if let manifest, manifest.schemaVersion == 2, manifest.id.utf8.count <= 255,
            manifest.id.wholeMatch(of: /[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)+/) != nil {
             id = manifest.id
         } else {
             id = ""
         }
-
-        // Preserve an existing user installation. A private runtime or ANR import
-        // cannot provide the same features to every account on this Mac.
-        let shared = applications.resolvingSymlinksInPath().path + "/"
-        if !id.isEmpty, runtime.resolvingSymlinksInPath().path.hasPrefix(shared),
-           !hasANR, entry(provider) == .missing, userDefault == .missing,
-           canWriteMachineRegistry {
-            directory = machineDirectory
-        }
-    }
-
-    private var canWriteMachineRegistry: Bool {
-        // Check the directories where links are created, never follow a
-        // redirected machine registry into an unrelated installation.
-        for folder in [machineDirectory, machineDirectory.appendingPathComponent("providers")] {
-            var info = stat()
-            if lstat(folder.path, &info) != 0 {
-                return errno == ENOENT && fm.isWritableFile(atPath: folder.deletingLastPathComponent().path)
-            }
-            guard info.st_mode & S_IFMT == S_IFDIR, fm.isWritableFile(atPath: folder.path) else { return false }
-        }
-        return true
     }
 
     var provider: URL { directory.appendingPathComponent("providers/" + id) }
@@ -78,6 +52,7 @@ final class MFXSwitch {
         }
     }
 
+    // Recognize the former ANR registration so an upgrade can repoint it.
     private var anrProvider: URL {
         runtime.deletingLastPathComponent().appendingPathComponent(runtime.lastPathComponent + "ANR")
     }
@@ -91,43 +66,23 @@ final class MFXSwitch {
         if stat(provider.path, &info) == -1 && errno == ENOENT { return .previousCopy(path) }
         guard let data = try? Data(contentsOf: provider.appendingPathComponent("manifest.json")),
               let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
-              manifest.schemaVersion == 1, manifest.id == id,
+              // Recognize our old registration only to replace it in place.
+              [1, 2].contains(manifest.schemaVersion), manifest.id == id,
               manifest.overrides.contains("temporal-upscaling") else { return link }
         return .previousCopy(path)
     }
-    // A broken default still reserves its scope. Keep the machine target
-    // absolute when asking for consent to override it in the user registry.
-    private var userDefault: Entry {
-        let link = userDirectory.appendingPathComponent("default")
-        return directory == userDirectory ? entry(link, expected: provider) : entry(link)
-    }
-    private var machineDefault: Entry {
-        let link = machineDirectory.appendingPathComponent("default")
-        if directory == machineDirectory { return entry(link, expected: provider) }
-        let state = entry(link)
-        guard case .other(let path) = state else { return state }
-        return .other((path as NSString).isAbsolutePath ? path : machineDirectory.appendingPathComponent(path).path)
-    }
-    private var localDefault: Entry { entry(selection, expected: provider) }
-    var current: Entry {
-        let user = userDefault
-        return user == .missing ? machineDefault : user
-    }
+    var current: Entry { entry(selection, expected: provider) }
 
-    // Lookups by ID are independent of the scope of the default symlink.
     func registeredProvider(_ identifier: String) -> URL? {
         guard !identifier.isEmpty, !identifier.hasPrefix("."), !identifier.contains("/"),
               !identifier.utf8.contains(0) else { return nil }
-        for root in [userDirectory, machineDirectory] {
-            let url = root.appendingPathComponent("providers").appendingPathComponent(identifier)
-            if entry(url) != .missing { return url }
-        }
-        return nil
+        let url = directory.appendingPathComponent("providers").appendingPathComponent(identifier)
+        return entry(url) == .missing ? nil : url
     }
 
     static func library(in provider: URL) -> URL? {
         let folder = provider.resolvingSymlinksInPath()
-        let lib = folder.appendingPathComponent("lib/libMFXSwitch.dylib").resolvingSymlinksInPath()
+        let lib = folder.appendingPathComponent("lib/libMFXSwitchProvider.dylib").resolvingSymlinksInPath()
         let resources = folder.deletingLastPathComponent()
         let contents = resources.deletingLastPathComponent()
         let inFrameworks = resources.lastPathComponent == "Resources" &&
@@ -158,33 +113,13 @@ final class MFXSwitch {
     }
 
     func register() throws {
-        let withANR = hasANR
-        let folder = withANR ? anrProvider : runtime
+        let folder = runtime
         guard !id.isEmpty, Self.library(in: folder) != nil,
               let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
               let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
-              manifest.id == id, manifest.schemaVersion == 1,
-              manifest.overrides.contains("temporal-upscaling"),
-              manifest.overrides.contains("frame-generation") == withANR
+              manifest.id == id, manifest.schemaVersion == 2,
+              manifest.overrides.contains("temporal-upscaling")
         else { throw CocoaError(.fileReadCorruptFile) }
-        let sharedProvider = machineDirectory.appendingPathComponent(target)
-        let inherited = directory == machineDirectory && machineDefault == .ours
-        if withANR { directory = userDirectory }
-        do {
-            try installLink(to: folder)
-        } catch let error as CocoaError where directory == machineDirectory && error.code == .fileWriteNoPermission {
-            directory = userDirectory
-            try installLink(to: folder)
-        }
-        // Mirror an existing selection of this same provider for the account
-        // that imported ANR, leaving the shared registration untouched.
-        if inherited, directory == userDirectory, userDefault == .missing,
-           machineDefault == .other(sharedProvider.path) {
-            try fm.createSymbolicLink(atPath: selection.path, withDestinationPath: target)
-        }
-    }
-
-    private func installLink(to folder: URL) throws {
         let existing = registration
         switch existing {
         case .missing:
@@ -234,6 +169,7 @@ final class MFXSwitch {
         var best: (Int, Int, Int, String)?
         for url in try fm.contentsOfDirectory(at: providers, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
             let id = url.lastPathComponent
+            guard id.utf8.count <= 255, id.wholeMatch(of: /[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)+/) != nil else { continue }
             var info = stat()
             guard id != self.id, lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
             let folder = url.resolvingSymlinksInPath()
@@ -242,8 +178,8 @@ final class MFXSwitch {
                   (try? metadata.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                   let data = try? Data(contentsOf: metadata),
                   let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
-                  manifest.id == id, manifest.schemaVersion == 1, !manifest.name.isEmpty,
-                  !manifest.overrides.isEmpty else { continue }
+                  manifest.id == id, manifest.schemaVersion == 2, !manifest.name.isEmpty,
+                  manifest.overrides.contains(where: { ["temporal-upscaling", "denoised-upscaling", "frame-generation"].contains($0) }) else { continue }
             let created = info.st_birthtimespec
             let rank = (signed(library) ? 0 : 1, created.tv_sec, created.tv_nsec, id)
             if let best, best <= rank { continue }
@@ -256,7 +192,7 @@ final class MFXSwitch {
         let temp = directory.appendingPathComponent("." + UUID().uuidString)
         try fm.createSymbolicLink(atPath: temp.path, withDestinationPath: destination)
         defer { _ = unlink(temp.path) }
-        guard localDefault == previous, registration == .ours else { throw CocoaError(.fileWriteFileExists) }
+        guard current == previous, registration == .ours else { throw CocoaError(.fileWriteFileExists) }
         if rename(temp.path, selection.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
@@ -270,31 +206,22 @@ final class MFXSwitch {
             try register()
         }
         guard registration == .ours else { throw CocoaError(.fileNoSuchFile) }
-        if directory == machineDirectory, userDefault != .missing {
-            // A user selection made since launch takes precedence.
-            throw CocoaError(.fileWriteFileExists)
-        }
         switch current {
         case .ours: return
         case .missing:
             // Creation fails if another provider claimed the default meanwhile.
             try fm.createSymbolicLink(atPath: selection.path, withDestinationPath: target)
         case .other(let previous) where previous == approved:
-            if localDefault == .missing {
-                guard current == .other(previous) else { throw CocoaError(.fileWriteFileExists) }
-                try fm.createSymbolicLink(atPath: selection.path, withDestinationPath: target)
-            } else {
-                try replaceSelection(with: target, expecting: .other(previous))
-            }
+            try replaceSelection(with: target, expecting: .other(previous))
         default: throw CocoaError(.fileWriteFileExists)
         }
     }
 
     func clearDefault() throws {
-        guard registration == .ours, localDefault == .ours else { return }
+        guard registration == .ours, current == .ours else { return }
         if let id = try replacementProvider() {
             try replaceSelection(with: "providers/" + id, expecting: .ours)
-        } else if localDefault == .ours && registration == .ours {
+        } else if current == .ours && registration == .ours {
             try unlinkEntry(selection)
         }
     }

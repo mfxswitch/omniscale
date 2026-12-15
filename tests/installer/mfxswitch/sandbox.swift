@@ -10,10 +10,10 @@ import Foundation
         let provider = MFXSwitch(support: support, runtime: app.appendingPathComponent("Resources/MFXSwitch"))
         precondition(HookActivity.directory.path.hasPrefix(home + "/"))
         let exe = URL(fileURLWithPath: CommandLine.arguments[3])
-        let launch = NativeLaunch(contents: app, mode: .system)
+        let launch = NativeLaunch(contents: app)
         let modes: [NativeMode] = [.system, .full, .system, .lite, .system]
         for route in ["direct", "steam", "dlopen"] {
-            try provider.setMode(.system)
+            try provider.setMode(.lite)
             let task = Process()
             task.executableURL = exe
             if route == "steam" {
@@ -23,7 +23,7 @@ import Foundation
             } else if route == "direct" {
                 task.environment = launch.environment(ProcessInfo.processInfo.environment)
             } else {
-                task.arguments = [launch.hook.resolvingSymlinksInPath().path]
+                task.arguments = [app.appendingPathComponent("Frameworks/libMFXSwitchRuntime.dylib").path]
             }
             let input = Pipe(), output = Pipe()
             task.standardInput = input
@@ -66,6 +66,7 @@ import Foundation
                     precondition(waitForHost(scanner).session == host.session)
                 }
                 try provider.setMode(mode)
+                _ = waitForHost(scanner)
                 try input.fileHandleForWriting.write(contentsOf: Data([10]))
                 expect("frame\n")
                 let active = waitForHost(scanner)

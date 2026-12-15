@@ -13,8 +13,6 @@
 #include <unistd.h>
 
 // A benchmark must not launch the panel or overwrite a user's status file.
-extern "C" void fsr4_panel_request(void) {}
-extern "C" void fsr4_panel_publish(void) {}
 
 namespace {
 using namespace bench;

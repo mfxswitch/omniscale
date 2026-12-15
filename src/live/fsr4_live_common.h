@@ -58,7 +58,22 @@ std::mutex &context_mutex() {
     return value;
 }
 
+#ifdef FSR4_MFXSWITCH_PROVIDER
+extern const char *providerRoot;
+inline const char *env(const char *key) {
+    if (!std::strcmp(key, "FSR4_ROOT")) return providerRoot;
+#ifdef MFXSWITCH_BUNDLED_FSR4
+    if (!std::strcmp(key, "FSR4_BUILD_DIR")) {
+        static const std::string graphs = std::string(providerRoot) + "/Graphs";
+        return graphs.c_str();
+    }
+#endif
+    if (!std::strcmp(key, "FSR4_COMPILE")) return "0";
+    return nullptr;
+}
+#else
 inline const char *env(const char *key) { const char *value=std::getenv(key); return value&&*value?value:nullptr; }
+#endif
 template<typename Flag>
 inline bool parse_flag(const char *key,Flag &value,std::string &error) {
     if(const char *v=env(key)) {

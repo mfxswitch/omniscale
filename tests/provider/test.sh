@@ -1,0 +1,46 @@
+#!/bin/bash
+set -eu
+app="$(cd "${1:?Pass a freshly built FSR4Mac.app}" && pwd -P)"
+cd "$(dirname "$0")/../.."
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+home=$(cd "$scratch" && pwd -P)
+sdk=build/MFXSwitchRuntime
+make mfxswitch-runtime
+clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/game.mm \
+    "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
+    -framework Security -o "$home/game"
+registry="$home/Library/Application Support/MFXSwitch"
+mkdir -p "$registry/providers" "$home/Library/Application Support/fsr4-native-macos"
+frameworks="$app/Contents/Frameworks"
+for choice in default full; do
+    provider="$app/Contents/Resources/MFXSwitch"
+    id=$(plutil -extract id raw "$provider/manifest.json")
+    ln -s "$provider" "$registry/providers/$id"
+    ln -s "providers/$id" "$registry/default"
+    injection=""
+    if [[ "$choice" = full ]]; then
+        injection="$frameworks/libMFXSwitchRuntime.dylib"
+    fi
+    env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$injection" \
+        "$home/game" "$home" "$frameworks/libMFXSwitchProvider.dylib" "$choice"
+    unlink "$registry/default"
+    unlink "$registry/providers/$id"
+done
+
+if [[ -n "${2:-}" ]]; then
+    runtime="$(cd "$2" && pwd -P)"
+    support="$home/Library/Application Support/fsr4-native-macos"
+    mkdir -p "$support/ANR" "$support/dist/crossover"
+    clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm \
+        "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
+        -framework Security -framework QuartzCore -o "$home/interpolation"
+    check_fg() {
+        env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$injection" \
+            "$home/interpolation" "$app/Contents/Resources/MFXSwitch$1" "$frameworks/libMFXSwitchProvider.dylib" "$2"
+    }
+    check_fg "" disabled
+    ln -s "$runtime" "$support/ANR/current"
+    check_fg "" classic
+    check_fg "" metal4
+fi

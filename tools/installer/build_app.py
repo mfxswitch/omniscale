@@ -2,7 +2,6 @@
 """Build FSR4Mac with a prebuilt CrossOver installer and shared Mac runtime."""
 
 import argparse
-import plistlib
 import json
 import os
 import re
@@ -17,11 +16,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "crossover"))
+sys.path.insert(0, str(ROOT / "tools" / "native"))
+from model_notices import write_notices  # noqa: E402
 import package_release  # noqa: E402
 
 APP_NAME = "FSR4Mac"
 BUNDLE_ID = "org.fsr4mac.installer"
 MIN_MACOS = "26.0"
+REGISTERED_LIBRARIES = {
+    "libMFXSwitchRuntime.dylib": "MFXSwitchLauncher/lib",
+    "libMFXSwitchProvider.dylib": "MFXSwitchProvider",
+}
 SOURCES = sorted((HERE / "Sources").glob("*.swift"))
 
 
@@ -31,35 +36,18 @@ def run(cmd, **kw):
 
 
 def build_crossover(resources: Path, scratch: Path):
-    """Ship the panel and optional Intel loader probe. Reuse the panel icon."""
-    sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
     tools = resources / "CrossOver"
-    app = tools / "FSR4 Panel.app"
-    panel = app / "Contents/MacOS/FSR4 Panel"
-    panel.parent.mkdir(parents=True)
-    icons = app / "Contents/Resources"
-    icons.mkdir()
-    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(
-        CFBundleName="FSR4 Panel", CFBundleExecutable="FSR4 Panel",
-        CFBundleIdentifier="org.fsr4mac.panel", CFBundlePackageType="APPL",
-        CFBundleVersion="1", CFBundleShortVersionString="1.0",
-        CFBundleIconFile="icon", LSMinimumSystemVersion=MIN_MACOS)))
-
-    run(["clang++", "-O2", "-fobjc-arc", "-std=c++17", "-arch", "arm64", f"-mmacosx-version-min={MIN_MACOS}",
-         "-isysroot", sdk, ROOT / "tools/crossover/panel_app.mm",
-         "-framework", "Foundation", "-framework", "AppKit", "-framework", "QuartzCore", "-o", panel])
+    tools.mkdir()
+    icon = scratch / "AppIcon"
+    run(["xcrun", "clang++", "-std=c++17", "-fobjc-arc", HERE / "AppIcon.mm",
+         "-framework", "AppKit", "-o", icon])
     iconset = scratch / "AppIcon.iconset"
     iconset.mkdir()
-    run([panel, "--make-icon", iconset])
+    run([icon, iconset])
     write_icon(iconset, resources / "AppIcon.icns")
-    shutil.copyfile(resources / "AppIcon.icns", icons / "icon.icns")
     probe = tools / "dlopen_test"
     run(["xcrun", "clang", "-arch", "x86_64", ROOT / "tools/crossover/dlopen_test.c", "-o", probe])
-    panelProbe = app / "Contents/Helpers/TemporalProbe"
-    panelProbe.parent.mkdir()
-    shutil.copy2(resources.parent / "Helpers/TemporalProbe", panelProbe)
-    for binary in (app, probe):
-        run(["codesign", "--force", "--sign", "-", "--timestamp=none", binary])
+    run(["codesign", "--force", "--sign", "-", "--timestamp=none", probe])
 
 
 def write_icon(iconset: Path, output: Path):
@@ -78,7 +66,8 @@ def write_icon(iconset: Path, output: Path):
 
 
 def info_plist(version: str) -> str:
-    short = version.lstrip("v")
+    release = version.lstrip("v")
+    short = release.partition("-beta.")[0]
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -88,12 +77,9 @@ def info_plist(version: str) -> str:
   <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>FSR4Runtime</key><dict>
-    <key>SchemaVersion</key><integer>1</integer>
-    <key>LiveABI</key><integer>2</integer>
-    <key>Root</key><string>Contents/Resources/NativeRuntime</string>
-    <key>Library</key><string>libfsr4hook.dylib</string>
+    <key>SchemaVersion</key><integer>2</integer>
     <key>iOS</key><dict>
-      <key>Library</key><string>Contents/Resources/MFXSwitch/iOS/lib/libMFXSwitch.a</string>
+      <key>Library</key><string>Contents/Resources/MFXSwitch/iOS/lib/libMFXSwitchRuntime.a</string>
       <key>Headers</key><string>Contents/Resources/MFXSwitch/iOS/include</string>
       <key>MinimumOSVersion</key><string>26.0</string>
       <key>Architecture</key><string>arm64</string>
@@ -103,6 +89,7 @@ def info_plist(version: str) -> str:
   </dict>
   <key>CFBundleShortVersionString</key><string>{short}</string>
   <key>CFBundleVersion</key><string>{short}</string>
+  <key>FSR4ReleaseVersion</key><string>{release}</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>ru</string></array>
@@ -122,7 +109,7 @@ def macro_plugin_args() -> list:
     return ["-plugin-path", str(plugins)] if plugins.is_dir() else []
 
 
-# Assigned in docs/MFXSWITCH.md. A prefix alone does not establish an assignment.
+# Assigned in docs/MFXSWITCH_REGISTRY.md. A prefix alone does not establish an assignment.
 FSR_FULL = "mfx.amd.fsr.4.1.1"
 FSR_LITE = "mfx.amd.fsr.4.1.2"
 WELL_KNOWN_UPSCALERS = frozenset({FSR_FULL, FSR_LITE})
@@ -239,18 +226,17 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
     ]
     validate_upscaler_models(models)
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "id": provider_id(release=release),
         "name": APP_NAME,
         "version": version.lstrip("v"),
         "kind": "manager",
-        "overrides": ["temporal-upscaling"],
-        "api": "mfxswitch-v1",
+        "overrides": ["temporal-upscaling", "frame-generation"],
         "upscalerModels": models,
         "ios": {
             "minimumOSVersion": "26.0",
+            "runtimeABI": 2,
             "overrides": ["temporal-upscaling"],
-            "api": "mfxswitch-v1",
             "upscalerModels": [model.copy() for model in models],
         },
     }
@@ -260,26 +246,16 @@ def package_mfxswitch(runtime: Path, manifest: dict):
     resources = runtime.parent
     frameworks = resources.parent / "Frameworks"
     frameworks.mkdir(exist_ok=True)
-    library = frameworks / "libMFXSwitch.dylib"
-    hook = runtime / "libfsr4hook.dylib"
-    hook.rename(library)
-    hook.symlink_to("../../Frameworks/libMFXSwitch.dylib")
-
+    run(["make", "mfxswitch-launcher", "mfxswitch-provider"], cwd=ROOT)
     provider = resources / "MFXSwitch"
     provider.mkdir()
     (runtime / "iOS").rename(provider / "iOS")
-    (provider / "include").mkdir()
-    shutil.copyfile(ROOT / "src/live/mfxswitch.h", provider / "include/mfxswitch.h")
-    for suffix in ("", "ANR"):
-        folder = resources / ("MFXSwitch" + suffix)
-        if suffix:
-            folder.mkdir()
-            manifest = {**manifest, "overrides": [*manifest["overrides"], "frame-generation"]}
-            for shared in ("include", "iOS"):
-                (folder / shared).symlink_to(Path("../MFXSwitch") / shared)
-        (folder / "lib").mkdir()
-        (folder / "lib/libMFXSwitch.dylib").symlink_to("../../../Frameworks/libMFXSwitch.dylib")
-        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (provider / "lib").mkdir()
+    for name, source in REGISTERED_LIBRARIES.items():
+        shutil.copy2(ROOT / "build" / source / name, frameworks / name)
+        (provider / "lib" / name).symlink_to(Path("../../../Frameworks") / name)
+    write_notices(provider / "Notices")
+    (provider / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def package_anr(resources: Path):

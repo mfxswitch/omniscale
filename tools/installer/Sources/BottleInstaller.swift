@@ -107,17 +107,38 @@ private final class Changes {
 }
 
 struct BottleInstaller {
-    private let hook = "libfsr4hook.dylib"
-    private let load = Data("@loader_path/libfsr4hook.dylib".utf8)
+    private let hook = "libMFXSwitchRuntimeOptIn.dylib"
+    private var load: Data { Data("@loader_path/\(hook)".utf8) }
+    private let legacyHooks = ["libfsr4hook.dylib", "libMFXSwitchHostOptIn.dylib"]
+    private func previousHook(in bytes: Data) -> String? {
+        legacyHooks.first { bytes.range(of: Data("@loader_path/\($0)".utf8)) != nil }
+    }
+
     private let fm = FileManager.default
     private let root = Payload.installRoot.resolvingSymlinksInPath()
     private var dist: URL { root.appendingPathComponent("dist/crossover") }
-    private var runtime: URL { tools.deletingLastPathComponent().appendingPathComponent("NativeRuntime") }
-    private var assets: URL { root.appendingPathComponent("BottleRuntime") }
+    // The standalone CLI carries the same runtime beside the probe.
+    private var runtime: URL {
+        let adjacent = tools.appendingPathComponent(hook)
+        if fm.fileExists(atPath: adjacent.path) { return adjacent }
+        return tools.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Frameworks/libMFXSwitchRuntime.dylib")
+    }
     let tools: URL
     var intelAvailable = SystemCheck.canLoadIntelCode()
     let log: (String) -> Void
-    private let frameworkKey = "FSR4_FRAMEWORK"
+    private let frameworkKey = "MFXSWITCH_FRAMEWORK"
+    private func frameworkPath(_ values: [String: String]) -> String? {
+        values[frameworkKey] ?? values["FSR4_FRAMEWORK"]
+    }
+    // Older installers can record /private/var where Foundation uses /var.
+    // Compare destinations without changing the path validated during restore.
+    private func sameFramework(_ first: String?, _ second: String?) -> Bool {
+        guard let first, let second else { return false }
+        return URL(fileURLWithPath: first).resolvingSymlinksInPath().path ==
+            URL(fileURLWithPath: second).resolvingSymlinksInPath().path
+    }
+
     private let redirectKey = "D3DMETAL_FRAMEWORK_PATH"
 
     private func run(_ path: String, _ args: [String]) throws {
@@ -169,10 +190,10 @@ struct BottleInstaller {
             log("Skipping Intel load test because Rosetta is unavailable.")
             return
         }
-        try run(tools.appendingPathComponent("dlopen_test").path, [binary.path, "--require-hook"])
+        try run(tools.appendingPathComponent("dlopen_test").path, [binary.path, "--require-runtime"])
     }
 
-    private func install(_ app: URL, panel: Bool, staging: URL, changes: Changes) throws -> [String:String] {
+    private func install(_ app: URL, staging: URL, changes: Changes) throws -> [String:String] {
         guard let framework = SystemCheck.d3dmetal(in: app) else { throw InstallFailure("D3DMetal not found in \(app.path)") }
         let shared = framework.deletingLastPathComponent().appendingPathComponent("libd3dshared.dylib")
         let redirect = try Data(contentsOf: shared).range(of: Data(redirectKey.utf8)) != nil
@@ -180,9 +201,13 @@ struct BottleInstaller {
         let binary = framework.appendingPathComponent(relative)
         let backup = binary.appendingPathExtension("fsr4-original")
         let library = binary.deletingLastPathComponent().appendingPathComponent(hook)
-        let patched = try Data(contentsOf: binary).range(of: load) != nil
+        let bytes = try Data(contentsOf: binary)
+        let legacyHook = previousHook(in: bytes)
+        let legacy = legacyHook != nil
+        let current = bytes.range(of: load) != nil
+        let patched = current || legacy
         guard !patched || fm.fileExists(atPath: backup.path) else { throw InstallFailure("Missing original D3DMetal backup. Reinstall CrossOver first.") }
-        if !patched && !redirect && fm.fileExists(atPath: library.path) && !fm.fileExists(atPath: backup.path) {
+        if !current && !redirect && fm.fileExists(atPath: library.path) && (legacy || !fm.fileExists(atPath: backup.path)) {
             throw InstallFailure("An unknown hook is already installed. Check the CrossOver app before continuing.")
         }
         if !redirect {
@@ -197,11 +222,12 @@ struct BottleInstaller {
             throw InstallFailure("Unexpected framework symlink.")
         }
         let stagedHook = staged.deletingLastPathComponent().appendingPathComponent(hook)
-        for file in [staged, stagedHook, staged.appendingPathExtension("fsr4-original")] where fm.fileExists(atPath: file.path) {
+        let obsolete = legacyHooks.map { staged.deletingLastPathComponent().appendingPathComponent($0) }
+        for file in [staged, stagedHook, staged.appendingPathExtension("fsr4-original")] + obsolete where fm.fileExists(atPath: file.path) {
             try fm.removeItem(at: file)
         }
         try fm.copyItem(at: patched ? backup : binary, to: staged)
-        try fm.copyItem(at: runtime.appendingPathComponent(hook).resolvingSymlinksInPath(), to: stagedHook)
+        try fm.copyItem(at: runtime, to: stagedHook)
         try patch(staged)
         // Verify the staged framework and universal library before touching
         // CrossOver. The in-place install only replaces the two binaries.
@@ -210,21 +236,7 @@ struct BottleInstaller {
         }
         try probe(staged)
 
-        let files = staging.appendingPathComponent("BottleRuntime")
-        try fm.createDirectory(at: files, withIntermediateDirectories: false)
-        for name in ["build", "src", "third_party"] {
-            try fm.copyItem(at: runtime.appendingPathComponent(name), to: files.appendingPathComponent(name))
-        }
-        guard fm.fileExists(atPath: files.appendingPathComponent("build/runtime-msl-v1").path) else {
-            throw InstallFailure("Missing packaged Metal shaders.")
-        }
-        try changes.replace(assets, with: files)
-        let panelName = "FSR4 Panel.app"
-        try changes.replace(dist.appendingPathComponent(panelName), with: tools.appendingPathComponent(panelName))
-        var settings = ["FSR4_ROOT": root.path, "FSR4_BOTTLE_ASSETS": assets.path,
-                        "FSR4_GLOBAL_MODE": "1", "FSR4_REPLACE": "1", "FSR4_COMPILE": "0",
-                        "FSR4_HOOK_LOG": dist.appendingPathComponent("hook.log").path, "D3DM_ENABLE_METALFX": "1"]
-        if panel { settings["FSR4_PANEL"] = "1" }
+        var settings = ["MFXSWITCH_ENABLED": "1", "D3DM_ENABLE_METALFX": "1"]
         if redirect {
             let target = dist.appendingPathComponent("D3DMetal.framework")
             try changes.replace(target, with: copy)
@@ -238,6 +250,9 @@ struct BottleInstaller {
                 throw InstallFailure("Installed files differ from the verified copies.")
             }
             try probe(binary)
+            if let legacyHook {
+                try changes.replaceFrameworkFile(binary.deletingLastPathComponent().appendingPathComponent(legacyHook), with: nil)
+            }
             settings[frameworkKey] = binary.path
         }
         return settings
@@ -251,20 +266,24 @@ struct BottleInstaller {
         let sibling = conf.deletingLastPathComponent().deletingLastPathComponent()
         for bottle in Bottles.list() + Bottles.list(in: sibling) where bottle.conf.resolvingSymlinksInPath() != conf {
             let other = try String(contentsOf: bottle.conf, encoding: .utf8)
-            if Bottles.values(in: other)[frameworkKey] == path { return }
+            if sameFramework(frameworkPath(Bottles.values(in: other)), path) { return }
         }
         let backup = binary.appendingPathExtension("fsr4-original")
-        guard try Data(contentsOf: binary).range(of: load) != nil else { return }
+        let bytes = try Data(contentsOf: binary)
+        let installedHook: String
+        if bytes.range(of: load) != nil { installedHook = hook }
+        else if let previous = previousHook(in: bytes) { installedHook = previous }
+        else { return }
         guard backup.resolvingSymlinksInPath().path == backup.path else { throw InstallFailure("Unexpected backup symlink.") }
         guard fm.fileExists(atPath: backup.path) else { throw InstallFailure("Missing original D3DMetal backup.") }
         try FrameworkAccessError.check(binary.deletingLastPathComponent())
         try changes.replaceFrameworkFile(binary, with: backup)
         try changes.replaceFrameworkFile(backup, with: nil)
-        try changes.replaceFrameworkFile(binary.deletingLastPathComponent().appendingPathComponent(hook), with: nil)
+        try changes.replaceFrameworkFile(binary.deletingLastPathComponent().appendingPathComponent(installedHook), with: nil)
     }
 
     enum Operation: Sendable {
-        case install(app: URL, panel: Bool)
+        case install(app: URL)
         case restore
     }
 
@@ -288,22 +307,22 @@ struct BottleInstaller {
         var success = false
         defer { changes.finish(commit: success) }
         var values: [String:String] = [:]
-        if case let .install(app, panel) = operation {
+        if case let .install(app) = operation {
             let stage = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try fm.createDirectory(at: stage, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: stage) }
-            values = try install(app.resolvingSymlinksInPath(), panel: panel, staging: stage, changes: changes)
+            values = try install(app.resolvingSymlinksInPath(), staging: stage, changes: changes)
             let backups = dist.appendingPathComponent("backups")
             try fm.createDirectory(at: backups, withIntermediateDirectories: true)
             let backup = backups.appendingPathComponent(conf.deletingLastPathComponent().lastPathComponent + ".cxbottle.conf")
             if !fm.fileExists(atPath: backup.path) { try fm.copyItem(at: conf, to: backup) }
         }
-        if let previous = old[frameworkKey], previous != values[frameworkKey] {
+        if let previous = frameworkPath(old), !sameFramework(previous, values[frameworkKey]) {
             // Manually added bottles may live outside the configured search paths.
             let shared = try paths.contains { path in
                 guard fm.fileExists(atPath: path) else { return false }
                 let other = try String(contentsOfFile: path, encoding: .utf8)
-                return Bottles.values(in: other)[frameworkKey] == previous
+                return sameFramework(frameworkPath(Bottles.values(in: other)), previous)
             }
             if !shared { try restore(previous, conf: conf, changes: changes) }
         }

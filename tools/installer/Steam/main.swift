@@ -12,8 +12,8 @@ let args = CommandLine.arguments
 // Also accept launch options copied before the global picker.
 guard args.count >= 3, ["global", "full", "lite"].contains(args[1]),
       let tool = Bundle.main.executableURL else { fail("expected global followed by %command%") }
-let launch = NativeLaunch(contents: tool.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent(), mode: .saved())
-guard launch.ready else { fail("Missing native runtime") }
+let launch = NativeLaunch(contents: tool.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent())
+guard launch.ready else { fail("Missing MFXSwitch runtime") }
 let target = URL(fileURLWithPath: args[2]).resolvingSymlinksInPath()
 let app = target.pathExtension == "app" ? target : target.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 guard app.pathExtension == "app", let bundle = Bundle(url: app), let executable = bundle.executableURL,

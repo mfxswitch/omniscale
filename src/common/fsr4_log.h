@@ -19,6 +19,9 @@ static inline void fsr4_logf(const char *format, ...) {
              (long long)timestamp.tv_sec, (int)(timestamp.tv_usec / 1000),
              (int)getpid(), message);
     fputs(line, stderr);
+#ifdef MFXSWITCH_BUNDLED_FSR4
+    return; // An injected provider's log destination belongs to that provider.
+#endif
     const char *path = getenv("FSR4_HOOK_LOG");
     if (!path || !path[0]) return;
     FILE *file = fopen(path, "a");

@@ -148,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     for host in hosts where host.steamRoute != nil && !activity.hosts.contains(where: {
                         $0.id == host.id && $0.steamID == host.steamID && $0.steamRoute == host.steamRoute
                     }) {
-                        let launch = NativeLaunch(contents: Bundle.main.bundleURL.appendingPathComponent("Contents"), mode: .full)
+                        let launch = NativeLaunch(contents: Bundle.main.bundleURL.appendingPathComponent("Contents"))
                         host.rememberSteamSetup(options: launch.steamOptions)
                     }
                     activity.hosts = hosts
@@ -254,12 +254,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `--snapshot <png>`: render the window once the checks finish, then quit
-    /// (README screenshots; same option as the FSR 4 panel app).
+    /// (README screenshots).
     func applicationDidFinishLaunching(_ notification: Notification) {
         let arguments = CommandLine.arguments
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.eventID == kAEOpenApplication &&
             event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if !atLogin && !arguments.contains("--snapshot") {
+            Task {
+                if await offerMoveToApplications() {
+                    NSApp.terminate(nil)
+                } else {
+                    finishLaunch(atLogin: false, arguments: arguments)
+                }
+            }
+            return
+        }
+        finishLaunch(atLogin: atLogin, arguments: arguments)
+    }
+
+    private func offerMoveToApplications() async -> Bool {
+        do {
+            guard let install = try AppInstallation(source: Bundle.main.bundleURL) else { return false }
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Move FSR4Mac to Applications?")
+            alert.informativeText = String(localized: "Some sandboxed games can only load FSR4Mac from /Applications. FSR4Mac will reopen there.")
+            if install.replacesApp {
+                alert.informativeText += "\n\n" + String(localized: "This will replace the existing copy of FSR4Mac in Applications.")
+                alert.addButton(withTitle: String(localized: "Move and Replace"))
+            } else {
+                alert.addButton(withTitle: String(localized: "Move to Applications"))
+            }
+            alert.addButton(withTitle: String(localized: "Continue Here")).keyEquivalent = "\u{1b}"
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+            if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.path == install.destination.path }) {
+                let warning = NSAlert()
+                warning.messageText = String(localized: "Quit the copy of FSR4Mac in Applications before replacing it.")
+                warning.runModal()
+                return false
+            }
+            try await install.installAndOpen { destination in
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.createsNewApplicationInstance = true
+                _ = try await NSWorkspace.shared.openApplication(at: destination, configuration: configuration)
+            }
+            return true
+        } catch {
+            let warning = NSAlert(error: error)
+            warning.messageText = String(localized: "Couldn’t move FSR4Mac to Applications. You can keep using it here.")
+            warning.runModal()
+            return false
+        }
+    }
+
+    private func finishLaunch(atLogin: Bool, arguments: [String]) {
         overrides.start()
         if !arguments.contains("--snapshot") {
             installStatusItem()

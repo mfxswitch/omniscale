@@ -5,7 +5,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
-#include <CommonCrypto/CommonDigest.h>
+#include "mfxswitch_weights.h"
+#include "mfxswitch_resources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -153,13 +154,7 @@ inline uint32_t ceil_div(uint32_t x, uint32_t y) { return (x + y - 1u) / y; }
 inline NSString *ns(const std::string &x) { return [NSString stringWithUTF8String:x.c_str()]; }
 inline std::string utf8(NSString *x) { return x ? std::string(x.UTF8String) : std::string(); }
 inline std::string metal_error(NSError *error) { return error ? utf8(error.localizedDescription) : "Metal allocation failed"; }
-inline std::string sha256_bytes(const void *bytes,size_t length) {
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(bytes,CC_LONG(length),digest);
-    const char *hex="0123456789abcdef";std::string result;result.reserve(64);
-    for(unsigned char byte:digest) {result+=hex[byte>>4];result+=hex[byte&15];}
-    return result;
-}
+using mfxswitch_weights::sha256_bytes;
 // The compiler publishes bindings.json after each stage. Its presence alone
 // does not mean an interrupted or --only build is ready for --no-compile.
 // This checks completeness only; layout/key/order validation stays in the
@@ -963,7 +958,7 @@ private:
     static_assert(kSnapshot + 768 + sizeof(RegionConstants) < FrameSlot::kDone, "snapshot constant region overflow");
     id<MTLDevice> device_;
     std::string root_, buildDir_;
-#if TARGET_OS_IOS
+#if TARGET_OS_IOS || defined(MFXSWITCH_BUNDLED_FSR4)
     static constexpr const char *shaderPath = "/Shaders/";
     static constexpr const char *modelHeader = "/Shaders/fsr411_model.h";
     static constexpr const char *initializerPath = "/Models/";
@@ -1497,8 +1492,8 @@ private:
         return table;
     }
     bool run(NSArray<NSString *> *args, std::string &error) {
-#if TARGET_OS_IOS
-        error = "Missing bundled FSR 4 shaders. Offline compilation is unavailable on iOS.";
+#if TARGET_OS_IOS || defined(MFXSWITCH_BUNDLED_FSR4)
+        error = "Missing bundled FSR 4 shaders. Offline compilation is unavailable in this build.";
         return false;
 #else
         // Keep stderr in a file: waiting with unread pipes can deadlock a cold
@@ -1810,9 +1805,13 @@ private:
                 error="FSR 4.1.1 POST CNB layout metadata mismatch";return nullptr;
             }
         }
-        NSData *init=[NSData dataWithContentsOfFile:ns(root_+initializerPath+
-            (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"))];
-        if (init.length!=131072 || !s->scratchBytes) { error="missing real FSR 4.1.1 initializer"; return nullptr; }
+        NSString *initializer=ns(root_+initializerPath+
+            (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"));
+        const auto &resources=MFXSwitchFSR411;
+        const char *digest=o.ultraPerformance?resources.ultraPerformance:resources.common;
+        NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,digest);
+        if (!init) { error=std::string("missing or invalid FSR 4.1.1 initializer ")+digest; return nullptr; }
+        if (!s->scratchBytes) { error="missing FSR 4.1.1 scratch size"; return nullptr; }
         s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];
         if (!s->initializer) { error="cannot allocate FSR 4.1.1 initializer"; return nullptr; }
         for (NSString *stage in manifest[@"order"]) s->order.push_back(utf8(stage));

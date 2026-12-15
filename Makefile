@@ -9,7 +9,8 @@ ZLIB     := -lz
 BINDIR   := tools/bin
 
 # fsr411_runtime.h hosts both 4.1.x sessions and includes their layout policies.
-FSR41_RUNTIME_HEADERS := src/fsr41x/fsr411_runtime.h src/fsr41x/fsr411_model.h src/fsr41x/fsr411_scratch_layout.h \
+FSR41_RUNTIME_HEADERS := src/common/mfxswitch_home.h src/common/mfxswitch_weights.h src/common/mfxswitch_resources.h \
+    src/fsr41x/fsr411_runtime.h src/fsr41x/fsr411_model.h src/fsr41x/fsr411_scratch_layout.h \
     src/common/fsr4_input.h src/common/fsr4_log.h src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_mpp_policy.h \
     src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr41x_reduced_grid.h src/fsr41x/fsr412_session.inc
 
@@ -29,7 +30,7 @@ endef
 
 all: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase $(BINDIR)/compare $(BINDIR)/bilin $(BINDIR)/bin2png
 
-test: test-input test-settings test-fsr411-math test-installer test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg test-fsr4-panel-settings test-fsr4-display-settings test-fsr4-display-hook test-netal-input test-anr-input build/tests/backend_policy_test
+test: test-mfxswitch-runtime test-input test-settings test-fsr411-math test-installer test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg test-fsr4-display-settings test-fsr4-display-hook test-netal-input test-anr-input build/tests/backend_policy_test
 	build/tests/backend_policy_test
 	python3 -m unittest discover -s tests -t . -p 'test_*.py'
 
@@ -84,9 +85,9 @@ test-settings: build/tests/fsr4_settings_test
 	  build/tests/fsr4_settings_test $$mode; \
 	done
 
-build/tests/fsr4_settings_test: tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm src/live/fsr4_panel.mm Makefile
+build/tests/fsr4_settings_test: tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm Makefile
 	mkdir -p build/tests
-	$(CXX) $(CXXFLAGS) -fobjc-arc -x objective-c++ tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm src/live/fsr4_panel.mm $(FRAMEWORKS) -Wl,-U,_fsr411_encode_live_frame -Wl,-U,_fsr411_invalidate_owner -Wl,-U,_fsr411_release_owner -Wl,-U,_fsr412_encode_live_frame -Wl,-U,_fsr412_invalidate_owner -Wl,-U,_fsr412_release_owner -Wl,-U,_fsr4_netal_encode_live_frame -Wl,-U,_fsr4_netal_invalidate_owner -Wl,-U,_fsr4_netal_release_owner -o build/tests/fsr4_settings_test
+	$(CXX) $(CXXFLAGS) -fobjc-arc -x objective-c++ tests/core/fsr4_settings_test.cpp src/live/fsr4_live.mm $(FRAMEWORKS) -Wl,-U,_fsr411_encode_live_frame -Wl,-U,_fsr411_invalidate_owner -Wl,-U,_fsr411_release_owner -Wl,-U,_fsr412_encode_live_frame -Wl,-U,_fsr412_invalidate_owner -Wl,-U,_fsr412_release_owner -Wl,-U,_fsr4_netal_encode_live_frame -Wl,-U,_fsr4_netal_invalidate_owner -Wl,-U,_fsr4_netal_release_owner -o build/tests/fsr4_settings_test
 
 test-gpu: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase
 	python3 tools/bench/check_backends.py
@@ -221,7 +222,7 @@ test-fsr411-cadence: build/tests/fsr411_lossy_cadence_test
 	build/tests/fsr411_lossy_cadence_test "$(CURDIR)" --compile --inflight
 	build/tests/fsr411_lossy_cadence_test "$(CURDIR)" --compile --inflight --mtl4
 
-dist/crossover/libfsr4hook.dylib: src/common/fsr4_fg_settings.h src/common/fsr4_display_settings.h tools/crossover/crossover_fsr4.py hook/fsr4_metalfx.m hook/fsr4_display_hook.mm src/live/fsr4_live.mm src/live/fsr4_panel.mm src/live/fsr4_live.h src/common/fsr4_device.h src/common/fsr4_backend.h src/fsr402/fsr4_provider.h src/fsr402/pass0_weights.h src/fsr402/i8mpp_host.h src/fsr41x/fsr411_live.mm src/live/fsr411_capture_io.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_runtime.h src/netal/netal_live.h src/netal/netal_live.mm tools/netal/netal_integration.py third_party/netal/source_manifest.json src/anr/anr_runtime.h src/anr/anr_runtime.mm src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_helpers.metal hook/anr_metalfx.mm $(FSR41_RUNTIME_HEADERS) Makefile
+dist/crossover/libfsr4hook.dylib: hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h hook/fsr4_activity.h src/common/fsr4_fg_settings.h src/common/fsr4_display_settings.h tools/crossover/crossover_fsr4.py hook/fsr4_metalfx.m hook/fsr4_display_hook.mm src/live/fsr4_live.mm src/live/fsr4_live.h src/common/fsr4_device.h src/common/fsr4_backend.h src/fsr402/fsr4_provider.h src/fsr402/pass0_weights.h src/fsr402/i8mpp_host.h src/fsr41x/fsr411_live.mm src/live/fsr411_capture_io.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_runtime.h src/netal/netal_live.h src/netal/netal_live.mm tools/netal/netal_integration.py third_party/netal/source_manifest.json src/anr/anr_runtime.h src/anr/anr_runtime.mm src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_helpers.metal hook/anr_frame.h hook/extra_presentation.h hook/anr_metalfx.mm $(FSR41_RUNTIME_HEADERS) Makefile
 	python3 -c 'import sys; sys.path.insert(0, "tools/crossover"); import crossover_fsr4 as c; c.build_hook(c.DIST / "hook.log")'
 
 dist/crossover/fsr411_live_regions_test: tests/fsr411/fsr411_live_regions_test.mm src/live/fsr4_live.h src/common/fsr4_input.h dist/crossover/libfsr4hook.dylib Makefile
@@ -265,17 +266,6 @@ lite-lossy-weights:
 $(eval $(call compile_mm,build/tests/fsr412_options_test,tests/fsr412/fsr412_options_test.mm,src/fsr41x/fsr412_runtime.h src/fsr41x/fsr412_live.mm src/live/fsr4_live_common.h src/fsr41x/fsr412_cli.mm src/fsr41x/fsr4_cli_recording.h src/live/fsr411_capture_io.h src/common/pngio.h $(FSR41_RUNTIME_HEADERS),,$(ZLIB)))
 
 test-fsr412-options: build/tests/fsr412_options_test
-	$<
-
-build/tests/fsr4_panel_settings_test build/tests/fsr4_panel_ui_test: build/tests/%: tests/core/%.mm tools/crossover/panel_app.mm Makefile
-	mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fobjc-arc $< -framework Foundation -framework AppKit -framework QuartzCore -o $@
-
-test-fsr4-panel-settings: build/tests/fsr4_panel_settings_test
-	$<
-
-# Requires a macOS GUI session; does not launch a game or load the hook.
-test-fsr4-panel-ui: build/tests/fsr4_panel_ui_test
 	$<
 
 $(eval $(call compile_mm,build/tests/fsr412_modes_ab,tools/bench/fsr412_modes_ab.mm,tools/bench/bench_gpu.h src/fsr41x/fsr412_runtime.h $(FSR41_RUNTIME_HEADERS)))
@@ -395,11 +385,11 @@ build/anr_tools/anr_replay: tools/anr/replay.mm src/anr/anr_runtime.mm src/anr/a
 	mkdir -p build/anr_tools
 	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc tools/anr/replay.mm src/anr/anr_runtime.mm $(FRAMEWORKS) -o $@
 
-build/anr_tools/anr_live_test: tests/anr/anr_live_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
+build/anr_tools/anr_live_test: tests/anr/anr_live_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_frame.h hook/extra_presentation.h hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
 	mkdir -p build/anr_tools
 	$(CXX) $(CXXFLAGS) -Wextra -Werror -Wno-unused-parameter -fobjc-arc tests/anr/anr_live_test.mm src/anr/anr_live.mm src/anr/anr_runtime.mm hook/anr_metalfx.mm $(FRAMEWORKS) -framework MetalFX -framework QuartzCore -o $@
 
-build/anr_tools/anr_motion_test: tests/anr/anr_motion_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
+build/anr_tools/anr_motion_test: tests/anr/anr_motion_test.mm src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_live.mm src/anr/anr_runtime.h src/anr/anr_runtime.mm hook/anr_frame.h hook/extra_presentation.h hook/anr_metalfx.mm build/anr_helpers_ui_v2.metallib
 	mkdir -p build/anr_tools
 	$(CXX) $(CXXFLAGS) -Wextra -Werror -fobjc-arc tests/anr/anr_motion_test.mm src/anr/anr_live.mm src/anr/anr_runtime.mm hook/anr_metalfx.mm $(FRAMEWORKS) -framework MetalFX -o $@
 
@@ -434,7 +424,7 @@ clean:
 
 # Installer app (tools/installer): SwiftUI launcher with the shared Swift bottle installer.
 INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= v4.8.3
+INSTALLER_VERSION ?= v5.0-beta.1
 
 .PHONY: release
 release:
@@ -448,6 +438,8 @@ test-installer:
 	mkdir -p build/tests
 	xcrun swiftc -swift-version 6 -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
 	build/tests/installer_test
+	xcrun swiftc -swift-version 6 tools/installer/Sources/AppInstallation.swift tests/installer/AppInstallationTest.swift -o build/tests/app_installation_test
+	build/tests/app_installation_test
 	python3 tests/installer/check_strings.py
 
 # Run the signed-chroma regression before the remaining sequential GPU suites.
@@ -456,4 +448,84 @@ test-fsr411-gpu: test-fsr411-chroma
 test-fsr411-chroma:
 	python3 tests/fsr411/runners/run_fsr411_chroma.py
 
-.PHONY: all clean test test-gpu test-input test-settings test-fsr411-math test-fsr411-layout test-installer build-fsr411-tests test-fsr411-gpu test-fsr411-native test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-lossy test-fsr411-autoexposure test-fsr411-cadence test-fsr411-live test-fsr411-cli test-fsr411-snapshot test-fsr411-reset test-fsr411-cache test-fsr411-cache-gpu test-fsr411-quantize test-fsr411-chroma test-fsr411-simd-quantize test-fsr411-mpp-policy test-fsr411-mpp-fast bench-fsr-m5 test-fsr411-simd-winograd bench-fsr-pre-m5 test-fsr411-simd-lossy412 test-fsr-pre-m5 test-fsr411-live-simd test-fsr412-optimization test-fsr412-simd test-fsr412-options test-fsr412-neural-tiles test-fsr412-lossy test-fsr41x-rg-gpu test-fsr412-new-look bench-fsr412-modes test-fsr4-panel-settings test-fsr4-panel-ui test-netal-input netal-source-check test-anr-input test-anr-live test-anr-ui test-anr-motion test-anr-startup lite-lossy-weights lossy2-weights installer test-installer
+.PHONY: all clean test test-gpu test-input test-settings test-fsr411-math test-fsr411-layout test-installer build-fsr411-tests test-fsr411-gpu test-fsr411-native test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-lossy test-fsr411-autoexposure test-fsr411-cadence test-fsr411-live test-fsr411-cli test-fsr411-snapshot test-fsr411-reset test-fsr411-cache test-fsr411-cache-gpu test-fsr411-quantize test-fsr411-chroma test-fsr411-simd-quantize test-fsr411-mpp-policy test-fsr411-mpp-fast bench-fsr-m5 test-fsr411-simd-winograd bench-fsr-pre-m5 test-fsr411-simd-lossy412 test-fsr-pre-m5 test-fsr411-live-simd test-fsr412-optimization test-fsr412-simd test-fsr412-options test-fsr412-neural-tiles test-fsr412-lossy test-fsr41x-rg-gpu test-fsr412-new-look bench-fsr412-modes test-netal-input netal-source-check test-anr-input test-anr-live test-anr-ui test-anr-motion test-anr-startup lite-lossy-weights lossy2-weights installer test-installer
+
+# Static macOS Runtime SDK and provider.
+MFX_RUNTIME_SDK := build/MFXSwitchRuntime
+MFX_RUNTIME_HEADERS := src/runtime/MFXSwitchRuntime.h src/runtime/MFXSwitchProvider.h src/runtime/MFXSwitchMarker.h
+MFX_RUNTIME_FLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden \
+    -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
+MFX_RUNTIME_OBJECTS := $(addprefix $(MFX_RUNTIME_SDK)/obj/,Runtime.o Discovery.o Temporal.o Interpolation.o)
+$(MFX_RUNTIME_SDK)/obj/Discovery.o: src/common/mfxswitch_home.h
+$(MFX_RUNTIME_SDK)/obj/Interpolation.o: hook/extra_presentation.h
+$(MFX_RUNTIME_SDK)/obj/%.o: src/runtime/%.mm src/runtime/Attach.h src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) Makefile
+	mkdir -p $(@D)
+	$(CXX) $(MFX_RUNTIME_FLAGS) -fobjc-arc -c $< -o $@
+$(MFX_RUNTIME_SDK)/obj/Runtime.o: src/runtime/Runtime.cpp src/common/mfxswitch_resources.h src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) Makefile
+	mkdir -p $(@D)
+	$(CXX) $(MFX_RUNTIME_FLAGS) -c $< -o $@
+$(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a: $(MFX_RUNTIME_OBJECTS)
+	mkdir -p $(@D) $(MFX_RUNTIME_SDK)/include
+	cp $(MFX_RUNTIME_HEADERS) $(MFX_RUNTIME_SDK)/include/
+	xcrun libtool -static -o $@ $^
+
+.PHONY: mfxswitch-runtime test-mfxswitch-runtime
+mfxswitch-runtime: $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a
+test-mfxswitch-runtime: mfxswitch-runtime
+	bash tests/runtime/test.sh $(MFX_RUNTIME_SDK)
+
+.PHONY: test-mfxswitch-runtime-gpu
+test-mfxswitch-runtime-gpu: mfxswitch-runtime
+	$(CXX) $(CXXFLAGS) -fobjc-arc -I$(MFX_RUNTIME_SDK)/include tests/runtime/metal.mm \
+	    $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a $(FRAMEWORKS) -framework MetalFX -framework Security -o $(MFX_RUNTIME_SDK)/metal-test
+	$(MFX_RUNTIME_SDK)/metal-test
+
+# FSR4Mac temporal provider. No hook, panel, or injection entry points.
+MFX_PROVIDER := build/MFXSwitchProvider
+MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/FSR4Temporal.m \
+    src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm \
+    src/live/fsr4_live.mm src/fsr41x/fsr411_live.mm src/fsr41x/fsr412_live.mm
+MFX_PROVIDER_FLAGS := -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
+    -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
+MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
+
+$(MFX_PROVIDER_LIB): $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
+    src/live/mfxswitch_models.h src/live/fsr4_live.h src/live/fsr4_live_common.h \
+    src/live/fsr411_capture_io.h src/fsr41x/fsr412_runtime.h hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
+    hook/fsr4_activity.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
+	mkdir -p $(@D)
+	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o
+	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \
+	    $(filter-out %.m,$(MFX_PROVIDER_SOURCES)) $(@D)/temporal.o $(FRAMEWORKS) -framework MetalFX \
+	    -install_name @rpath/$(@F) -Wl,-exported_symbol,_mfxswitch_get_provider -o $@
+	codesign --force --sign - --timestamp=none $@
+	codesign --verify --strict --all-architectures $@
+
+.PHONY: mfxswitch-provider
+mfxswitch-provider: $(MFX_PROVIDER_LIB)
+
+.PHONY: mfxswitch-bundled
+mfxswitch-bundled:
+	python3 tools/native/build_bundled.py build/MFXSwitchBundled
+
+MFX_LAUNCHER := build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib
+$(MFX_LAUNCHER): src/runtime/Launcher.mm src/runtime/Runtime.cpp src/common/mfxswitch_resources.h $(filter-out %/Runtime.o,$(MFX_RUNTIME_OBJECTS)) $(MFX_RUNTIME_HEADERS) src/runtime/RuntimeInternal.h Makefile
+	mkdir -p $(@D)
+	$(CXX) $(MFX_RUNTIME_FLAGS) -DMFXSWITCH_LAUNCHER=1 -fobjc-arc -dynamiclib \
+	    $(filter %.o,$^) src/runtime/Runtime.cpp src/runtime/Launcher.mm $(FRAMEWORKS) -framework MetalFX -framework Security \
+	    -Wl,-dead_strip,-no_exported_symbols -install_name @rpath/$(@F) -o $@
+	codesign --force --sign - --timestamp=none $@
+	codesign --verify --strict --all-architectures $@
+
+.PHONY: mfxswitch-launcher test-mfxswitch-launcher
+mfxswitch-launcher: $(MFX_LAUNCHER)
+test-mfxswitch-launcher: mfxswitch-launcher mfxswitch-runtime
+	bash tests/runtime/injection.sh $(MFX_LAUNCHER) $(MFX_RUNTIME_SDK)
+
+# Optional MFX_RUNTIME points at a prepared NativeRuntime for the FSR 4 SDK.
+.PHONY: mfxswitch-sdks test-mfxswitch-sdks
+mfxswitch-sdks: mfxswitch-runtime mfxswitch-launcher
+	python3 tools/native/build_sdks.py $(if $(MFX_RUNTIME),--runtime "$(MFX_RUNTIME)")
+
+test-mfxswitch-sdks: mfxswitch-sdks
+	bash tests/runtime/sdks.sh $(if $(MFX_RUNTIME),--bundled)

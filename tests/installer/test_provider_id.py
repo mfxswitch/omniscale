@@ -1,12 +1,13 @@
+import hashlib
 import json
 import os
+import plistlib
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/installer"))
 import build_app
@@ -102,19 +103,67 @@ class ProviderIDTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.identifier()
 
-    def test_zip_checks_both_providers(self):
-        archive = self.root / "app.zip"
+    def test_beta_version(self):
+        info = plistlib.loads(build_app.info_plist("v5.0-beta.1").encode())
+        self.assertEqual(info["CFBundleShortVersionString"], "5.0")
+        self.assertEqual(info["CFBundleVersion"], "5.0")
+        self.assertEqual(info["FSR4ReleaseVersion"], "5.0-beta.1")
+        self.assertEqual(build_app.mfxswitch_manifest("v5.0-beta.1")["version"], "5.0-beta.1")
+
+    def test_release_checksums_include_all_sdks(self):
+        dmg = self.root / "test.dmg"
+        sdks = ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchFSR4")
+        for path in [dmg, *(self.root / f"{name}.zip" for name in sdks)]:
+            path.write_bytes(path.name.encode())
+        files = release.stage_artifacts("v1.2", self.root, dmg)
+        self.assertEqual([p.name for p in files], [
+            "test.dmg", "MFXSwitchRuntime-v1.2.zip", "MFXSwitchProvider-v1.2.zip",
+            "MFXSwitchFSR4-v1.2.zip", "SHA256SUMS"])
+        self.assertEqual(files[-1].read_text().splitlines(), [
+            f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in files[:-1]])
+
+    def make_volume(self, identifier, *, omit=None, redirect=None):
+        volume = Path(tempfile.mkdtemp(dir=self.root))
+        (volume / "Applications").symlink_to("/Applications")
+        contents = volume / "FSR4Mac.app/Contents"
+        provider = contents / "Resources/MFXSwitch"
+        (provider / "lib").mkdir(parents=True)
+        (contents / "Frameworks").mkdir()
+        (provider / "manifest.json").write_text(json.dumps({"id": identifier, "schemaVersion": 2}))
+        for name in ("libMFXSwitchRuntime.dylib", "libMFXSwitchProvider.dylib"):
+            if name == omit:
+                continue
+            target = "wrong.dylib" if name == redirect else name
+            (provider / "lib" / name).symlink_to(f"../../../Frameworks/{target}")
+            (contents / "Frameworks" / name).write_bytes(b"binary")
+        return volume
+
+    def test_dmg_requires_applications_link(self):
+        volume = self.make_volume("io.github.fork.project")
+        link = volume / "Applications"
+        link.unlink()
+        with self.assertRaisesRegex(ValueError, "Applications link"):
+            release.check_dmg_layout(volume, "io.github.fork.project")
+        link.symlink_to("/Users/Shared")
+        with self.assertRaisesRegex(ValueError, "Applications link"):
+            release.check_dmg_layout(volume, "io.github.fork.project")
+
+    def test_dmg_requires_both_registered_libraries(self):
         expected = "io.github.fork.project"
-        for second in (expected, expected + ".local", "io.github.original.project"):
-            with zipfile.ZipFile(archive, "w") as package:
-                for suffix, identifier in (("", expected), ("ANR", second)):
-                    package.writestr(f"FSR4Mac.app/Contents/Resources/MFXSwitch{suffix}/manifest.json",
-                                     json.dumps({"id": identifier}))
-            if second == expected:
-                release.check_provider_zip(archive, expected)
+        for name in ("libMFXSwitchRuntime.dylib", "libMFXSwitchProvider.dylib"):
+            for change in ({"omit": name}, {"redirect": name}):
+                with self.assertRaisesRegex(ValueError, "Incorrect MFXSwitch link"):
+                    release.check_dmg_layout(self.make_volume(expected, **change), expected)
+
+    def test_dmg_checks_provider(self):
+        expected = "io.github.fork.project"
+        for identifier in (expected, expected + ".local", "io.github.original.project"):
+            volume = self.make_volume(identifier)
+            if identifier == expected:
+                release.check_dmg_layout(volume, expected)
             else:
-                with self.assertRaisesRegex(ValueError, r"MFXSwitchANR.*git remote rename.*\.env\.local"):
-                    release.check_provider_zip(archive, expected)
+                with self.assertRaisesRegex(ValueError, r"MFXSwitch.*git remote rename.*\.env\.local"):
+                    release.check_dmg_layout(volume, expected)
 
 
 if __name__ == "__main__":

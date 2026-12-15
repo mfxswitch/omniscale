@@ -1,0 +1,58 @@
+#!/bin/bash
+# Exercise each product from an independent macOS package.
+set -euo pipefail
+sdk="$(cd "$1" && pwd -P)"
+package=$(basename "$sdk")
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir -p Sources/{Game,Launcher,CGame}
+cat > Package.swift <<SWIFT
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "Consumer",
+    platforms: [.macOS("26.0")],
+    dependencies: [.package(path: "$sdk")],
+    targets: [
+        .executableTarget(name: "CGame", dependencies: [.product(name: "$package", package: "$package")]),
+        .executableTarget(name: "Game", dependencies: [.product(name: "$package", package: "$package")]),
+        .executableTarget(name: "Launcher", dependencies: [.product(name: "MFXSwitchLauncher", package: "$package")])
+    ]
+)
+SWIFT
+cat > Sources/Game/main.swift <<'SWIFT'
+import MFXSwitchRuntime
+MFXSwitchInitializeWithoutProvider()
+print(MFXSwitchGetModelCount())
+SWIFT
+cat > Sources/CGame/main.c <<'C'
+#include <MFXSwitchRuntime.h>
+#include <stdio.h>
+int main(void) {
+    MFXSwitchInitializeWithoutProvider();
+    printf("%u\n", MFXSwitchGetModelCount());
+    return 0;
+}
+C
+cat > Sources/Launcher/main.swift <<'SWIFT'
+import MFXSwitchLauncher
+guard let url = MFXSwitchLauncher.runtimeURL else { fatalError("Missing runtime") }
+print(url.path)
+SWIFT
+swift build -c release --product Launcher
+bin="$(swift build -c release --show-bin-path)"
+lib=$("$bin/Launcher")
+diff -qr "$sdk/Launcher" "$(dirname "$(dirname "$lib")")"
+codesign --verify --strict "$lib"
+if otool -L "$bin/Launcher" | grep -q MFXSwitch || otool -l "$bin/Launcher" | grep -q __mfxhost; then
+    echo "Launcher linked the runtime" >&2
+    exit 1
+fi
+swift build -c release --product Game
+swift build --product CGame
+expected=0
+if [[ $package == MFXSwitchFSR4 ]]; then expected=4; fi
+test "$("$bin/Game")" = "$expected"
+test "$("$(swift build --show-bin-path)/CGame")" = "$expected"
+echo "$package SwiftPM game and launcher passed"

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+// Packaged FSR4Mac through the public static runtime. Use an isolated home.
+#import <MetalFX/MetalFX.h>
+#import <objc/runtime.h>
+#include <dlfcn.h>
+#include <unistd.h>
+#include "MFXSwitchProvider.h"
+#include "../../tools/bench/bench_gpu.h"
+
+using namespace bench;
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        try {
+            require(argc == 4, "expected home, provider and test case");
+            bool bundled = !strcmp(argv[3], "bundled");
+            bool savedFull = !strcmp(argv[3], "full");
+            require(bundled || savedFull || !strcmp(argv[3], "default"), "unknown test case");
+            require([NSHomeDirectory().stringByResolvingSymlinksInPath isEqualToString:@(argv[1]).stringByResolvingSymlinksInPath], "isolated home required");
+            require(!getenv("FSR4_ROOT"), "legacy constructor activated in static game");
+            auto preference = [NSHomeDirectory() stringByAppendingPathComponent:
+                               @"Library/Application Support/fsr4-native-macos/override-mode"];
+            auto setMode = [&](NSString *value) {
+                require([value writeToFile:preference atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+                        "save mode");
+            };
+            // A bundled game ignores manager state. Test the provider with
+            // both an absent preference and an explicit Full selection.
+            if (bundled) setMode(@"system");
+            else if (savedFull) setMode(@"full");
+            else require(![NSFileManager.defaultManager fileExistsAtPath:preference], "expected fresh settings");
+            if (!bundled) {
+                // A provider library must not intercept or start manager IPC on dlopen.
+                auto factory = class_getInstanceMethod(MTLFXTemporalScalerDescriptor.class,
+                                                       @selector(newTemporalScalerWithDevice:));
+                IMP original = method_getImplementation(factory);
+                auto handle = dlopen(argv[2], RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
+                if (!handle) throw std::runtime_error(dlerror());
+                auto entry = (MFXSwitchProviderEntry)dlsym(handle, "mfxswitch_get_provider");
+                require(entry && !entry(1, "/") && !entry(2, nullptr), "ABI guards");
+                require(!dlsym(handle, "mfxswitch_get_api") && method_getImplementation(factory) == original,
+                        "provider installed a hook or exported the legacy API");
+            }
+            auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
+            auto records = [&] { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:NULL]; };
+            require(records().count == 0, "early activity");
+            MFXSwitchInitialize();
+            require(MFXSwitchGetModelCount() == 4 && records().count == (bundled ? 0 : 1), "registration");
+            require(MFXSwitchGetModelSource(0) == (bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider),
+                    "wrong initial implementation");
+            require(!getenv("FSR4_ROOT") && !getenv("FSR4_GLOBAL_MODE") && !getenv("FSR4_PROFILE"),
+                    "provider modified game environment");
+            id<MTLDevice> device;
+            auto queue = device_queue(device, (MTLGPUFamily)0, "Metal unavailable");
+            auto d = [MTLFXTemporalScalerDescriptor new];
+            d.inputWidth = 1280; d.inputHeight = 720;
+            d.outputWidth = 1920; d.outputHeight = 1080;
+            d.colorTextureFormat = d.outputTextureFormat = MTLPixelFormatRGBA16Float;
+            d.motionTextureFormat = MTLPixelFormatRG16Float;
+            d.depthTextureFormat = MTLPixelFormatR32Float;
+            d.autoExposureEnabled = NO;
+            auto scaler = [d newTemporalScalerWithDevice:device];
+            require(scaler != nil, "no temporal scaler");
+            auto in = inputs(device,1280,720,123,false);
+            auto td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:d.outputTextureFormat
+                         width:1920 height:1080 mipmapped:NO];
+            td.storageMode = MTLStorageModePrivate;
+            td.usage = scaler.outputTextureUsage | MTLTextureUsageShaderRead;
+            auto output = [device newTextureWithDescriptor:td];
+            auto draw = [&](bool reset = false) {
+                scaler.inputContentWidth = 1280; scaler.inputContentHeight = 720;
+                scaler.colorTexture = in.color; scaler.depthTexture = in.depth;
+                scaler.motionTexture = in.motion; scaler.outputTexture = output;
+                scaler.motionVectorScaleX = 1; scaler.motionVectorScaleY = 1;
+                scaler.preExposure = 1; scaler.reset = reset; scaler.depthReversed = YES;
+                auto cb = [queue commandBuffer];
+                [scaler encodeToCommandBuffer:cb];
+                commit_timed(cb);
+                return readback(queue,output,8,true);
+            };
+            auto initial = draw(true);
+            require(MFXSwitchSelectModel("system"), "system selection");
+            auto system = draw();
+            require(system != initial, "initial model fell back to system");
+            std::vector<std::vector<uint8_t>> results;
+            for (uint32_t i = 0; i < MFXSwitchGetModelCount(); ++i) {
+                auto model = MFXSwitchGetModel(i);
+                require(MFXSwitchSelectModel(model->identifier), "pin model");
+                auto pixels = draw();
+                require(pixels != system && pixels == draw(true), "fallback or stale state");
+                for (auto &prior : results) require(prior != pixels, "two model outputs matched");
+                results.push_back(std::move(pixels));
+                printf("%s passed\n", model->name);
+            }
+            require(results[savedFull ? 1 : 0] == initial, "expected saved Full or default Lite");
+            if (!bundled) {
+                setMode(@"lite");
+                usleep(300000);
+                require(draw(true) == results.back(), "manager overrode pin");
+                require(MFXSwitchSelectModel(nullptr) && draw() == results[0], "resume manager");
+                setMode(@"system");
+                usleep(300000);
+                require(draw() == system, "manager system selection");
+                auto path = [cache stringByAppendingPathComponent:records().firstObject];
+                NSData *record = [NSData dataWithContentsOfFile:path];
+                uint64_t fields[9] = {};
+                require(record.length == sizeof(fields), "activity record");
+                [record getBytes:fields length:sizeof(fields)];
+                require(fields[0] && fields[1] && !fields[3], "missing activity or fallback");
+            }
+            if ([MTLFXTemporalScalerDescriptor supportsMetal4FX:device]) {
+                auto compiler = [device newCompilerWithDescriptor:[MTL4CompilerDescriptor new] error:nil];
+                auto modern = [d newTemporalScalerWithDevice:device compiler:compiler];
+                require(modern != nil, "missing Metal 4 scaler");
+                auto residency = [device newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:nil];
+                for (id<MTLTexture> texture in @[in.color, in.depth, in.motion, output])
+                    [residency addAllocation:texture];
+                [residency commit];
+                Mtl4 m;
+                mtl4_open(m, device);
+                for (uint32_t i = 0; i < results.size(); ++i) {
+                    require(MFXSwitchSelectModel(MFXSwitchGetModel(i)->identifier), "Metal 4 selection");
+                    mtl4_encode(m, device, [&](id<MTL4CommandBuffer> buffer) {
+                        [buffer useResidencySet:residency];
+                        modern.inputContentWidth = 1280; modern.inputContentHeight = 720;
+                        modern.colorTexture = in.color; modern.depthTexture = in.depth;
+                        modern.motionTexture = in.motion; modern.outputTexture = output;
+                        modern.motionVectorScaleX = 1; modern.motionVectorScaleY = 1;
+                        modern.preExposure = 1; modern.depthReversed = YES;
+                        [modern encodeToCommandBuffer:buffer];
+                        return true;
+                    });
+                    require(readback(queue,output,8,true) == results[i], "Metal 4 output mismatch");
+                }
+                puts("All Metal 4 outputs matched classic Metal");
+            }
+            if (bundled) {
+                require(records().count == 0 && !getenv("FSR4_ROOT") && !getenv("FSR4_PROFILE"), "bundle IPC");
+                require(MFXSwitchSelectModel("mfx.amd.fsr.4.1.2") && draw(true) == results[0], "bundle pin");
+                auto provider = MFXSwitchInspectProvider(argv[2]);
+                require(provider && MFXSwitchLoadProvider(provider), "late provider");
+                MFXSwitchReleaseProviderInfo(provider);
+                require(MFXSwitchGetModelCount() == 6 && MFXSwitchGetModelSource(0) == MFXSwitchSourceProvider,
+                        "hybrid deduplication");
+                require(draw() == results[0], "late provider overrode explicit choice");
+                require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
+                require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
+                        draw() == results[1], "return to bundled Full");
+                puts("Bundled and hybrid runtime passed");
+            } else puts("FSR4Mac provider passed");
+        } catch (const std::exception &error) {
+            fprintf(stderr,"%s\n",error.what());
+            return 1;
+        }
+    }
+}

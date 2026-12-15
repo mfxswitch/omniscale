@@ -202,11 +202,8 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
     NSString *initializer=manifest[@"initializer"];
     if (sourceBundle_) initializer=ns(buildDir_+"/"+key+"/initializer.bin");
     if(![initializer isKindOfClass:NSString.class] || !initializer.isAbsolutePath) {error="missing FSR 4.1.2 initializer provenance";return nullptr;}
-    NSData *init=[NSData dataWithContentsOfFile:initializer];
-    if(init.length!=27392) {error="FSR 4.1.2 Lite initializer must be 27392 bytes";return nullptr;}
-    const std::string initializerHash=sha256_bytes(init.bytes,init.length);
-    NSString *expectedHash=ns(o.ultraPerformance?"4c57292d9963e82dec86134060eef0c2b66214cd1a31a9e9bc73739b5fe2d1d7"
-        :"4b9898da719dc2dca5dc45fd71dec5f80bdb9886a580fe3038af59efe637d55e");
+    const auto &resources=MFXSwitchFSR412;
+    NSString *expectedHash=ns(o.ultraPerformance?resources.ultraPerformance:resources.common);
     if(lossy && !o.ultraPerformance && tier<=2160) {
         auto receipt=json(root_+"/build/fsr412_lossy/import.json",error);
         if(!receipt) return nullptr;
@@ -217,10 +214,12 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
             error="unexpected Lite Lossy initializer receipt";return nullptr;
         }
     }
-    if(![expectedHash isKindOfClass:NSString.class] || ![expectedHash isEqual:ns(initializerHash)] ||
-       (manifest[@"initializer_sha256"] && ![manifest[@"initializer_sha256"] isEqual:ns(initializerHash)])) {
+    if(![expectedHash isKindOfClass:NSString.class] ||
+       (manifest[@"initializer_sha256"] && ![manifest[@"initializer_sha256"] isEqual:expectedHash])) {
         error="Lite initializer identity mismatch; reimport/rebuild this profile";return nullptr;
     }
+    NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,utf8(expectedHash));
+    if(!init) {error="missing or invalid FSR 4.1.2 Lite initializer "+utf8(expectedHash);return nullptr;}
     s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];
     if(!s->initializer) {error="cannot allocate FSR 4.1.2 initializer";return nullptr;}
     if(portable) {

@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-"""Package the direct live encoder for arm64 iOS hosts alongside NativeRuntime."""
+"""Package the static MetalFX runtime for arm64 iOS games alongside NativeRuntime."""
 import argparse
 import json
 from pathlib import Path
 import shutil
-import subprocess
-import tempfile
-
-ROOT = Path(__file__).resolve().parents[2]
-CXX = ["xcrun", "--sdk", "iphoneos", "clang++", "-target", "arm64-apple-ios26.0",
-       "-std=c++17", "-fobjc-arc", "-O2"]
 
 
 def package_resources(runtime, dest):
@@ -63,35 +57,11 @@ def package_resources(runtime, dest):
 
 
 def build(out, runtime=None):
+    from build_bundled import build_runtime
     out.mkdir()
+    build_runtime(out, ios=True)
     if runtime:
         package_resources(runtime, out / "Resources")
-    for header in ("live/fsr4_ios.h", "live/fsr4_live.h", "common/fsr4_input.h"):
-        dest = out / "include" / header
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / "src" / header, dest)
-    shutil.copyfile(ROOT / "src/live/ios/mfxswitch.h", out / "include/mfxswitch.h")
-    (out / "lib").mkdir()
-    with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp)
-        objects = []
-        for source in ("live/ios/mfxswitch.mm", "live/fsr4_ios.mm", "live/fsr4_live.mm", "fsr41x/fsr411_live.mm", "fsr41x/fsr412_live.mm"):
-            obj = scratch / Path(source).with_suffix(".o").name
-            subprocess.run([*CXX, "-Isrc", "-Isrc/common", "-Isrc/live/ios", "-Isrc/live", "-Isrc/fsr402",
-                            "-Isrc/fsr41x", "-c", "src/" + source, "-o", obj], cwd=ROOT, check=True)
-            objects.append(obj)
-        archive = out / "lib/libMFXSwitch.a"
-        subprocess.run(["xcrun", "libtool", "-static", "-o", archive, *objects], check=True)
-        # Link as a client would. Both weakly referenced encoders must survive dead stripping.
-        probe = scratch / "probe"
-        subprocess.run([*CXX, "-I", out / "include", "-x", "objective-c++", "-", "-x", "none",
-                        archive, "-framework", "Foundation", "-framework", "Metal", "-lz",
-                        "-Wl,-dead_strip", "-o", probe], check=True, text=True,
-                       input='#include "mfxswitch.h"\nint main() { auto api=mfxswitch_get_api(MFXSWITCH_ABI_V1); return api->encode(nullptr); }')
-        symbols = subprocess.check_output(["xcrun", "nm", "-U", probe], text=True)
-        for model in ("fsr411", "fsr412"):
-            if f"_{model}_encode_live_frame" not in symbols:
-                raise RuntimeError(f"Missing {model} encoder in linked iOS executable")
 
 
 if __name__ == "__main__":

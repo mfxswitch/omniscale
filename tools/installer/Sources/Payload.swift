@@ -17,8 +17,10 @@ enum Payload {
 
     static func bundled(in bundle: Bundle = .main) -> BundledPayload? {
         guard let tools = bundle.resourceURL?.appendingPathComponent("CrossOver"),
-              FileManager.default.fileExists(atPath: tools.appendingPathComponent("FSR4 Panel.app").path),
+              FileManager.default.fileExists(atPath: tools.appendingPathComponent("dlopen_test").path),
+              FileManager.default.isReadableFile(atPath: bundle.bundleURL.appendingPathComponent("Contents/Frameworks/libMFXSwitchRuntime.dylib").path),
               let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return nil }
-        return BundledPayload(version: "v" + version, tools: tools)
+        let release = bundle.object(forInfoDictionaryKey: "FSR4ReleaseVersion") as? String ?? version
+        return BundledPayload(version: "v" + release, tools: tools)
     }
 }

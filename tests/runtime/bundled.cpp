@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+#include "MFXSwitchRuntime.h"
+#include <cassert>
+#include <cstring>
+
+int main(int argc, char **) {
+    MFXSwitchInitializeWithoutProvider();
+    if (argc == 1) {
+        assert(!MFXSwitchGetModelCount());
+        assert(!MFXSwitchSelectModel("mfx.amd.fsr.4.1.1"));
+        assert(MFXSwitchSelectModel("system"));
+        return 0;
+    }
+    assert(MFXSwitchGetModelCount() == 4);
+    assert(MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 0);
+    assert(!strcmp(MFXSwitchGetModel(0)->identifier, "mfx.amd.fsr.4.1.2"));
+    assert(MFXSwitchSelectModel("int8-lite-lossy"));
+    assert(MFXSwitchGetModelSource(2) == MFXSwitchSourceBundled);
+}
