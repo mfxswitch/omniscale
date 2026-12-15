@@ -34,7 +34,10 @@ if let model = MFXSwitchGetModel(0)?.pointee {
 }
 precondition(MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM))
 precondition(MFXSwitchSelectModel(nil))
-print(MFXSwitchGetModelCount())
+for index in 0..<MFXSwitchGetModelCount() {
+    let model = MFXSwitchGetModel(index)!.pointee
+    print(String(cString: model.identifier), String(cString: model.name))
+}
 SWIFT
 cat > Sources/CGame/main.c <<'C'
 #include <MFXSwitchRuntime.h>
@@ -49,8 +52,17 @@ int main(void) {
 C
 cat > Sources/Launcher/main.swift <<'SWIFT'
 import MFXSwitchLauncher
-guard let url = MFXSwitchLauncher.runtimeURL else { fatalError("Missing runtime") }
-print(url.path)
+import MachO
+if CommandLine.arguments.count > 1 {
+    for model in MFXSwitchLauncher.bundledModels { print(model.id, model.name) }
+    for index in 0..<_dyld_image_count() {
+        let path = String(cString: _dyld_get_image_name(index))
+        precondition(!path.contains("libMFXSwitch"))
+    }
+} else {
+    guard let url = MFXSwitchLauncher.runtimeURL else { fatalError("Missing runtime") }
+    print(url.path)
+}
 SWIFT
 swift build -c release --product Launcher
 bin="$(swift build -c release --show-bin-path)"
@@ -65,6 +77,9 @@ swift build -c release --product Game
 swift build --product CGame
 expected=0
 if [[ $package == MFXSwitchRuntimeBundled ]]; then expected=2; fi
-test "$("$bin/Game")" = "$expected"
+"$bin/Game" > game-models
+"$bin/Launcher" models > launcher-models
+diff -u game-models launcher-models
+test "$(wc -l < launcher-models)" -eq "$expected"
 test "$("$(swift build --show-bin-path)/CGame")" = "$expected"
 echo "$package SwiftPM game and launcher passed"

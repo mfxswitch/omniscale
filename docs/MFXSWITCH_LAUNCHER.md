@@ -19,9 +19,10 @@ Extract the `MFXSwitchRuntimeBundled` SDK archive and add the folder containing 
 import MFXSwitchLauncher
 
 let runtime = MFXSwitchLauncher.runtimeURL
+let models = MFXSwitchLauncher.bundledModels
 ```
 
-`MFXSwitchLauncher.runtimeURL` gives your launcher app the file URL of the packaged dylib, or `nil` if the file is missing. Pass `runtime` to the launch function below. For manual packaging, ship `Launcher/lib` and `Launcher/Resources` together and use the URL of `Launcher/lib/libMFXSwitchRuntime.dylib`.
+`MFXSwitchLauncher.runtimeURL` gives your launcher app the file URL of the packaged dylib, or `nil` if the file is missing. Pass `runtime` to the launch function below. For a fallback picker, display each model’s `name` and use its `id` for `MFXSWITCH_BUNDLED_DEFAULT`. The list comes from the package without loading the runtime or a provider. It’s empty in the model-free SDK. For manual packaging, ship `Launcher/lib` and `Launcher/Resources` together and use the URL of `Launcher/lib/libMFXSwitchRuntime.dylib`.
 
 ## Inject the runtime
 

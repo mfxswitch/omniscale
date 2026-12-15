@@ -14,6 +14,7 @@ Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles li
 For a launcher, select only the `MFXSwitchLauncher` product. Use `import MFXSwitchLauncher`
 and pass `MFXSwitchLauncher.runtimeURL` to your launch code. The URL points to the injectable
 dylib inside the package resource bundle. Keep the bundle intact.
+`MFXSwitchLauncher.bundledModels` returns an empty array in this package.
 
 ## Manual linking on macOS or iOS
 

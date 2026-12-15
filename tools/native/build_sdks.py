@@ -27,8 +27,16 @@ def pack(folder, out):
 def swift_package(folder, *, bundled):
     """Make the macOS download usable as a standalone Swift package."""
     templates = ROOT / "sdk/SwiftPM"
-    for source in ("Runtime.m", "Launcher.swift"):
-        copy(templates / source, folder / source)
+    copy(templates / "Runtime.m", folder / "Runtime.m")
+    launcher = (templates / "Launcher.swift").read_text()
+    models = ""
+    if bundled:
+        with tempfile.TemporaryDirectory() as tmp:
+            generator = Path(tmp) / "launcher-models"
+            subprocess.run(["xcrun", "clang++", "-std=c++17", templates / "LauncherModels.cpp",
+                            "-o", generator], check=True)
+            models = subprocess.check_output([generator], text=True)
+    (folder / "Launcher.swift").write_text(launcher.replace("        // @BUNDLED_MODELS@\n", models))
     # Explicitly expose the game API. The manual SDK also contains provider headers.
     (folder / "macOS/include/module.modulemap").write_text(
         'module MFXSwitchRuntime {\n  header "MFXSwitchRuntime.h"\n  export *\n}\n')
