@@ -39,7 +39,6 @@ struct ContentView: View {
             Form {
                 NotProtonSection(plugin: plugin)
                 HookActivitySection(activity: activity)
-                librarySection
                 if overrides.canMakeDefault {
                     Section("MFXSwitch") {
                         HStack(spacing: 12) {
@@ -59,6 +58,7 @@ struct ContentView: View {
                     Text("The default path is occupied by a file or folder. It will be left alone.")
                 }
                 if let failure = overrides.failure { Text(failure).foregroundStyle(.red) }
+                librarySection
             }
             .formStyle(.grouped)
         }
