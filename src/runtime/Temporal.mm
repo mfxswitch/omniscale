@@ -82,7 +82,7 @@ struct DenoisedStream {
         if (next) {
             MFXSwitchDenoisedFrame frame = {
                 sizeof(frame), (__bridge void *)descriptor, (__bridge void *)scaler,
-                (__bridge void *)buffer, metal4, bool(!active || scaler.shouldResetHistory)
+                (__bridge void *)buffer, metal4, bool(!active || scaler.shouldResetHistory), {}
             };
             active = next;
             if (next->encode(&frame, &state)) return;

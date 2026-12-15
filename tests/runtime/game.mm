@@ -34,6 +34,8 @@ static const MFXSwitchInterpolationAPI fg = {
     offsetof(MFXSwitchInterpolationAPI, observeSystem), [] { return multiplier; },
     [](const MFXSwitchInterpolationFrame *frame, void **state) {
         assert(frame->device && frame->interpolator && !frame->metal4);
+        assert(frame->structSize == sizeof(*frame));
+        for (auto byte : frame->reserved) assert(byte == 0);
         assert(frame->reset == !*state);
         *state = &result;
         if (rejectFrame) return MFXSwitchUseSystem;
@@ -103,6 +105,8 @@ static void testDenoising(const MFXSwitchProviderInfo *info, bool hybrid) {
     static const MFXSwitchDenoisingAPI dn = {
         sizeof(dn), [](const MFXSwitchDenoisedFrame *frame, void **state) {
             assert(frame->reset == !*state);
+            assert(frame->structSize == sizeof(*frame));
+            for (auto byte : frame->reserved) assert(byte == 0);
             result = 50;
             *state = &result;
             return true;
@@ -206,11 +210,16 @@ int main(int argc, char **argv) {
             testInterpolation(info);
         } else if (mode("abi3")) {
             MFXSwitchInitialize();
-            assert(MFXSwitchGetModelCount() == 2);
+            assert(MFXSwitchGetModelCount() == 3);
             auto first = MFXSwitchGetModel(0), second = MFXSwitchGetModel(1);
             assert(first->structSize == sizeof(*first) && second->structSize == sizeof(*second));
             assert(!strcmp(first->identifier, "short") && !first->derivedFrom);
             assert(!strcmp(second->identifier, "long") && !strcmp(second->derivedFrom, "mfx.amd.fsr.4.1.1"));
+            auto third = MFXSwitchGetModel(2);
+            assert(!strcmp(third->identifier, "partial") && !third->derivedFrom);
+            auto d = [MTLFXTemporalScalerDescriptor new];
+            auto scaler = (TestScaler *)[d newTemporalScalerWithDevice:(id)d];
+            assert(draw(scaler) == 0 && draw(scaler) == -2); // Frozen callback, then fallback.
         } else if (mode("default")) {
             MFXSwitchInitialize();
             assert(MFXSwitchGetModelCount() == 2 && getenv("MFX_TEST_LOADED"));

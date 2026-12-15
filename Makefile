@@ -461,7 +461,7 @@ $(MFX_RUNTIME_SDK)/obj/Interpolation.o: hook/extra_presentation.h
 $(MFX_RUNTIME_SDK)/obj/%.o: src/runtime/%.mm src/runtime/Attach.h src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) Makefile
 	mkdir -p $(@D)
 	$(CXX) $(MFX_RUNTIME_FLAGS) -fobjc-arc -c $< -o $@
-$(MFX_RUNTIME_SDK)/obj/Runtime.o: src/runtime/Runtime.cpp src/common/mfxswitch_resources.h src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) Makefile
+$(MFX_RUNTIME_SDK)/obj/Runtime.o: src/runtime/Runtime.cpp src/runtime/ABI3Layout.h src/common/mfxswitch_resources.h src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) Makefile
 	mkdir -p $(@D)
 	$(CXX) $(MFX_RUNTIME_FLAGS) -c $< -o $@
 $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a: $(MFX_RUNTIME_OBJECTS)
@@ -471,8 +471,12 @@ $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a: $(MFX_RUNTIME_OBJECTS)
 
 .PHONY: mfxswitch-runtime test-mfxswitch-runtime
 mfxswitch-runtime: $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a
-test-mfxswitch-runtime: mfxswitch-runtime
+test-mfxswitch-runtime: mfxswitch-runtime test-mfxswitch-abi
 	bash tests/runtime/test.sh $(MFX_RUNTIME_SDK)
+
+.PHONY: test-mfxswitch-abi
+test-mfxswitch-abi:
+	bash tests/runtime/layout.sh
 
 .PHONY: test-mfxswitch-runtime-gpu
 test-mfxswitch-runtime-gpu: mfxswitch-runtime
@@ -489,7 +493,7 @@ MFX_PROVIDER_FLAGS := -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_
     -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
 
-$(MFX_PROVIDER_LIB): $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
+$(MFX_PROVIDER_LIB): src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
     src/live/mfxswitch_models.h src/live/fsr4_live.h src/live/fsr4_live_common.h \
     src/live/fsr411_capture_io.h src/fsr41x/fsr412_runtime.h hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
     hook/fsr4_activity.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
@@ -509,7 +513,7 @@ mfxswitch-bundled:
 	python3 tools/native/build_bundled.py build/MFXSwitchBundled
 
 MFX_LAUNCHER := build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib
-$(MFX_LAUNCHER): src/runtime/Launcher.mm src/runtime/Runtime.cpp src/common/mfxswitch_resources.h $(filter-out %/Runtime.o,$(MFX_RUNTIME_OBJECTS)) $(MFX_RUNTIME_HEADERS) src/runtime/RuntimeInternal.h Makefile
+$(MFX_LAUNCHER): src/runtime/ABI3Layout.h src/runtime/Launcher.mm src/runtime/Runtime.cpp src/common/mfxswitch_resources.h $(filter-out %/Runtime.o,$(MFX_RUNTIME_OBJECTS)) $(MFX_RUNTIME_HEADERS) src/runtime/RuntimeInternal.h Makefile
 	mkdir -p $(@D)
 	$(CXX) $(MFX_RUNTIME_FLAGS) -DMFXSWITCH_LAUNCHER=1 -fobjc-arc -dynamiclib \
 	    $(filter %.o,$^) src/runtime/Runtime.cpp src/runtime/Launcher.mm $(FRAMEWORKS) -framework MetalFX -framework Security \

@@ -78,7 +78,7 @@ struct Stream {
             if (mode == 3) ensurePresentHooks(device, buffer);
             MFXSwitchInterpolationFrame frame = {
                 sizeof(frame), (__bridge void *)device, (__bridge void *)fg, (__bridge void *)buffer,
-                metal4, distortion, bool(!active || fg.shouldResetHistory), mode == 3
+                metal4, distortion, bool(!active || fg.shouldResetHistory), mode == 3, {}
             };
             active = api;
             result = api->encode(&frame, &state);

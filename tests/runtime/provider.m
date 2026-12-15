@@ -14,7 +14,7 @@ static const MFXSwitchModel *getModel(uint32_t index) {
 
 static uint32_t current(void) { return getenv("MFX_TEST_SYSTEM") ? UINT32_MAX : 1; }
 static bool encode(uint32_t model, const MFXSwitchTemporalFrame *frame, void **state) {
-    assert(frame->structSize >= sizeof(*frame) && frame->descriptor && frame->scaler);
+    assert(frame->structSize >= MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, reset) && frame->descriptor && frame->scaler);
     int *output = (int *)[(NSValue *)frame->commandBuffer pointerValue];
     *output = 100 + model + 10 * frame->reset + 20 * frame->metal4;
     if (!*state) *state = malloc(1);
@@ -22,7 +22,7 @@ static bool encode(uint32_t model, const MFXSwitchTemporalFrame *frame, void **s
 }
 
 static bool denoise(const MFXSwitchDenoisedFrame *frame, void **state) {
-    assert(frame->structSize >= sizeof(*frame) && frame->descriptor && frame->scaler);
+    assert(frame->structSize >= MFXSWITCH_FIELD_END(MFXSwitchDenoisedFrame, reset) && frame->descriptor && frame->scaler);
     int *output = (int *)[(NSValue *)frame->commandBuffer pointerValue];
     *output = 200 + 10 * frame->reset + 20 * frame->metal4;
     if (!*state) *state = malloc(1);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "RuntimeInternal.h"
+#include "ABI3Layout.h"
 #include <initializer_list>
 #include <cstring>
 #include <atomic>

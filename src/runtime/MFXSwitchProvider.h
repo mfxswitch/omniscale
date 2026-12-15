@@ -9,8 +9,11 @@ extern "C" {
 
 #define MFXSWITCH_PROVIDER_ABI 3u
 
-// Set structSize to sizeof(your record). Extend records only by appending
-// fields. Check the last field you need before reading an incoming frame.
+// Set structSize to sizeof(your record). Check through the last field you
+// need before reading. Treat absent optional fields as zero. Reserved bytes
+// are written as zero and ignored by readers (including older senders' padding).
+// Preserve all published fields and start extensions at or beyond the previous
+// sizeof, never in padding. Incompatible changes require a new ABI version.
 #define MFXSWITCH_FIELD_END(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 
 // Optional default-only route for manager modes outside the public catalog.
@@ -45,6 +48,7 @@ typedef struct MFXSwitchInterpolationFrame {
     // Borrowed for this call only. Never retain the interpolator.
     void *device, *interpolator, *commandBuffer;
     bool metal4, distortion, reset, extraPresentation;
+    uint8_t reserved[4];
 } MFXSwitchInterpolationFrame;
 
 typedef enum MFXSwitchInterpolationResult {
@@ -72,6 +76,7 @@ typedef struct MFXSwitchDenoisedFrame {
     uint32_t structSize;
     void *descriptor, *scaler, *commandBuffer;
     bool metal4, reset;
+    uint8_t reserved[6];
 } MFXSwitchDenoisedFrame;
 
 typedef struct MFXSwitchDenoisingAPI {
