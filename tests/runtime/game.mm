@@ -148,10 +148,11 @@ static void testDenoising(const MFXSwitchProviderInfo *info, bool hybrid) {
 }
 
 static const MFXSwitchModel local[] = {
-    {"mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {"local", "Only bundled", nullptr}
+    {"mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {"local", "Only bundled", nullptr},
+    {"custom", "Bundled variant", nullptr}
 };
 static const MFXSwitchProviderAPI bundled = {
-    sizeof(bundled), MFXSWITCH_PROVIDER_ABI, local, 2, []() -> uint32_t { return 0; },
+    sizeof(bundled), MFXSWITCH_PROVIDER_ABI, local, 3, []() -> uint32_t { return 0; },
     [](uint32_t i, const MFXSwitchTemporalFrame *frame, void **state) {
         result = 1 + i + 10 * frame->reset;
         *state = &result;
@@ -228,7 +229,7 @@ int main(int argc, char **argv) {
             MFXSwitchInitializeWithoutProvider();
             MFXSwitchInitialize();
             assert(!MFXSwitchRegisterBundledModels(&bundled));
-            assert(!getenv("MFX_TEST_LOADED") && MFXSwitchGetModelCount() == 2);
+            assert(!getenv("MFX_TEST_LOADED") && MFXSwitchGetModelCount() == 3);
             MTLFXTemporalScalerDescriptor *d = [MTLFXTemporalScalerDescriptor new];
             TestScaler *s = (TestScaler *)[d newTemporalScalerWithDevice:(id)d];
             assert(draw(s) == 11 && draw(s) == 1);
@@ -239,6 +240,11 @@ int main(int argc, char **argv) {
             assert(MFXSwitchLoadProvider(info) && !MFXSwitchLoadProvider(MFXSwitchGetProvider(list, 1)));
             assert(MFXSwitchGetModelCount() == 3 && !MFXSwitchGetModel(3));
             assert(MFXSwitchGetModelSource(0) == MFXSwitchSourceProvider);
+            assert(MFXSwitchGetModelSource(1) == MFXSwitchSourceProvider);
+            assert(!strcmp(MFXSwitchGetModel(1)->name, "External variant"));
+            assert(MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 2);
+            assert(MFXSwitchGetModelCountEx(MFXSwitchSourceBundled) == 3);
+            assert(!strcmp(MFXSwitchGetModelEx(MFXSwitchSourceBundled, 2)->name, "Bundled variant"));
             assert(MFXSwitchGetModelSource(2) == MFXSwitchSourceBundled);
             assert(!strcmp(MFXSwitchGetModel(0)->name, "External Full"));
             assert(!strcmp(MFXSwitchGetModelEx(MFXSwitchSourceBundled, 0)->name, "Bundled Full"));
@@ -255,7 +261,11 @@ int main(int argc, char **argv) {
             assert(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") && draw(s) == 11);
             s = nil;
             assert(releases == 4);
+            assert(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "custom"));
+            TestScaler *variant = [d newTemporalScalerWithDevice:(id)d];
+            assert(draw(variant) == 13);
             assert(MFXSwitchSelectModel("custom"));
+            assert(draw(variant) == 111);
             TestScaler *four = (TestScaler *)[d newTemporalScalerWithDevice:(id)d compiler:(id)d];
             assert(draw(four) == 131 && draw(four) == 121);
         }

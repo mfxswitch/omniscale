@@ -23,7 +23,8 @@ typedef struct MFXSwitchModel {
 // the default provider. iOS uses only the bundled implementation.
 void MFXSwitchInitialize(void);
 
-// Borrowed process-lifetime entries. Enumerate again after loading a provider.
+// One entry per exact ID, provider first. Enumerate again after loading a provider.
+// Entries are borrowed for the lifetime of the process.
 uint32_t MFXSwitchGetModelCount(void);
 const MFXSwitchModel *MFXSwitchGetModel(uint32_t index);
 // NULL follows the provider (otherwise bundled default), "system" uses MetalFX.
@@ -36,6 +37,7 @@ typedef enum MFXSwitchSource {
 
 // Source of a combined catalog entry, or Automatic for an invalid index.
 MFXSwitchSource MFXSwitchGetModelSource(uint32_t index);
+// Provider and Bundled each expose their complete catalog, including duplicate IDs across sources.
 uint32_t MFXSwitchGetModelCountEx(MFXSwitchSource source);
 const MFXSwitchModel *MFXSwitchGetModelEx(MFXSwitchSource source, uint32_t index);
 // Pin an implementation for duplicate IDs. NULL and "system" require Automatic.

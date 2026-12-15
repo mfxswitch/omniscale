@@ -139,9 +139,15 @@ int main(int argc, char **argv) {
                 auto provider = MFXSwitchInspectProvider(argv[2]);
                 require(provider && MFXSwitchLoadProvider(provider), "late provider");
                 MFXSwitchReleaseProviderInfo(provider);
-                require(MFXSwitchGetModelCount() == 5 && MFXSwitchGetModelSource(0) == MFXSwitchSourceProvider,
-                        "hybrid deduplication");
+                require(MFXSwitchGetModelCount() == 4 && MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 4 &&
+                        MFXSwitchGetModelCountEx(MFXSwitchSourceBundled) == 2, "hybrid deduplication");
+                for (uint32_t i = 0; i < 4; ++i)
+                    require(MFXSwitchGetModel(i) == MFXSwitchGetModelEx(MFXSwitchSourceProvider, i),
+                            "provider precedence");
                 require(draw() == results[0], "late provider overrode explicit choice");
+                require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "lossy2") && draw(true) == results[1],
+                        "bundled Full RG");
+                require(MFXSwitchSelectModel("lossy2") && draw(true) == results[1], "provider Full RG");
                 require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");

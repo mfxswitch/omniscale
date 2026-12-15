@@ -70,8 +70,8 @@ void rebuild() {
         if (!api) continue;
         for (uint32_t i = 0; i < api->modelCount; ++i) {
             std::string_view id = api->models[i].identifier;
-            // Only assigned IDs have equivalent meanings across providers.
-            if (!knownModel(id) || seen.insert(id).second) h.catalog.push_back({api, i});
+            // Provider entries win every exact ID collision in the combined picker.
+            if (seen.insert(id).second) h.catalog.push_back({api, i});
         }
     }
     MFXSwitchSelectModelEx(h.source, h.choice);
