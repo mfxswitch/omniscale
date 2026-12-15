@@ -699,13 +699,27 @@ do {
     let alternative = scratch.appendingPathComponent("User alternative")
     write(#"{"schemaVersion":2,"id":"example.user","name":"User","overrides":["temporal-upscaling"]}"#,
           alternative.appendingPathComponent("manifest.json"))
-    // Build a real ad hoc library so a regular file cannot pass for a provider.
+    // Both fixtures would abort if the manager loaded them to inspect exports.
     let fixture = scratch.appendingPathComponent("fixture.dylib")
-    let compiler = Process()
-    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-    compiler.arguments = ["clang", "-dynamiclib", "-x", "c", "/dev/null", "-o", fixture.path]
-    try compiler.run()
-    compiler.waitUntilExit()
+    let unrelated = scratch.appendingPathComponent("unrelated.dylib")
+    let source = scratch.appendingPathComponent("fixture.c")
+    write("""
+        __attribute__((constructor)) static void onLoad(void) { __builtin_abort(); }
+        void mfxswitch_get_provider_extra(void) {}
+        void mfxswitch_get_version(void) {}
+        #ifdef PROVIDER
+        const void *mfxswitch_get_provider(unsigned abi, const char *path) { return 0; }
+        #endif
+        """, source)
+    for output in [fixture, unrelated] {
+        let compiler = Process()
+        compiler.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        compiler.arguments = ["clang", "-dynamiclib", source.path, "-o", output.path]
+            + (output == fixture ? ["-DPROVIDER"] : [])
+        try compiler.run()
+        compiler.waitUntilExit()
+        check(compiler.terminationStatus == 0, "compile provider fixture")
+    }
     func copyLibrary(to folder: URL) throws {
         let lib = folder.appendingPathComponent("lib/libMFXSwitchProvider.dylib")
         try fm.createDirectory(at: lib.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -841,6 +855,14 @@ do {
           invalidRoot.appendingPathComponent("manifest.json"))
     write("not a dylib", invalidRoot.appendingPathComponent("lib/libMFXSwitchProvider.dylib"))
     try fm.createSymbolicLink(at: providers.appendingPathComponent("org.bad"), withDestinationURL: invalidRoot)
+    let wrongAPI = scratch.appendingPathComponent("Unrelated Library")
+    write(#"{"schemaVersion":2,"id":"org.unrelated","name":"Unrelated","overrides":["temporal-upscaling"]}"#,
+          wrongAPI.appendingPathComponent("manifest.json"))
+    try fm.createDirectory(at: wrongAPI.appendingPathComponent("lib"), withIntermediateDirectories: true)
+    try fm.copyItem(at: unrelated, to: wrongAPI.appendingPathComponent("lib/libMFXSwitchProvider.dylib"))
+    try fm.createSymbolicLink(at: providers.appendingPathComponent("org.unrelated"), withDestinationURL: wrongAPI)
+    let noReplacement = try fsr.replacementProvider { _ in true }
+    check(noReplacement == nil, "reject a dylib exporting only a similarly named symbol")
     let linked = scratch.appendingPathComponent("Model App")
     let older = providers.appendingPathComponent("org.example.older")
     let olderRoot = scratch.appendingPathComponent("Older Model App")

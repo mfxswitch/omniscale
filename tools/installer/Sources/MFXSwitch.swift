@@ -185,13 +185,81 @@ final class MFXSwitch {
         let overrides: [String]
     }
 
-    // Check the library without loading provider code into the manager.
-    private static func isDylib(_ library: URL) -> Bool {
-        var dylib = false
-        let result = macho_best_slice(library.path) { header, _, _ in
-            dylib = header.pointee.filetype == MH_DYLIB
+    // Inspect the native slice without running a candidate's dylib initializers.
+    private static func isProviderLibrary(_ library: URL) -> Bool {
+        var found = false
+        let result = macho_best_slice(library.path) { header, _, size in
+            guard header.pointee.filetype == MH_DYLIB, header.pointee.magic == MH_MAGIC_64 else { return }
+            let bytes = UnsafeRawBufferPointer(start: header, count: size)
+            var offset = MemoryLayout<mach_header_64>.size
+            let end = offset + Int(header.pointee.sizeofcmds)
+            guard end <= size else { return }
+            for _ in 0..<header.pointee.ncmds {
+                guard end - offset >= MemoryLayout<load_command>.size else { return }
+                let command = bytes.loadUnaligned(fromByteOffset: offset, as: load_command.self)
+                let length = Int(command.cmdsize)
+                guard length >= MemoryLayout<load_command>.size, length <= end - offset else { return }
+                let start, count: Int
+                switch command.cmd {
+                case LC_DYLD_EXPORTS_TRIE:
+                    guard length >= MemoryLayout<linkedit_data_command>.size else { return }
+                    let trie = bytes.loadUnaligned(fromByteOffset: offset, as: linkedit_data_command.self)
+                    start = Int(trie.dataoff)
+                    count = Int(trie.datasize)
+                case UInt32(LC_DYLD_INFO), LC_DYLD_INFO_ONLY:
+                    guard length >= MemoryLayout<dyld_info_command>.size else { return }
+                    let info = bytes.loadUnaligned(fromByteOffset: offset, as: dyld_info_command.self)
+                    start = Int(info.export_off)
+                    count = Int(info.export_size)
+                default:
+                    offset += length
+                    continue
+                }
+                guard count <= size - start else { return }
+                found = exportsProviderEntry(UnsafeRawBufferPointer(rebasing: bytes[start..<(start + count)]))
+                return
+            }
         }
-        return result == 0 && dylib
+        return result == 0 && found
+    }
+
+    // Follow only the matching edges of dyld's export trie. Each edge must
+    // consume part of the name, so malformed cycles cannot loop indefinitely.
+    private static func exportsProviderEntry(_ trie: UnsafeRawBufferPointer) -> Bool {
+        var name = "_mfxswitch_get_provider".utf8[...]
+        var cursor = 0
+        // The trie size and all offsets fit in 32 bits.
+        func readULEB() -> Int? {
+            var value = 0
+            for shift in stride(from: 0, through: 28, by: 7) {
+                guard cursor < trie.count else { return nil }
+                let byte = trie[cursor]
+                cursor += 1
+                value |= Int(byte & 0x7f) << shift
+                if byte < 0x80 { return value }
+            }
+            return nil
+        }
+        nodes: while let terminal = readULEB(), terminal <= trie.count - cursor {
+            if name.isEmpty { return terminal > 0 }
+            cursor += terminal
+            guard cursor < trie.count else { return false }
+            let children = trie[cursor]
+            cursor += 1
+            for _ in 0..<children {
+                guard let end = trie[cursor...].firstIndex(of: 0), end > cursor else { return false }
+                let edge = trie[cursor..<end]
+                cursor = end + 1
+                guard let next = readULEB() else { return false }
+                if name.starts(with: edge) {
+                    name = name.dropFirst(edge.count)
+                    cursor = next
+                    continue nodes
+                }
+            }
+            return false
+        }
+        return false
     }
 
     static func hasPublisherSignature(_ library: URL) -> Bool {
@@ -215,7 +283,7 @@ final class MFXSwitch {
             guard id != self.id, lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK else { continue }
             let folder = url.resolvingSymlinksInPath()
             let metadata = folder.appendingPathComponent("manifest.json")
-            guard let library = Self.library(in: folder), Self.isDylib(library),
+            guard let library = Self.library(in: folder), Self.isProviderLibrary(library),
                   (try? metadata.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                   let data = try? Data(contentsOf: metadata),
                   let manifest = try? JSONDecoder().decode(Manifest.self, from: data),

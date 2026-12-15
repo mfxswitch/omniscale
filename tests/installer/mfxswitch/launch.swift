@@ -101,5 +101,22 @@ import Foundation
             precondition(output == expected)
         }
         print("Registered runtime, direct, Steam and NotProton launches matched for Lite, Full and system MetalFX")
+
+        // A launcher renamed to look like a provider must not inherit the default.
+        let other = home.appendingPathComponent("Other")
+        let binary = other.appendingPathComponent("lib/libMFXSwitchProvider.dylib")
+        try fm.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let manifest = #"{"schemaVersion":2,"id":"org.test.other","name":"Other","overrides":["temporal-upscaling"]}"#
+        try Data(manifest.utf8).write(to: other.appendingPathComponent("manifest.json"))
+        try fm.copyItem(at: launch.runtime, to: binary)
+        try fm.createSymbolicLink(at: registry.appendingPathComponent("providers/org.test.other"), withDestinationURL: other)
+        try manager.unregister()
+        precondition(manager.current == .missing)
+        try manager.registerAtLaunch()
+        try fm.removeItem(at: binary)
+        try fm.copyItem(at: contents.appendingPathComponent("Frameworks/libMFXSwitchProvider.dylib"), to: binary)
+        try manager.unregister()
+        precondition(manager.current == .other("providers/org.test.other"))
+        print("Replacement selection rejected the launcher and accepted the provider")
     }
 }
