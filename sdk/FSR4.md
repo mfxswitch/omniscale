@@ -1,6 +1,6 @@
 # MFXSwitch v2 with bundled FSR 4
 
-The static runtime includes Full, Lite and their reduced-grid variants. The injected runtime and both static builds share the assets under `Launcher/Resources`. Preserve all subdirectories and shader sources.
+The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite RG are available through the installed FSR4Mac provider on macOS. The injected runtime and both static builds share the assets under `Launcher/Resources`. Preserve all subdirectories and shader sources.
 
 ## Swift Package Manager on macOS
 
@@ -19,7 +19,7 @@ dylib inside the package resource bundle. Keep the bundle intact.
 2. Copy `Launcher/Resources` into the main bundle's resources as `MFXSwitch`. Verify that `MFXSwitch/Graphs/runtime-msl-v1` exists.
 3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` once before creating MetalFX objects. Continue using ordinary MetalFX calls.
 
-macOS follows the registered provider when available and defaults to bundled Lite otherwise. Use `MFXSwitchInitializeWithoutProvider()` instead for bundled-only testing. iOS defaults to Lite RG and never loads external providers.
+macOS follows the registered provider when available and defaults to bundled Full otherwise. Use `MFXSwitchInitializeWithoutProvider()` instead for bundled-only testing. iOS defaults to Full RG and never loads external providers.
 
 ## Mac launchers
 

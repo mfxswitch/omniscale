@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
-sdk=build/MFXSwitchBundled
+sdk="${2:-build/MFXSwitchBundled}"
 provider="$app/Contents/Resources/MFXSwitch"
 mkdir -p "$home/Library/Application Support/fsr4-native-macos"
 clang++ -std=c++17 -O2 -I"$sdk/include" tests/runtime/bundled.cpp \

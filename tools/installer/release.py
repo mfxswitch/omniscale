@@ -112,9 +112,11 @@ def check_sdk_payloads(stage, resources):
         runtime = "libMFXSwitchRuntime.dylib"
         if archive.read(f"MFXSwitchRuntime/Launcher/lib/{runtime}") != (resources / "MFXSwitch/lib" / runtime).read_bytes():
             raise ValueError("SDK and registered launcher differ")
-    with zipfile.ZipFile(stage / "MFXSwitchFSR4.zip") as archive:
-        for source, folder in (("iOS/Resources", "Launcher/Resources"), ("Notices", "Notices")):
-            root = resources / "MFXSwitch" / source
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(stage / "MFXSwitchFSR4.zip") as archive:
+        notices = Path(tmp) / "Notices"
+        installer.write_notices(notices)
+        for root, folder in ((resources / "MFXSwitch/iOS/Resources", "Launcher/Resources"),
+                             (notices, "Notices")):
             prefix = f"MFXSwitchFSR4/{folder}/"
             files = {prefix + str(p.relative_to(root)): p for p in root.rglob("*") if p.is_file()}
             packaged = {n for n in archive.namelist() if n.startswith(prefix) and not n.endswith("/")}
@@ -122,7 +124,7 @@ def check_sdk_payloads(stage, resources):
                 raise ValueError(f"Unexpected SDK files in {folder}")
             for name, path in files.items():
                 if archive.read(name) != path.read_bytes():
-                    raise ValueError(f"SDK file differs from manager at {name}")
+                    raise ValueError(f"Unexpected SDK content at {name}")
 
 
 def build_sdks(stage, resources):
@@ -130,7 +132,7 @@ def build_sdks(stage, resources):
     run(sys.executable, ROOT / "tools/native/build_sdks.py", "--out", stage,
         "--runtime", resources / "NativeRuntime")
     check_sdk_payloads(stage, resources)
-    run("bash", "tests/runtime/sdks.sh", "--bundled", stage)
+    run("bash", "tests/runtime/sdks.sh", "--bundled", stage, resources.parent.parent)
 
 
 def stage_artifacts(version, stage, dmg):

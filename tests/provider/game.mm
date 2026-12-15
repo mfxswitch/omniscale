@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
             auto records = [&] { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:NULL]; };
             require(records().count == 0, "early activity");
             MFXSwitchInitialize();
-            require(MFXSwitchGetModelCount() == 4 && records().count == (bundled ? 0 : 1), "registration");
+            require(MFXSwitchGetModelCount() == (bundled ? 2 : 4) && records().count == (bundled ? 0 : 1), "registration");
             require(MFXSwitchGetModelSource(0) == (bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider),
                     "wrong initial implementation");
             require(!getenv("FSR4_ROOT") && !getenv("FSR4_GLOBAL_MODE") && !getenv("FSR4_PROFILE"),
@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
                 results.push_back(std::move(pixels));
                 printf("%s passed\n", model->name);
             }
-            require(results[savedFull ? 1 : 0] == initial, "expected saved Full or default Lite");
+            require(results[savedFull ? 1 : 0] == initial, "unexpected initial model");
             if (!bundled) {
                 setMode(@"lite");
                 usleep(300000);
@@ -135,16 +135,16 @@ int main(int argc, char **argv) {
             }
             if (bundled) {
                 require(records().count == 0 && !getenv("FSR4_ROOT") && !getenv("FSR4_PROFILE"), "bundle IPC");
-                require(MFXSwitchSelectModel("mfx.amd.fsr.4.1.2") && draw(true) == results[0], "bundle pin");
+                require(MFXSwitchSelectModel("mfx.amd.fsr.4.1.1") && draw(true) == results[0], "bundle pin");
                 auto provider = MFXSwitchInspectProvider(argv[2]);
                 require(provider && MFXSwitchLoadProvider(provider), "late provider");
                 MFXSwitchReleaseProviderInfo(provider);
-                require(MFXSwitchGetModelCount() == 6 && MFXSwitchGetModelSource(0) == MFXSwitchSourceProvider,
+                require(MFXSwitchGetModelCount() == 5 && MFXSwitchGetModelSource(0) == MFXSwitchSourceProvider,
                         "hybrid deduplication");
                 require(draw() == results[0], "late provider overrode explicit choice");
                 require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
-                        draw() == results[1], "return to bundled Full");
+                        draw() == results[0], "return to bundled Full");
                 puts("Bundled and hybrid runtime passed");
             } else puts("FSR4Mac provider passed");
         } catch (const std::exception &error) {

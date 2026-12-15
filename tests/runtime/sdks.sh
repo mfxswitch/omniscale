@@ -40,6 +40,13 @@ bash tests/runtime/injection.sh "$sdk/MFXSwitchRuntime/Launcher/lib/libMFXSwitch
 if [[ ${1:-} == --bundled ]]; then
     unpack MFXSwitchFSR4
     bundle="$sdk/MFXSwitchFSR4"
+    while IFS= read -r binary; do
+        nm "$binary" > "$scratch/symbols"
+        if grep -q '_fsr412_encode_live_frame' "$scratch/symbols"; then
+            echo "Unexpected Lite encoder in $binary" >&2
+            exit 1
+        fi
+    done < <(find "$bundle" -type f \( -name '*.a' -o -name '*.dylib' \))
     ios_link "$bundle"
     bash tests/runtime/swiftpm.sh "$bundle"
     clang++ "${flags[@]}" -I"$bundle/macOS/include" tests/runtime/bundled.cpp \
@@ -59,4 +66,8 @@ if [[ ${1:-} == --bundled ]]; then
         exit 1
     fi
     echo "Bundled launcher GPU output passed"
+    if [[ -n ${3:-} ]]; then
+        bash tests/provider/bundled.sh "$3" "$bundle/macOS"
+        bash tests/provider/launcher.sh "$3" "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"
+    fi
 fi

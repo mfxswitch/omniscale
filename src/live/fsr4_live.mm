@@ -1380,9 +1380,16 @@ static int encode_legacy_frame(const Fsr4LiveFrame *f, const Fsr4InputGeometry &
 extern "C" int fsr411_encode_live_frame(const Fsr4LiveFrameV2 *) __attribute__((weak_import));
 extern "C" void fsr411_invalidate_owner(void *, void *) __attribute__((weak_import));
 extern "C" void fsr411_release_owner(void *, void *) __attribute__((weak_import));
+#ifdef MFXSWITCH_BUNDLED_FSR4
+// SDKs ship only the Full encoder. Never bind Lite symbols from another image.
+static constexpr int (*fsr412_encode_live_frame)(const Fsr4LiveFrameV2 *) = nullptr;
+static constexpr void (*fsr412_invalidate_owner)(void *, void *) = nullptr;
+static constexpr void (*fsr412_release_owner)(void *, void *) = nullptr;
+#else
 extern "C" int fsr412_encode_live_frame(const Fsr4LiveFrameV2 *) __attribute__((weak_import));
 extern "C" void fsr412_invalidate_owner(void *, void *) __attribute__((weak_import));
 extern "C" void fsr412_release_owner(void *, void *) __attribute__((weak_import));
+#endif
 #if TARGET_OS_IOS || defined(FSR4_MFXSWITCH_PROVIDER)
 // Netal is optional in the desktop dylib and absent from the static SDK.
 static constexpr int (*fsr4_netal_encode_live_frame)(const Fsr4LiveFrameV2 *, void *) = nullptr;

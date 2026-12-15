@@ -7,7 +7,7 @@ import shutil
 
 
 def package_resources(runtime, dest):
-    """Export only assets read by the Full, Lite and reduced-grid encoders."""
+    """Export only assets read by the Full and Full RG encoders."""
     graphs, models, shaders = (dest / name for name in ("Graphs", "Models", "Shaders"))
     for folder in (graphs, models, shaders):
         folder.mkdir(parents=True)
@@ -22,37 +22,31 @@ def package_resources(runtime, dest):
     for suffix, preset in (("", "normal"), ("-ultraperformance", "ultraperformance")):
         name = f"initializers{suffix}.bin"
         shutil.copyfile(runtime / "third_party/fsr411" / name, models / name)
-        for model in ("full", "lite"):
-            name = f"rg_heads_{model}_{preset}.bin"
-            shutil.copyfile(generated / name, models / name)
+        name = f"rg_heads_full_{preset}.bin"
+        shutil.copyfile(generated / name, models / name)
 
-    for family in ("fsr411", "fsr412"):
-        bindings = sorted(generated.glob(f"{family}_[0-9]*/bindings.json"))
-        if not bindings:
-            raise ValueError(f"Missing {family} shader graphs")
-        for path in bindings:
-            if path.parent.name.endswith("_px2"):  # CrossOver panel only
-                continue
-            graph = json.loads(path.read_text())
-            target = graphs / path.parent.name
-            target.mkdir()
-            files = {"bindings.json"}
-            if family == "fsr412":
-                files.add("initializer.bin")
-            for kernel in graph["kernels"].values():
-                files.add(kernel["library"])
-                if kernel.get("literal_tables"):
-                    files.add(kernel["literal_tables"])
-            for name in files:
-                if Path(name).name != name or Path(name).suffix not in (".metal", ".json", ".bin"):
-                    raise ValueError(f"Unexpected iOS shader asset {name}")
-                shutil.copyfile(path.parent / name, target / name)
-        for tier in (1080, 2160):
-            for suffix in ("", "_ultraperformance"):
-                folder = f"{family}_native_{tier}{suffix}"
-                (models / folder).mkdir()
-                for name in ("fsr411_native_manifest.json", "fsr411_native_params.bin", "fsr411_native_weights.bin"):
-                    shutil.copyfile(generated / folder / name, models / folder / name)
+    bindings = sorted(generated.glob("fsr411_[0-9]*/bindings.json"))
+    if not bindings:
+        raise ValueError("Missing fsr411 shader graphs")
+    for path in bindings:
+        graph = json.loads(path.read_text())
+        target = graphs / path.parent.name
+        target.mkdir()
+        files = {"bindings.json"}
+        for kernel in graph["kernels"].values():
+            files.add(kernel["library"])
+            if kernel.get("literal_tables"):
+                files.add(kernel["literal_tables"])
+        for name in files:
+            if Path(name).name != name or Path(name).suffix not in (".metal", ".json", ".bin"):
+                raise ValueError(f"Unexpected iOS shader asset {name}")
+            shutil.copyfile(path.parent / name, target / name)
+    for tier in (1080, 2160):
+        for suffix in ("", "_ultraperformance"):
+            folder = f"fsr411_native_{tier}{suffix}"
+            (models / folder).mkdir()
+            for name in ("fsr411_native_manifest.json", "fsr411_native_params.bin", "fsr411_native_weights.bin"):
+                shutil.copyfile(generated / folder / name, models / folder / name)
     shutil.copyfile(generated / "runtime-msl-v1", graphs / "runtime-msl-v1")
 
 

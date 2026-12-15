@@ -6,7 +6,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
 plain="$PWD/build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib"
-bundle="$PWD/build/MFXSwitchLauncherBundled/lib/libMFXSwitchRuntime.dylib"
+bundle="${2:-$PWD/build/MFXSwitchLauncherBundled/lib/libMFXSwitchRuntime.dylib}"
 registry="$home/Library/Application Support/MFXSwitch"
 support="$home/Library/Application Support/fsr4-native-macos"
 mkdir -p "$support" "$registry"
@@ -17,14 +17,18 @@ draw() {
         MFXSWITCH_BUNDLED_DEFAULT="$3" "$home/game" >"$home/$1"
 }
 draw system "" ""
-draw lite "$bundle" ""
+draw default "$bundle" ""
+draw rg "$bundle" lossy2
 draw full "$bundle" "mfx.amd.fsr.4.1.1"
-for pair in 'lite full' 'lite system' 'full system'; do
+cmp "$home/default" "$home/full"
+for pair in 'rg full' 'rg system' 'full system'; do
     set -- $pair
     if cmp -s "$home/$1" "$home/$2"; then echo "Unexpected match: $pair"; exit 1; fi
 done
 draw invalid "$bundle" unknown
-cmp "$home/invalid" "$home/lite"
+cmp "$home/invalid" "$home/full"
+draw unavailable "$bundle" mfx.amd.fsr.4.1.2
+cmp "$home/unavailable" "$home/full"
 draw fallback "$bundle" system
 cmp "$home/fallback" "$home/system"
 draw first "$plain:$bundle" "mfx.amd.fsr.4.1.1"
@@ -34,6 +38,8 @@ cmp "$home/second" "$home/full"
 echo 'Launcher GPU precedence and bundled preference passed'
 ln -s "$app/Contents/Resources/MFXSwitch" "$registry/default"
 printf lite >"$support/override-mode"
+draw lite "$plain" ""
+if cmp -s "$home/lite" "$home/full" || cmp -s "$home/lite" "$home/system"; then exit 1; fi
 draw preferredProvider "$bundle" system
 cmp "$home/preferredProvider" "$home/lite"
 echo 'System fallback preserved provider loading'

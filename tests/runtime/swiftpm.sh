@@ -52,7 +52,7 @@ fi
 swift build -c release --product Game
 swift build --product CGame
 expected=0
-if [[ $package == MFXSwitchFSR4 ]]; then expected=4; fi
+if [[ $package == MFXSwitchFSR4 ]]; then expected=2; fi
 test "$("$bin/Game")" = "$expected"
 test "$("$(swift build --show-bin-path)/CGame")" = "$expected"
 echo "$package SwiftPM game and launcher passed"

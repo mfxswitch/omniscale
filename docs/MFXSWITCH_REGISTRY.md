@@ -118,7 +118,7 @@ Each provider supplies a UTF-8 `manifest.json`. This example advertises two upsc
     "runtimeABI": 2,
     "overrides": ["temporal-upscaling"],
     "upscalerModels": [
-      {"id": "mfx.amd.fsr.4.1.2", "name": "FSR 4 Lite"}
+      {"id": "mfx.amd.fsr.4.1.1", "name": "FSR 4 Full"}
     ]
   }
 }

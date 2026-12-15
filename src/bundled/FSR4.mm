@@ -68,7 +68,7 @@ uint32_t recommended() {
             if (preferred != UINT32_MAX) return preferred;
         }
 #endif
-        return modelIndex(TARGET_OS_IOS ? "int8-lite-lossy" : "mfx.amd.fsr.4.1.2");
+        return modelIndex(TARGET_OS_IOS ? "lossy2" : "mfx.amd.fsr.4.1.1");
     }();
     return index;
 }

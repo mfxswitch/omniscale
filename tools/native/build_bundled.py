@@ -14,7 +14,7 @@ def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False
     sources = ["runtime/Runtime.cpp", "runtime/Temporal.mm"]
     if bundled:
         sources.extend(["bundled/FSR4.mm", "live/fsr4_live.mm",
-                        "fsr41x/fsr411_live.mm", "fsr41x/fsr412_live.mm"])
+                        "fsr41x/fsr411_live.mm"])
     if ios:
         compiler = ["xcrun", "--sdk", "iphoneos", "clang++", "-target", "arm64-apple-ios26.0"]
     else:
@@ -67,7 +67,7 @@ def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False
                         *extra, "-Wl,-dead_strip", "-o", probe], check=True)
         symbols = subprocess.check_output(["xcrun", "nm", "-arch", "arm64", probe], text=True)
         for model in ("fsr411", "fsr412"):
-            if (f"_{model}_encode_live_frame" in symbols) != bundled:
+            if (f"_{model}_encode_live_frame" in symbols) != (bundled and model == "fsr411"):
                 raise RuntimeError(f"Unexpected {model} linkage (bundled={bundled})")
         if ios and any(s in symbols for s in ("_dlopen", "_MFXSwitchLoadProvider", "_SecStaticCode")):
             raise RuntimeError("External provider loading linked into iOS game")

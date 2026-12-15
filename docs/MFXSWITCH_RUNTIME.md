@@ -17,9 +17,9 @@ The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individua
 | Package | Bundled upscalers |
 | --- | --- |
 | `MFXSwitchRuntime` | None |
-| `MFXSwitchFSR4` | FSR 4 Full, Lite, Full RG and Lite RG |
+| `MFXSwitchFSR4` | FSR 4 Full and Full RG |
 
-Both packages use the player’s default provider when available. Choose `MFXSwitchFSR4` if you also want players to be able to use FSR 4 without installing a provider.
+On macOS, both packages follow the player’s default provider when available. Without one, `MFXSwitchFSR4` defaults to Full. FSR4Mac’s installed macOS provider also offers Lite and Lite RG. Neither Lite variant ships in the SDKs.
 
 In Swift, use `import MFXSwitchRuntime` with either package. For manual linking, follow the README included in the [SDK download](https://github.com/pikandchute/fsr4-native-macos/releases).
 
@@ -47,7 +47,7 @@ If your game needs to choose a provider or ask for approval before loading one, 
 
 ## iOS integration and model selection
 
-On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device.
+On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. The iOS SDK supplied by FSR4Mac includes Full and Full RG and defaults to Full RG.
 
 ### Build with a registered provider
 

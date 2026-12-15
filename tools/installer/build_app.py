@@ -217,7 +217,7 @@ def provider_id(*, release: bool):
 
 
 def mfxswitch_manifest(version: str, *, release: bool = False):
-    # FSR4Mac currently offers the same four models on both platforms.
+    # Only the installed macOS provider includes Lite and Lite RG.
     models = [
         {"id": FSR_LITE, "name": "FSR 4 Lite"},
         {"id": FSR_FULL, "name": "FSR 4 Full"},
@@ -237,7 +237,7 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
             "minimumOSVersion": "26.0",
             "runtimeABI": 2,
             "overrides": ["temporal-upscaling"],
-            "upscalerModels": [model.copy() for model in models],
+            "upscalerModels": [model.copy() for model in models if model.get("derivedFrom", model["id"]) == FSR_FULL],
         },
     }
 
@@ -254,7 +254,7 @@ def package_mfxswitch(runtime: Path, manifest: dict):
     for name, source in REGISTERED_LIBRARIES.items():
         shutil.copy2(ROOT / "build" / source / name, frameworks / name)
         (provider / "lib" / name).symlink_to(Path("../../../Frameworks") / name)
-    write_notices(provider / "Notices")
+    write_notices(provider / "Notices", include_lite=True)
     (provider / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 

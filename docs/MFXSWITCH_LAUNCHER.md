@@ -9,7 +9,7 @@ To enable MFXSwitch, inject `libMFXSwitchRuntime.dylib` into the game at launch.
 | Runtime source | Launcher integration |
 | --- | --- |
 | Player’s registered provider | Check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib` at each launch. If present, inject this library so the runtime can route MetalFX calls to the player’s default provider. |
-| Bundled FSR 4 | Use the `MFXSwitchFSR4` package so players can use FSR 4 even without a provider. |
+| Bundled FSR 4 | Use the `MFXSwitchFSR4` package to offer Full and Full RG without a provider. |
 
 ### Bundle FSR 4 with Swift Package Manager
 
@@ -48,12 +48,10 @@ Set these optional environment variables on the game process before launch.
 
 **`MFXSWITCH_ENABLED`** controls the injected runtime. It’s enabled by default. Set `0` to disable it or `1` to enable it.
 
-**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. The default is FSR 4 Lite. If you bundle FSR 4, consider adding a model picker to your launcher, since players won’t have a way to choose a bundled model in the game. Pass their selection using one of the values below.
+**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. The default is FSR 4 Full. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
 
 | Launcher choice | `MFXSWITCH_BUNDLED_DEFAULT` |
 | --- | --- |
-| FSR 4 Lite | `mfx.amd.fsr.4.1.2` |
 | FSR 4 Full | `mfx.amd.fsr.4.1.1` |
-| FSR 4 Lite RG | `int8-lite-lossy` |
 | FSR 4 Full RG | `lossy2` |
 | System MetalFX | `system` |
