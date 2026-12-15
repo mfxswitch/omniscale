@@ -38,6 +38,7 @@ check_fg() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$injection" \
         "$home/interpolation" "$app/Contents/Resources/MFXSwitch" "$frameworks/libMFXSwitchProvider.dylib" "$@"
 }
+check_fg last-frame
 check_fg disabled
 if [[ -n "${2:-}" ]]; then
     runtime="$(cd "$2" && pwd -P)"

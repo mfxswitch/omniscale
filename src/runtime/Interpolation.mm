@@ -3,7 +3,7 @@
 #import <objc/message.h>
 #include "RuntimeInternal.h"
 #include "Attach.h"
-#include <array>
+#include <memory>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -72,7 +72,6 @@ struct Stream {
         auto api = mfxruntime::currentInterpolation();
         auto mode = api ? api->multiplier() : 1;
         if (active != api) clear();
-        if (api && api->presentation) retireCompletedM4SlotsForDevice(device);
         if (mode == 1 && api && api->observeSystem) api->observeSystem();
         auto result = MFXSwitchUseSystem;
         if (mode == 2 || (mode == 3 && api->presentation)) {

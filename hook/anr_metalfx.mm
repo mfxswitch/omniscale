@@ -11,7 +11,7 @@
 #import <dispatch/dispatch.h>
 #include "../src/anr/anr_live.h"
 #include "../src/common/fsr4_fg_settings.h"
-#include <array>
+#include <memory>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -200,7 +200,6 @@ static int replace(id object, id command, id originalCommand) {
     id<MTLFXFrameInterpolatorBase> fg = object;
     if (selectedMode.load(std::memory_order_acquire) == 2 && fg.colorTexture.device) {
         ensurePresentHooks(fg.colorTexture.device, originalCommand);
-        retireCompletedM4SlotsForDevice(fg.colorTexture.device);
     }
     return encodeInterpolation(object, command, [objc_getAssociatedObject(object, distortionKey) boolValue], false);
 }

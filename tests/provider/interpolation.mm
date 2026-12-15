@@ -4,6 +4,7 @@
 #include "MFXSwitchProvider.h"
 #include "../../src/common/fsr4_fg_settings.h"
 #include <cassert>
+#include <atomic>
 #include <dlfcn.h>
 #include <vector>
 
@@ -17,10 +18,42 @@
 }
 @end
 
+// A final 3x frame must be retired even if the game never encodes again.
+static dispatch_semaphore_t finished;
+static std::atomic<unsigned> issued{0}, releases{0};
+static id<MTLTexture> extra;
+static const MFXSwitchPresentation presentation = {
+    sizeof(presentation),
+    [](void *, void **texture, double *step, uint64_t *ticket) {
+        *texture = (__bridge_retained void *)extra;
+        *step = 0;
+        *ticket = ++issued;
+        return 1;
+    },
+    [](uint64_t ticket, int presented) {
+        assert(presented == 1 && ticket == releases.load() + 1);
+        ++releases;
+        dispatch_semaphore_signal(finished);
+    },
+    [](void *, double) {}
+};
+static const MFXSwitchInterpolationAPI testInterpolation = {
+    sizeof(testInterpolation), [] { return 3u; },
+    [](const MFXSwitchInterpolationFrame *, void **) { return MFXSwitchGenerated; },
+    [](void *) {}, &presentation, nullptr
+};
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         assert(argc == 4 || argc == 5);
-        bool modern = !strcmp(argv[3], "metal4");
+        bool lastFrame = !strcmp(argv[3], "last-frame");
+        bool modern = lastFrame || !strcmp(argv[3], "metal4");
+        if (lastFrame) {
+            static const MFXSwitchProviderAPI api = {
+                .structSize = sizeof(api), .abiVersion = MFXSWITCH_PROVIDER_ABI, .interpolation = &testInterpolation
+            };
+            assert(MFXSwitchRegisterBundledModels(&api));
+        }
         auto device = MTLCreateSystemDefaultDevice();
         MFXSwitchInitializeWithoutProvider();
         auto d = [MTLFXFrameInterpolatorDescriptor new];
@@ -99,6 +132,30 @@ int main(int argc, char **argv) {
             }
         };
         createInterpolator();
+        if (lastFrame) {
+            finished = dispatch_semaphore_create(0);
+            extra = texture(d.outputTextureFormat);
+            auto layer = [CountingLayer layer];
+            layer.device = device;
+            layer.pixelFormat = d.outputTextureFormat;
+            layer.drawableSize = CGSizeMake(w, h);
+            layer.framebufferOnly = YES;
+            // Reuse every slot. Each ticket must return before the next draw.
+            for (unsigned i = 1; i <= 17; ++i) {
+                @autoreleasepool {
+                    auto first = [layer nextDrawable];
+                    assert(first);
+                    draw();
+                    [q4 signalDrawable:first];
+                    [first present];
+                    assert(layer.requests == 2 * i);
+                    assert(!dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)));
+                    assert(releases == i);
+                }
+            }
+            puts("Metal 4 final ticket released without a subsequent frame");
+            return 0;
+        }
         fg.shouldResetHistory = YES;
         draw();
         fg.shouldResetHistory = NO;

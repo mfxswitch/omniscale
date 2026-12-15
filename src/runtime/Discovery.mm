@@ -105,7 +105,8 @@ Candidate inspect(NSString *directory, NSString *expectedID = nil) {
 }
 
 bool unchanged(const MFXSwitchProviderInfo &a, const MFXSwitchProviderInfo &b) {
-    return a.identifier == b.identifier && a.resolvedPath == b.resolvedPath && a.team == b.team &&
+    return a.identifier == b.identifier && a.name == b.name && a.version == b.version &&
+           a.resolvedPath == b.resolvedPath && a.team == b.team &&
            a.file.st_dev == b.file.st_dev && a.file.st_ino == b.file.st_ino &&
            a.file.st_size == b.file.st_size &&
            a.file.st_ctimespec.tv_sec == b.file.st_ctimespec.tv_sec &&

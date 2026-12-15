@@ -240,6 +240,19 @@ int main(int argc, char **argv) {
             assert(draw(s) == 111);
         } else if (mode("stale")) {
             MFXSwitchInitializeWithoutProvider();
+            NSString *manifest = [[[@(MFXSwitchProviderPath(info)) stringByDeletingLastPathComponent]
+                stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"manifest.json"];
+            NSData *original = [NSData dataWithContentsOfFile:manifest];
+            assert(original);
+            for (NSString *key in @[@"name", @"version"]) {
+                NSMutableDictionary *changed = [NSJSONSerialization JSONObjectWithData:original
+                    options:NSJSONReadingMutableContainers error:nil];
+                changed[key] = @"changed";
+                NSData *data = [NSJSONSerialization dataWithJSONObject:changed options:0 error:nil];
+                assert([data writeToFile:manifest atomically:YES]);
+                assert(!MFXSwitchLoadProvider(info) && !getenv("MFX_TEST_LOADED") && unhooked());
+                assert([original writeToFile:manifest atomically:YES]);
+            }
             assert(!rename(argv[2], MFXSwitchProviderPath(info)));
             assert(!MFXSwitchLoadProvider(info) && !getenv("MFX_TEST_LOADED"));
         } else {

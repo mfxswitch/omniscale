@@ -18,20 +18,23 @@ struct Metal4PresentSlot {
     id<MTL4ArgumentTable> argTable = nil;
     id<MTLResidencySet> residency = nil;
     MTL4RenderPassDescriptor *renderPassDesc = nil;
-    std::array<uintptr_t, 2> residencyKey = {};
     id<MTLTexture> retainedSrc = nil;
     id<MTLTexture> retainedDst = nil;
-    uint64_t signalValue = 0;
-    PresentTicket ticket = {};
-    bool inFlight = false;
+    std::atomic<bool> inFlight{false};
+
+    void clearTextures() {
+        renderPassDesc.colorAttachments[0].texture = nil;
+        [residency removeAllAllocations];
+        [residency commit];
+        retainedSrc = nil;
+        retainedDst = nil;
+    }
 };
 
 struct PresentResources {
     id<MTLLibrary> helperLib = nil;
     std::map<MTLPixelFormat, id<MTLRenderPipelineState>> renderPSOs;
-    id<MTLSharedEvent> event = nil;
-    uint64_t nextSignal = 1;
-    Metal4PresentSlot m4Slots[kPresentSlots];
+    std::shared_ptr<Metal4PresentSlot> m4Slots[kPresentSlots];
     unsigned nextM4Slot = 0;
 };
 
@@ -77,54 +80,31 @@ static id<MTLRenderPipelineState> getPresentPSO(id<MTLDevice> device, MTLPixelFo
     return pso;
 }
 
-static bool initMetal4PresentResources(id<MTLDevice> device, PresentResources &res) {
-    if (!res.event) {
-        res.event = [device newSharedEvent];
-        if (!res.event) return false;
-    }
-    for (auto &s : res.m4Slots) {
-        if (s.allocator) continue;
-        NSError *err = nil;
-        s.allocator = [device newCommandAllocator];
-        s.command = [device newCommandBuffer];
-        MTL4ArgumentTableDescriptor *td = [MTL4ArgumentTableDescriptor new];
-        td.maxTextureBindCount = 1;
-        s.argTable = [device newArgumentTableWithDescriptor:td error:&err];
-        MTLResidencySetDescriptor *rd = [MTLResidencySetDescriptor new];
-        rd.initialCapacity = 4;
-        s.residency = [device newResidencySetWithDescriptor:rd error:&err];
-        s.renderPassDesc = [MTL4RenderPassDescriptor new];
-        s.renderPassDesc.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        s.renderPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
-        if (!s.allocator || !s.command || !s.argTable || !s.residency || !s.renderPassDesc) return false;
-    }
-    return true;
-}
-
-static void retireCompletedM4SlotsLocked(PresentResources &res, PresentTicket *retiredTickets, unsigned &retiredCount) {
-    if (!res.event) return;
-    const uint64_t signaled = res.event.signaledValue;
-    for (auto &s : res.m4Slots) {
-        if (s.inFlight && signaled >= s.signalValue) {
-            if (retiredCount < kPresentSlots) retiredTickets[retiredCount++] = s.ticket;
-            s.inFlight = false;
-            s.ticket = {};
-            s.retainedSrc = nil;
-            s.retainedDst = nil;
+static std::shared_ptr<Metal4PresentSlot> acquirePresentSlot(id<MTLDevice> device, PresentResources &res) {
+    for (unsigned i = 0; i < kPresentSlots; ++i) {
+        unsigned index = (res.nextM4Slot + i) % kPresentSlots;
+        auto &slot = res.m4Slots[index];
+        if (slot && slot->inFlight.load()) continue;
+        if (!slot) {
+            auto s = std::make_shared<Metal4PresentSlot>();
+            s->allocator = [device newCommandAllocator];
+            s->command = [device newCommandBuffer];
+            auto td = [MTL4ArgumentTableDescriptor new];
+            td.maxTextureBindCount = 1;
+            s->argTable = [device newArgumentTableWithDescriptor:td error:nil];
+            auto rd = [MTLResidencySetDescriptor new];
+            rd.initialCapacity = 4;
+            s->residency = [device newResidencySetWithDescriptor:rd error:nil];
+            s->renderPassDesc = [MTL4RenderPassDescriptor new];
+            s->renderPassDesc.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+            s->renderPassDesc.colorAttachments[0].storeAction = MTLStoreActionStore;
+            if (!s->allocator || !s->command || !s->argTable || !s->residency || !s->renderPassDesc) return {};
+            slot = s;
         }
+        res.nextM4Slot = (index + 1) % kPresentSlots;
+        return slot;
     }
-}
-
-static void retireCompletedM4SlotsForDevice(id<MTLDevice> device) {
-    if (!device) return;
-    PresentTicket retired[kPresentSlots] = {};
-    unsigned retiredCount = 0;
-    {
-        std::lock_guard<std::mutex> lock(presentMutex);
-        auto it = g_presentRes.find((uintptr_t)(__bridge void *)device);
-        if (it != g_presentRes.end()) retireCompletedM4SlotsLocked(it->second, retired, retiredCount);
-    }
-    for (unsigned i = 0; i < retiredCount; ++i) releaseExtraTicket(retired[i], 1);
+    return {};
 }
 
 static id acquireExtraDrawable(id drawable1, id<MTLDevice> device, double *outWaitSec) {
@@ -187,100 +167,75 @@ static void submitExtraMetal4(id<MTLDevice> device, id<MTL4CommandQueue> queue4,
     if (waitSec > 0.012) stepSec = 0.0;
     id<MTLTexture> dst = ((id<MTLTexture>(*)(id, SEL))objc_msgSend)(d2, @selector(texture));
 
-    PresentTicket retired[kPresentSlots] = {};
-    unsigned retiredCount = 0;
-    id<MTL4CommandBuffer> cmd = nil;
-    id<MTLSharedEvent> ev = nil;
-    uint64_t sigVal = 0;
-    bool ready = false;
+    std::shared_ptr<Metal4PresentSlot> slot;
+    bool encoded = false;
     {
         std::lock_guard<std::mutex> lock(presentMutex);
         auto &res = g_presentRes[(uintptr_t)(__bridge void *)device];
-        if (initMetal4PresentResources(device, res)) {
-            retireCompletedM4SlotsLocked(res, retired, retiredCount);
+        slot = acquirePresentSlot(device, res);
+        if (slot) {
+            const bool fbOnly = layerFramebufferOnly(d2);
+            const bool exactCopy = !fbOnly && extraTex.pixelFormat == dst.pixelFormat
+                && extraTex.width == dst.width && extraTex.height == dst.height;
 
-            Metal4PresentSlot *slot = nullptr;
-            for (unsigned i = 0; i < kPresentSlots; ++i) {
-                auto &cand = res.m4Slots[(res.nextM4Slot + i) % kPresentSlots];
-                if (!cand.inFlight) {
-                    slot = &cand;
-                    res.nextM4Slot = (res.nextM4Slot + i + 1) % kPresentSlots;
-                    break;
+            id<MTLRenderPipelineState> pso = exactCopy ? nil : getPresentPSO(device, dst.pixelFormat, res);
+            if (exactCopy || pso) {
+                [slot->residency addAllocation:extraTex];
+                [slot->residency addAllocation:dst];
+                [slot->residency commit];
+
+                [slot->allocator reset];
+                [slot->command beginCommandBufferWithAllocator:slot->allocator];
+                [slot->command useResidencySet:slot->residency];
+
+                if (exactCopy) {
+                    id<MTL4ComputeCommandEncoder> cenc = [slot->command computeCommandEncoder];
+                    if (cenc) {
+                        [cenc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageBlit visibilityOptions:MTL4VisibilityOptionDevice];
+                        [cenc copyFromTexture:extraTex toTexture:dst];
+                        [cenc endEncoding];
+                        encoded = true;
+                    }
+                } else {
+                    slot->renderPassDesc.colorAttachments[0].texture = dst;
+                    id<MTL4RenderCommandEncoder> renc = [slot->command renderCommandEncoderWithDescriptor:slot->renderPassDesc];
+                    if (renc) {
+                        [renc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageFragment visibilityOptions:MTL4VisibilityOptionDevice];
+                        [renc setRenderPipelineState:pso];
+                        [slot->argTable setTexture:extraTex.gpuResourceID atIndex:0];
+                        [renc setArgumentTable:slot->argTable atStages:MTLRenderStageFragment];
+                        [renc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+                        [renc endEncoding];
+                        encoded = true;
+                    }
                 }
-            }
-            if (slot) {
-                const bool fbOnly = layerFramebufferOnly(d2);
-                const bool exactCopy = !fbOnly && extraTex.pixelFormat == dst.pixelFormat
-                    && extraTex.width == dst.width && extraTex.height == dst.height;
-
-                id<MTLRenderPipelineState> pso = exactCopy ? nil : getPresentPSO(device, dst.pixelFormat, res);
-                if (exactCopy || pso) {
-                    const std::array<uintptr_t, 2> nextKey = {
-                        (uintptr_t)(__bridge void *)extraTex,
-                        (uintptr_t)(__bridge void *)dst,
-                    };
-                    if (slot->residencyKey != nextKey) {
-                        [slot->residency removeAllAllocations];
-                        [slot->residency addAllocation:extraTex];
-                        [slot->residency addAllocation:dst];
-                        [slot->residency commit];
-                        slot->residencyKey = nextKey;
-                    }
-
-                    [slot->allocator reset];
-                    [slot->command beginCommandBufferWithAllocator:slot->allocator];
-                    [slot->command useResidencySet:slot->residency];
-
-                    bool encoded = false;
-                    if (exactCopy) {
-                        id<MTL4ComputeCommandEncoder> cenc = [slot->command computeCommandEncoder];
-                        if (cenc) {
-                            [cenc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageBlit visibilityOptions:MTL4VisibilityOptionDevice];
-                            [cenc copyFromTexture:extraTex toTexture:dst];
-                            [cenc endEncoding];
-                            encoded = true;
-                        }
-                    } else {
-                        slot->renderPassDesc.colorAttachments[0].texture = dst;
-                        id<MTL4RenderCommandEncoder> renc = [slot->command renderCommandEncoderWithDescriptor:slot->renderPassDesc];
-                        if (renc) {
-                            [renc barrierAfterQueueStages:MTLStageDispatch beforeStages:MTLStageFragment visibilityOptions:MTL4VisibilityOptionDevice];
-                            [renc setRenderPipelineState:pso];
-                            [slot->argTable setTexture:extraTex.gpuResourceID atIndex:0];
-                            [renc setArgumentTable:slot->argTable atStages:MTLRenderStageFragment];
-                            [renc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-                            [renc endEncoding];
-                            encoded = true;
-                        }
-                    }
-                    [slot->command endCommandBuffer];
-                    if (encoded) {
-                        sigVal = res.nextSignal++;
-                        slot->retainedSrc = extraTex;
-                        slot->retainedDst = dst;
-                        slot->signalValue = sigVal;
-                        slot->ticket = ticket;
-                        slot->inFlight = true;
-                        cmd = slot->command;
-                        ev = res.event;
-                        ready = true;
-                    }
+                [slot->command endCommandBuffer];
+                if (encoded) {
+                    slot->retainedSrc = extraTex;
+                    slot->retainedDst = dst;
+                    slot->inFlight.store(true);
+                } else {
+                    slot->clearTextures();
                 }
             }
         }
     }
-    // Release completed tickets and submit to Metal 4 queue AFTER unlocking presentMutex
-    // (signalDrawable: re-enters hookedQueue4SignalDrawable which locks presentMutex).
-    for (unsigned i = 0; i < retiredCount; ++i) releaseExtraTicket(retired[i], 1);
-    if (!ready) {
+    if (!encoded) {
         releaseExtraTicket(ticket, 0);
         return;
     }
 
+    // The callback owns this submission, even if rendering stops or the
+    // provider changes. No shared event ordering across queues is assumed.
+    auto options = [MTL4CommitOptions new];
+    [options addFeedbackHandler:^(id<MTL4CommitFeedback> result) {
+        slot->clearTextures();
+        slot->inFlight.store(false);
+        releaseExtraTicket(ticket, result.error == nil ? 1 : 0);
+    }];
     [queue4 waitForDrawable:d2];
-    id<MTL4CommandBuffer> cbs[] = {cmd};
-    [queue4 commit:cbs count:1];
-    [queue4 signalEvent:ev value:sigVal];
+    id<MTL4CommandBuffer> cbs[] = {slot->command};
+    [queue4 commit:cbs count:1 options:options];
     [queue4 signalDrawable:d2];
     if (stepSec > 0.0 && [d2 respondsToSelector:@selector(presentAfterMinimumDuration:)]) {
         ((void(*)(id, SEL, CFTimeInterval))objc_msgSend)(d2, @selector(presentAfterMinimumDuration:), stepSec);
