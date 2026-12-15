@@ -16,7 +16,12 @@ for id in org.test.z org.test.a org.test.v1 org.test.legacy; do
     library=libMFXSwitchProvider.dylib
     if [ "$id" = org.test.legacy ]; then library=libMFXSwitch.dylib; fi
     if [ "$id" = org.test.v1 ]; then version=1; fi
-    cp "$tmp/provider.dylib" "$dir/lib/$library"
+    if [[ "$id" == org.test.z ]]; then
+        cp "$tmp/provider.dylib" "$tmp/external.dylib"
+        ln -s "$tmp/external.dylib" "$dir/lib/$library"
+    else
+        cp "$tmp/provider.dylib" "$dir/lib/$library"
+    fi
     echo "{\"schemaVersion\":$version,\"id\":\"$id\",\"name\":\"Test\",\"version\":\"1\",\"overrides\":[\"temporal-upscaling\"]}" > "$dir/manifest.json"
 done
 ln -s providers/org.test.z "$registry/default"

@@ -67,7 +67,7 @@ Use `MFXSwitchInitializeWithSelector()` to review candidates before loading. The
 
 `MFXSwitchInspectProvider()` accepts an absolute provider directory or provider library path. Inspection reads metadata without executing the library. Release the result with `MFXSwitchReleaseProviderInfo()`.
 
-For a prompt, show the resolved path from `MFXSwitchProviderPath()`. For a publisher restriction, check the signature on every launch against a [signing requirement](https://developer.apple.com/library/archive/technotes/tn2206/_index.html). `MFXSwitchProviderTeamID()` returns `NULL` when no signing team could be verified. The manifest ID and display name come from the provider.
+`MFXSwitchProviderPath()` returns the absolute `lib/libMFXSwitchProvider.dylib` path under the resolved provider directory. You can pass it back to `MFXSwitchInspectProvider()`. If the library is a symlink, the runtime follows it for signature checks and loading. For a publisher restriction, check the signature on every launch against a [signing requirement](https://developer.apple.com/library/archive/technotes/tn2206/_index.html). `MFXSwitchProviderTeamID()` returns `NULL` when no signing team could be verified. The manifest ID and display name come from the provider.
 
 If the player declines or a required check fails, keep using bundled models or system MetalFX. See the [Provider SDK](MFXSWITCH_PROVIDER.md) for the library entry point and ABI requirements.
 

@@ -14,7 +14,7 @@
 #include <vector>
 
 struct MFXSwitchProviderInfo {
-    std::string directory, path, identifier, name, version, team;
+    std::string directory, libraryPath, resolvedPath, identifier, name, version, team;
     struct stat file;
 };
 
@@ -88,22 +88,24 @@ Candidate inspect(NSString *directory, NSString *expectedID = nil) {
     if (![identifier isKindOfClass:NSString.class] || identifier.length > 255 ||
         ![[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)+"]
           evaluateWithObject:identifier] || (expectedID && ![identifier isEqual:expectedID])) return {};
-    NSString *path = [directory stringByAppendingPathComponent:@"lib/libMFXSwitchProvider.dylib"]
-                         .stringByResolvingSymlinksInPath;
+    // Keep the manifest-relative path for reinspection even when the binary lives in Frameworks.
+    NSString *library = [directory stringByAppendingPathComponent:@"lib/libMFXSwitchProvider.dylib"];
+    NSString *path = library.stringByResolvingSymlinksInPath;
     auto result = std::make_unique<MFXSwitchProviderInfo>();
     result->identifier = stringValue(identifier);
     result->name = stringValue(m[@"name"]);
     result->version = stringValue(m[@"version"]);
     result->directory = directory.fileSystemRepresentation;
-    result->path = path.fileSystemRepresentation;
-    if (result->name.empty() || stat(result->path.c_str(), &result->file) ||
-        !S_ISREG(result->file.st_mode) || access(result->path.c_str(), R_OK)) return {};
+    result->libraryPath = library.fileSystemRepresentation;
+    result->resolvedPath = path.fileSystemRepresentation;
+    if (result->name.empty() || stat(result->resolvedPath.c_str(), &result->file) ||
+        !S_ISREG(result->file.st_mode) || access(result->resolvedPath.c_str(), R_OK)) return {};
     result->team = signingTeam(path);
     return result;
 }
 
 bool unchanged(const MFXSwitchProviderInfo &a, const MFXSwitchProviderInfo &b) {
-    return a.identifier == b.identifier && a.path == b.path && a.team == b.team &&
+    return a.identifier == b.identifier && a.resolvedPath == b.resolvedPath && a.team == b.team &&
            a.file.st_dev == b.file.st_dev && a.file.st_ino == b.file.st_ino &&
            a.file.st_size == b.file.st_size &&
            a.file.st_ctimespec.tv_sec == b.file.st_ctimespec.tv_sec &&
@@ -122,9 +124,9 @@ MFXSwitchProviderList *MFXSwitchListProviders() {
         auto list = std::make_unique<MFXSwitchProviderList>();
         std::set<std::string> ids, paths;
         auto add = [&](Candidate info) {
-            if (!info || ids.count(info->identifier) || paths.count(info->path)) return;
+            if (!info || ids.count(info->identifier) || paths.count(info->resolvedPath)) return;
             ids.insert(info->identifier);
-            paths.insert(info->path);
+            paths.insert(info->resolvedPath);
             list->entries.push_back(std::move(info));
         };
         NSString *root = registry();
@@ -155,7 +157,7 @@ MFXSwitchProviderInfo *MFXSwitchInspectProvider(const char *path) {
         NSString *dir = [NSString stringWithUTF8String:path];
         if ([dir.lastPathComponent isEqual:@"libMFXSwitchProvider.dylib"]) {
             auto info = inspect(dir.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent);
-            if (!info || info->path != dir.stringByResolvingSymlinksInPath.fileSystemRepresentation) return nullptr;
+            if (!info || info->resolvedPath != dir.stringByResolvingSymlinksInPath.fileSystemRepresentation) return nullptr;
             return info.release();
         }
         return inspect(dir).release();
@@ -167,7 +169,7 @@ const char *MFXSwitchProviderName(const MFXSwitchProviderInfo *p) { return p ? p
 const char *MFXSwitchProviderVersion(const MFXSwitchProviderInfo *p) {
     return p && !p->version.empty() ? p->version.c_str() : nullptr;
 }
-const char *MFXSwitchProviderPath(const MFXSwitchProviderInfo *p) { return p ? p->path.c_str() : nullptr; }
+const char *MFXSwitchProviderPath(const MFXSwitchProviderInfo *p) { return p ? p->libraryPath.c_str() : nullptr; }
 const char *MFXSwitchProviderTeamID(const MFXSwitchProviderInfo *p) {
     return p && !p->team.empty() ? p->team.c_str() : nullptr;
 }
@@ -175,7 +177,7 @@ const char *MFXSwitchProviderTeamID(const MFXSwitchProviderInfo *p) {
 const MFXSwitchProviderAPI *mfxruntime::openProvider(const MFXSwitchProviderInfo *info) {
     Candidate fresh(MFXSwitchInspectProvider(info->directory.c_str()));
     if (!fresh || !unchanged(*info, *fresh)) return nullptr;
-    void *handle = dlopen(info->path.c_str(), RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
+    void *handle = dlopen(info->resolvedPath.c_str(), RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
     if (!handle) return nullptr;
     auto entry = reinterpret_cast<MFXSwitchProviderEntry>(dlsym(handle, "mfxswitch_get_provider"));
     auto api = entry ? entry(MFXSWITCH_PROVIDER_ABI, info->directory.c_str()) : nullptr;

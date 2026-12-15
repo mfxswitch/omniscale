@@ -67,6 +67,8 @@ void MFXSwitchReleaseProviderInfo(MFXSwitchProviderInfo *info);
 const char *MFXSwitchProviderID(const MFXSwitchProviderInfo *info);
 const char *MFXSwitchProviderName(const MFXSwitchProviderInfo *info);
 const char *MFXSwitchProviderVersion(const MFXSwitchProviderInfo *info);
+// Absolute path through the provider's lib directory. May be a symlink.
+// Pass this path directly to MFXSwitchInspectProvider() to inspect again.
 const char *MFXSwitchProviderPath(const MFXSwitchProviderInfo *info);
 // NULL when no verified signing team is available.
 const char *MFXSwitchProviderTeamID(const MFXSwitchProviderInfo *info);

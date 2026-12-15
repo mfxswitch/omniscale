@@ -136,7 +136,12 @@ int main(int argc, char **argv) {
             if (bundled) {
                 require(records().count == 0 && !getenv("FSR4_ROOT") && !getenv("FSR4_PROFILE"), "bundle IPC");
                 require(MFXSwitchSelectModel("mfx.amd.fsr.4.1.1") && draw(true) == results[0], "bundle pin");
-                auto provider = MFXSwitchInspectProvider(argv[2]);
+                auto initialInfo = MFXSwitchInspectProvider(argv[2]);
+                require(initialInfo, "inspect packaged provider");
+                auto provider = MFXSwitchInspectProvider(MFXSwitchProviderPath(initialInfo));
+                require(provider && !strcmp(MFXSwitchProviderID(initialInfo), MFXSwitchProviderID(provider)),
+                        "reinspect packaged provider through its library symlink");
+                MFXSwitchReleaseProviderInfo(initialInfo);
                 require(provider && MFXSwitchLoadProvider(provider), "late provider");
                 MFXSwitchReleaseProviderInfo(provider);
                 require(MFXSwitchGetModelCount() == 4 && MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 4 &&
