@@ -227,10 +227,14 @@ games can read its shaders.
 
 The universal hook includes the ANR frame interpolator. FSR4Mac imports
 a [locally built FG-V.B20 runtime folder](../tools/anr/README.md) into `ANR/current` under
-`~/Library/Application Support/fsr4-native-macos`. FSR4Mac stores frame generation settings in `dist/crossover/fg-settings.conf` under the same root. A managed
-hook starts without ANR interception if the runtime is absent or inaccessible.
-Restart the game after import. Already running games keep their original model
-directory when a new version is imported. Legacy V.B14 preparation remains
+`~/Library/Application Support/fsr4-native-macos`. FSR4Mac stores frame generation settings in `dist/crossover/fg-settings.conf` under the same root.
+
+The provider checks the settings every 500 ms. When ANR is selected, it also
+checks for a readable runtime manifest. Until the first import is available,
+the game uses system MetalFX and FSR4Mac reports native frame generation.
+A running game can switch to ANR after import. Restart the game to ensure
+it uses a replacement version of an already loaded ANR runtime.
+Legacy V.B14 preparation remains
 available through the [command-line workflow](ANR_RESEARCH.md).
 
 ## Mode selection

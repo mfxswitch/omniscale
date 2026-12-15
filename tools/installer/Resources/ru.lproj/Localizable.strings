@@ -144,7 +144,7 @@
 "ANR Frame Generation" = "Генерация кадров ANR";
 "ANR replaces MetalFX frame interpolation. Enable frame generation in the game. For DLSS Frame Generation, the compatibility tool must use MetalFX." = "ANR заменяет интерполяцию кадров MetalFX. Включите генерацию кадров в игре. Для DLSS Frame Generation средство совместимости должно использовать MetalFX.";
 "Importing ANR…" = "Импорт ANR…";
-"ANR is ready. Choose 2× or 3× under Frame Generation, then restart the game." = "ANR готов. Выберите 2× или 3× в меню генерации кадров и перезапустите игру.";
+"ANR is ready. Choose 2× or 3× under Frame Generation." = "ANR готов. Выберите 2× или 3× в меню генерации кадров.";
 "Import Runtime Folder…" = "Импортировать папку среды…";
 "Select the **anr_runtime_v20** folder created by the build script. It should contain manifest.json, Metal libraries and model files." = "Выберите созданную скриптом сборки папку **anr_runtime_v20** с файлом manifest.json, библиотеками Metal и файлами модели.";
 "View build instructions" = "Инструкции по сборке";

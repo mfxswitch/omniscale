@@ -59,8 +59,9 @@ open -R out/anr_runtime_v20
    directly inside the selected folder, validates the files and saves a
    local copy under `~/Library/Application Support/fsr4-native-macos/ANR`.
    FSR4Mac no longer needs the output folder after import.
-3. Choose ANR 2× or experimental ANR 3× under Frame Generation. Restart the
-   game and enable frame generation in its graphics settings.
+3. Choose ANR 2× or experimental ANR 3× under Frame Generation. Enable frame
+   generation in the game’s graphics settings. A running game using the
+   current FSR4Mac provider can pick up the first import without a restart.
 
 The game or compatibility layer must request MetalFX frame interpolation.
 Choose **Use system default** to return to Apple's implementation.

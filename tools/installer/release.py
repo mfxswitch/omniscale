@@ -171,6 +171,7 @@ def release(version, out):
         check_payload(extracted, crossover, version)
         run("bash", "tests/installer/mfxswitch/test.sh", extracted)
         run("bash", "tests/installer/mfxswitch/launch.sh", extracted)
+        run("bash", "tests/provider/test.sh", extracted)
         build_sdks(stage, extracted / "Contents/Resources")
         if revision() != commit:
             raise SystemExit("Git revision changed during the build")

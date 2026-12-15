@@ -23,9 +23,11 @@ std::atomic<int> mode{0};
 std::mutex transition;
 dispatch_source_t timer;
 
-void refresh(const std::string &path) {
+void refresh(const std::string &path, const std::string &manifest) {
     auto saved = fsr4_fg::read_settings(path);
-    int next = saved.valid ? int(saved.mode) : 0;
+    // Keep the requested mode on disk. Only activate ANR while its import is readable.
+    int next = saved.valid && saved.mode != fsr4_fg::Mode::MetalFX && !access(manifest.c_str(), R_OK)
+        ? int(saved.mode) : 0;
     if (next == mode.load()) return;
     std::lock_guard guard(transition);
     fsr4_anr_mode_changed(next);
@@ -69,15 +71,15 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directo
             ![info[@"overrides"] containsObject:@"frame-generation"]) return nullptr;
         NSString *support = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/fsr4-native-macos"];
         static const std::string runtime = [support stringByAppendingPathComponent:@"ANR/current"].fileSystemRepresentation;
-        if (access((runtime + "/manifest.json").c_str(), R_OK)) return nullptr;
+        static const std::string anrManifest = runtime + "/manifest.json";
         fsr4_live_bridge::anrRuntime = runtime.c_str();
         static const auto path = fsr4_fg::settings_path(support.fileSystemRepresentation, nullptr);
-        refresh(path);
+        refresh(path, anrManifest);
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
                                        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC),
                                   500 * NSEC_PER_MSEC, 50 * NSEC_PER_MSEC);
-        dispatch_source_set_event_handler(timer, ^{ refresh(path); });
+        dispatch_source_set_event_handler(timer, ^{ refresh(path, anrManifest); });
         dispatch_resume(timer);
         static const MFXSwitchPresentation presentation = {
             fsr4_anr_on_present_event, fsr4_anr_release_extra_ticket, fsr4_anr_report_present_stall

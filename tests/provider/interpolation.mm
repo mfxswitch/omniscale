@@ -19,7 +19,7 @@
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        assert(argc == 4);
+        assert(argc == 4 || argc == 5);
         bool modern = !strcmp(argv[3], "metal4");
         auto device = MTLCreateSystemDefaultDevice();
         MFXSwitchInitializeWithoutProvider();
@@ -113,19 +113,17 @@ int main(int argc, char **argv) {
         auto directory = [NSString stringWithUTF8String:argv[1]].stringByResolvingSymlinksInPath;
         auto api = entry(MFXSWITCH_PROVIDER_ABI, directory.fileSystemRepresentation);
         assert(api && api->structSize >= offsetof(MFXSwitchProviderAPI, interpolation) + sizeof(api->interpolation));
-        if (!strcmp(argv[3], "disabled")) {
-            assert(!api->interpolation);
-            draw();
-            return 0;
-        }
         auto interp = api->interpolation;
-        assert(interp && interp->presentation);
+        assert(interp && interp->presentation && interp->observeSystem);
         auto support = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/fsr4-native-macos"];
         auto path = fsr4_fg::settings_path(support.fileSystemRepresentation, nullptr);
-        auto change = [&](fsr4_fg::Mode mode) {
-            assert(fsr4_fg::write_settings(path, mode));
+        auto waitFor = [&](fsr4_fg::Mode mode) {
             for (int i = 0; i < 100 && interp->multiplier() != fsr4_fg::multiplier(mode); ++i) usleep(20000);
             assert(interp->multiplier() == fsr4_fg::multiplier(mode));
+        };
+        auto change = [&](fsr4_fg::Mode mode) {
+            assert(fsr4_fg::write_settings(path, mode));
+            waitFor(mode);
         };
         auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
         auto check = [&](unsigned source) {
@@ -141,7 +139,16 @@ int main(int argc, char **argv) {
             }
             assert(false);
         };
-        change(fsr4_fg::Mode::ANR);
+        // The fixture requests ANR before launch, with no runtime installed.
+        assert(interp->multiplier() == 1);
+        draw(); check(1);
+        if (argc == 4) {
+            puts("MetalFX activity without ANR passed");
+            return 0;
+        }
+        auto current = [support stringByAppendingPathComponent:@"ANR/current"];
+        assert(symlink(argv[4], current.fileSystemRepresentation) == 0);
+        waitFor(fsr4_fg::Mode::ANR);
         draw(); check(0);
         draw(); check(2);
         change(fsr4_fg::Mode::ANR3x);
@@ -171,6 +178,12 @@ int main(int argc, char **argv) {
         present([layer nextDrawable]);
         assert(layer.requests == 3);
         change(fsr4_fg::Mode::MetalFX);
+        draw(); check(1);
+        change(fsr4_fg::Mode::ANR);
+        draw(); check(0);
+        draw(); check(2);
+        assert(unlink(current.fileSystemRepresentation) == 0);
+        waitFor(fsr4_fg::Mode::MetalFX);
         draw(); check(1);
         assert(!getenv("FSR4_ANR_RUNTIME") && !getenv("FSR4_FG_SETTINGS"));
         printf("MFXSwitch %s late load, ANR 2x, 3x presentation and MetalFX passed\n", argv[3]);

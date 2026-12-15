@@ -118,7 +118,7 @@ struct FrameGenerationPicker: View {
             } else if let failure {
                 ScrollView { Text(verbatim: failure).foregroundStyle(.red).textSelection(.enabled) }.frame(maxHeight: 80)
             } else if installed {
-                Label("ANR is ready. Choose 2× or 3× under Frame Generation, then restart the game.", systemImage: "checkmark.circle.fill")
+                Label("ANR is ready. Choose 2× or 3× under Frame Generation.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             }
             HStack {

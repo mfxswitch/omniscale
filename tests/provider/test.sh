@@ -28,19 +28,19 @@ for choice in default full; do
     unlink "$registry/providers/$id"
 done
 
+support="$home/Library/Application Support/fsr4-native-macos"
+mkdir -p "$support/ANR" "$support/dist/crossover"
+clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm \
+    "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
+    -framework Security -framework QuartzCore -o "$home/interpolation"
+check_fg() {
+    printf 'mode=anr\n' > "$support/dist/crossover/fg-settings.conf"
+    env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$injection" \
+        "$home/interpolation" "$app/Contents/Resources/MFXSwitch" "$frameworks/libMFXSwitchProvider.dylib" "$@"
+}
+check_fg disabled
 if [[ -n "${2:-}" ]]; then
     runtime="$(cd "$2" && pwd -P)"
-    support="$home/Library/Application Support/fsr4-native-macos"
-    mkdir -p "$support/ANR" "$support/dist/crossover"
-    clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm \
-        "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
-        -framework Security -framework QuartzCore -o "$home/interpolation"
-    check_fg() {
-        env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$injection" \
-            "$home/interpolation" "$app/Contents/Resources/MFXSwitch$1" "$frameworks/libMFXSwitchProvider.dylib" "$2"
-    }
-    check_fg "" disabled
-    ln -s "$runtime" "$support/ANR/current"
-    check_fg "" classic
-    check_fg "" metal4
+    check_fg classic "$runtime"
+    check_fg metal4 "$runtime"
 fi
