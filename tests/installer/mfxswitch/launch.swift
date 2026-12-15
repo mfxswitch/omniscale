@@ -42,11 +42,11 @@ import Foundation
         try fm.removeItem(at: file)
         try manager.installSharedWeights()
         print("Shared weights installed, reused and protected against conflicts")
-        let plugin = NotProtonPlugin(home: home, source: launch.runtime)
+        let plugin = NotProtonPlugin(home: home)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")
         let paths = lines.filter { $0.hasPrefix("requires = ") }.map { home.appendingPathComponent(String($0.dropFirst(11))) }
-        precondition(paths == [plugin.runtime] && lines.contains("env = MFXSWITCH_NOTPROTON=1"))
+        precondition(paths == [registry.appendingPathComponent("default/lib/libMFXSwitchRuntime.dylib")] && lines.contains("env = MFXSWITCH_NOTPROTON=1"))
         let preference = NativeMode.file(in: support)
         try fm.createDirectory(at: preference.deletingLastPathComponent(), withIntermediateDirectories: true)
         func draw(_ route: String, _ mode: NativeMode?) throws -> Data {

@@ -19,8 +19,7 @@ final class NotProtonController {
     }
 
     private var plugin: NotProtonPlugin {
-        NotProtonPlugin(home: FileManager.default.homeDirectoryForCurrentUser,
-                        source: library.launch.runtime)
+        NotProtonPlugin(home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
     func refresh() {

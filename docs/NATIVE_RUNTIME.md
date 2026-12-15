@@ -372,12 +372,14 @@ a Metal-capable Mac to check live transitions on a single classic scaler.
 - **NotProton** runners with built-in MFXSwitch v2 support need no plugin.
   For older plugin-capable runners, all providers can share
   `~/Library/Application Support/notproton/plugins/60-mfxswitch.conf`
-  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v4 plugin
-  injects a copy of the model-free runtime at
-  `~/Library/Application Support/notproton/libMFXSwitchRuntime.dylib`.
-  Its SHA-256 in the descriptor lets the installer detect local changes.
-  **Update Plugin** upgrades v1 through v3 plugins or the recognized
-  `60-fsr4-mac.conf` and its marked private runtime. Steam preferences
+  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v5 plugin
+  points directly to the default provider’s runtime at
+  `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib`.
+  Changing the default provider takes effect on the next launch.
+  **Update Plugin** upgrades v1 through v4 descriptors and removes a
+  preview runtime copy only if its SHA-256 matches the descriptor.
+  It also retires the recognized `60-fsr4-mac.conf` and its marked
+  private runtime. Steam preferences
   remain unchanged. The launch test runs a MetalFX client with the
   descriptor's settings. It does not run the external NotProton runner.
   The installer lists explicit NotProton AppID mappings only.
