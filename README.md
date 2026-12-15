@@ -7,7 +7,9 @@ CrossOver.
 FSR4Mac is a fork of [fsr4-mac](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos).
 Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Apple Silicon with Metal.
 
-**[Download FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3)** · [Set up a game](docs/PLAY.md) · [Upgrade from an earlier version](docs/releases/v4.8.3.md#upgrading)
+**[Download v5.0 Beta 1](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v5.0-beta.1)** · [Upgrade to the beta](docs/releases/v5.0-beta.1.md#upgrading) · [Set up a game](docs/PLAY.md)
+
+For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3).
 
 **Apple Silicon · macOS 26 or later.** The app includes everything needed for FSR 4 upscaling.
 
@@ -38,14 +40,17 @@ Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Ap
 
 ## For developers
 
-[Integrate FSR 4 into a launcher, recompiled game or emulator](docs/INTEGRATION.md).
+[MFXSwitch v2](docs/MFXSWITCH.md) lets games and launchers use FSR4Mac or another
+provider through MetalFX. See the [architecture diagrams](docs/MFXSWITCH_ARCHITECTURE.md)
+to compare integration options.
 
-On macOS, locate and load the provider library before creating the first MetalFX object. It
-intercepts existing MetalFX calls. Launchers can pass the library’s resolved path to the game
-through `DYLD_INSERT_LIBRARIES`.
-
-For iOS, the download includes a static library, headers and upscaler resources for IPA
-builds.
+- **Games and recompilations** — Link the [Runtime SDK](docs/MFXSWITCH_RUNTIME.md) and
+  call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime
+  can load the player’s default provider. On iOS, the app uses its bundled models.
+- **Mac launchers** — [Inject the runtime](docs/MFXSWITCH_LAUNCHER.md) at launch.
+  The runtime loads the provider inside the game process.
+- **Providers** — Use the [Provider SDK](docs/MFXSWITCH_PROVIDER.md) to implement
+  upscaling, denoising or frame generation.
 
 [Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
 

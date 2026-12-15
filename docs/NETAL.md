@@ -7,7 +7,7 @@ The CrossOver hook can now route a temporal MetalFX upscale to
 ## What is implemented and tested
 
 - Optional, hash-pinned SR host source, compiled directly into our hook.
-- One MetalFX hook and shared panel; mode `netal` (alias `dlss`, ID 9).
+- One MetalFX hook; mode `netal` (alias `dlss`, ID 9).
 - Independent session/history per device and scaler, explicit geometry
   selection without changing the game process environment.
 - Metal 3 and Metal 4 adapter entry points, including the scaler fence.
@@ -86,21 +86,17 @@ geometry and accelerated-layer coverage. It deliberately reports
 
 ## Opt-in CrossOver installation
 
-Close the game and its bottle first. Installation changes the selected
-bottle, like the existing FSR installer; the original CrossOver app is
-not modified.
+This experimental source build uses a separate hook. Close all bottles and
+remove the MFXSwitch integration from this CrossOver app first.
 
 ```sh
-python3 tools/crossover/crossover_fsr4.py install --panel \
+python3 tools/crossover/crossover_fsr4.py install \
   --profile netal --netal-source /path/to/Netal \
   --netal-runtime /path/to/sr-runtime --bottle /path/to/cxbottle.conf
 ```
 
 The installer refuses missing or invalid inputs before changing a bottle.
-It verifies the existing FSR route separately, then initializes Netal. The
-panel offers `DLSS SR - Netal (experimental)` when the hook was built
-with Netal and a runtime is configured. Switching to FSR resets the other
-engine's history. RCAS and FSR diagnostics capture are disabled for Netal,
+It verifies the existing FSR route separately, then initializes Netal. RCAS and FSR diagnostics capture are disabled for Netal,
 with saved sharpening preferences preserved.
 
 To keep FSR initially while making Netal available, use `--profile int8-lite`

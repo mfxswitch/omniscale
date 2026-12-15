@@ -1,6 +1,6 @@
 # Apple Silicon backends
 
-FSR4Mac defaults to **4.1.1 Full**. The standalone CLI defaults to **4.1.2 INT8 Lite**. Profile selection is
+FSR4Mac and the standalone CLI default to **4.1.2 INT8 Lite**. Profile selection is
 independent of backend selection; the full-network and optional Lossy routes
 share the policy below. INT8 profiles execute the same model with an integer
 epilogue on both MPP and SIMD, including separate Ultra Performance inputs.

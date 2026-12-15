@@ -13,9 +13,9 @@
 | `int8-lite-lossy-tiled` | Эксперимент: половина квадратных блоков обновляется каждый кадр |
 | `int8-lite-lossy-original` | Opt-in: оригинальные PRE/BORDER/POST релиза плюс точные native INT8 нейростадии |
 
-В панели доступен **FSR 4.1.2 Lite Lossy** при наличии правильных данных и
+В сборке из исходников доступен **FSR 4.1.2 Lite Lossy** при наличии правильных данных и
 квитанции импорта (либо без внешних весов, если включён **Fast Beta mode** /
-Reduced-Grid Beta 3). **Lite Lossy Tiled** убран из выбора в панели; он остаётся
+Reduced-Grid Beta 3). **Lite Lossy Tiled** остаётся
 экспериментальным CLI-профилем. CLI-установщик принимает оба имени. Старые номера
 сохранены: 7 для whole, 8 для tiled. Сохранённый выбор не подменяется, если данные
 отсутствуют или режим больше не предлагается. Свежие замеры с прогревом:
@@ -39,7 +39,7 @@ tools/bin/fsr4mac testcases/tc_game_balanced out/lite-lossy --fsr-version 4.1.2 
 Для CrossOver:
 
 ```sh
-python3 tools/crossover/crossover_fsr4.py install --panel --fsr-version 4.1.2 --profile int8-lite-lossy
+python3 tools/crossover/crossover_fsr4.py install --fsr-version 4.1.2 --profile int8-lite-lossy
 ```
 
 Закрой игру и бутылку перед установкой. Изменения в уже установленные бутылки
@@ -141,7 +141,7 @@ Ultra Performance и класс 4320 используют AMD-веса, как �
 3x3 tap на части границ. Native-адаптация использует основной обученный bias.
 Это отмечено в квитанции; полного совпадения с DLL на границах не заявляется.
 
-Обычный whole-режим в панели остаётся опциональным и меняет картинку.
+Обычный whole-режим остаётся опциональным и меняет картинку.
 
 Данные upstream отмечены GPL-2.0-or-later и не включаются в MIT-исходники или
 обычный release ZIP. Не переносите GPL-исходники/данные в пакет без отдельной

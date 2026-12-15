@@ -1,8 +1,14 @@
 # Set up a game in FSR4Mac
 
-[Download the DMG or Mac ZIP](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3).
-Move **FSR4Mac** to **Applications**, open it and choose **FSR 4 Full** or
-**FSR 4 Lite**.
+[Download the v5.0 Beta 1 DMG](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v5.0-beta.1).
+Open the disk image and drag **FSR4Mac** onto the **Applications** shortcut.
+If Finder asks for authorization, enter an administrator’s credentials.
+Eject the disk image and open **FSR4Mac** from **Applications**.
+
+If you open FSR4Mac elsewhere, choose **Move to Applications** or **Move and Replace**
+when prompted. Some sandboxed games may use system MetalFX if you choose **Continue Here**.
+
+Choose **FSR 4 Full** or **FSR 4 Lite** in FSR4Mac.
 
 FSR4Mac isn’t notarized. If macOS says Apple can’t verify the app on
 first launch, proceed only if you trust the download and are sure it hasn’t
@@ -13,6 +19,11 @@ Scroll down to FSR4Mac, click **Open Anyway**, then confirm with **Open**.
 Find your game or CrossOver bottle in the list. If it’s missing, check **All**,
 then use **Add** to select a Mac game, a folder of Mac games, or a CrossOver
 bottle folder containing `cxbottle.conf`.
+
+Direct launches, the native Steam helper, CrossOver and the shared NotProton plugin
+follow the default MFXSwitch provider. Choose **MFXSwitch → Make Default**
+to use this copy of FSR4Mac. If the game cannot access a compatible provider,
+it keeps using system MetalFX.
 
 ## Steam games
 
@@ -37,8 +48,9 @@ to see what the game requires.
    NotProton follows the selected provider when you launch the game.
 2. Click **Setup** next to the game. If prompted, install, update or remove the
    plugin, then **restart Steam** for the changes to take effect.
+   Updating an existing shared plugin keeps its Steam switch.
 3. In Steam, open **Properties → Compatibility** for the game.
-   On runners with built-in support, leave **Use the default MFXSwitch provider**
+   On runners with built-in MFXSwitch v2 support, leave **Use the default MFXSwitch provider**
    enabled and disable separate provider plugins. On older [NotProton 1.3 or later](https://github.com/NotProtonNot/NotProton/releases)
    runners, enable **MFXSwitch (FSR4) → Use default provider**. The old FSR 4 switch
    does not carry over.
@@ -50,8 +62,10 @@ Use CrossOver 24 or later with **D3DMetal**. These steps also apply to Steam gam
 installed inside the bottle.
 
 1. Close all games and bottles using that copy of CrossOver.
-2. In FSR4Mac, click **Install** next to the bottle.
+2. In FSR4Mac, click **Install** next to the bottle. When upgrading, click
+   **Reinstall** for each old FSR bottle to enable MFXSwitch.
 3. Launch the game through CrossOver and select **DLSS Super Resolution**.
 
 On CrossOver 26, installation changes the shared D3DMetal framework. To restore
-it, click **Remove…** for each configured bottle.
+it, click **Remove…** for each configured bottle. See the
+[CrossOver guide](../tools/crossover/INSTALL.md) for command-line setup and removal.

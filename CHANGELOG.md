@@ -1,5 +1,13 @@
 # Releases
 
+## v5.0 Beta 1 (unreleased)
+
+- Switch native games, Steam, NotProton and CrossOver to the default MFXSwitch v2 provider.
+- Offer to move FSR4Mac to Applications so sandboxed games can access the provider.
+- Replace the CrossOver panel with controls in FSR4Mac. Update the NotProton plugin to v3.
+- Ship the app as a DMG and provide separate Runtime, FSR 4 and Provider SDK archives.
+- [Download and upgrade instructions](docs/releases/v5.0-beta.1.md)
+
 ## v4.8.3 (2026-12-14)
 
 - Use the default MFXSwitch provider in NotProton and show when to restart Steam after plugin changes.
