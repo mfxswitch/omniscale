@@ -2,7 +2,6 @@
 #include "../runtime/MFXSwitchProvider.h"
 #include "../../hook/fsr4_temporal_input.h"
 #include "../live/mfxswitch_models.h"
-#include <array>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -22,12 +21,6 @@ const char *providerRoot = nullptr;
 }
 
 namespace {
-constexpr auto catalog = [] {
-    std::array<MFXSwitchModel, std::size(models)> entries{};
-    for (size_t i = 0; i < entries.size(); ++i) entries[i] = models[i].model;
-    return entries;
-}();
-
 struct Stream {
     Fsr4TemporalInput input{};
     id<MTLDevice> device;
@@ -40,7 +33,7 @@ struct Stream {
 };
 
 bool encode(uint32_t index, const MFXSwitchTemporalFrame *frame, void **state) {
-    if (index >= catalog.size() || !frame || !state || frame->structSize < sizeof(*frame)) return false;
+    if (index >= modelCount || !frame || !state || frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, reset)) return false;
     id<MTLFXTemporalScaler> scaler = (__bridge id)frame->scaler;
     auto device = scaler.colorTexture.device;
     if (!device) return false;
@@ -53,8 +46,8 @@ bool encode(uint32_t index, const MFXSwitchTemporalFrame *frame, void **state) {
 }
 
 uint32_t modelIndex(const char *id) {
-    for (uint32_t i = 0; i < catalog.size(); ++i)
-        if (!strcmp(catalog[i].identifier, id)) return i;
+    for (uint32_t i = 0; i < modelCount; ++i)
+        if (!strcmp(models[i].model.identifier, id)) return i;
     return UINT32_MAX;
 }
 
@@ -91,7 +84,7 @@ const MFXSwitchProviderAPI *bundledFSR4() {
         static const std::string root = folder.fileSystemRepresentation;
         fsr4_live_bridge::providerRoot = root.c_str();
         static const MFXSwitchProviderAPI api = {
-            sizeof(api), MFXSWITCH_PROVIDER_ABI, catalog.data(), uint32_t(catalog.size()), recommended,
+            sizeof(api), MFXSWITCH_PROVIDER_ABI, getModel, modelCount, recommended,
             encode, [](void *state) { delete static_cast<Stream *>(state); }, nullptr, nullptr
         };
         return &api;

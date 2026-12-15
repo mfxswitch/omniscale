@@ -31,7 +31,7 @@ static id makeFG(id, SEL, id) __attribute__((ns_returns_retained)) { return [Tes
 static uint32_t multiplier = 2;
 static bool rejectFrame;
 static const MFXSwitchInterpolationAPI fg = {
-    sizeof(fg), [] { return multiplier; },
+    offsetof(MFXSwitchInterpolationAPI, observeSystem), [] { return multiplier; },
     [](const MFXSwitchInterpolationFrame *frame, void **state) {
         assert(frame->device && frame->interpolator && !frame->metal4);
         assert(frame->reset == !*state);
@@ -40,7 +40,7 @@ static const MFXSwitchInterpolationAPI fg = {
         result = 3;
         return frame->reset ? MFXSwitchPriming : MFXSwitchGenerated;
     },
-    [](void *state) { assert(state == &result); ++releases; }, nullptr, nullptr
+    [](void *state) { assert(state == &result); ++releases; }, nullptr, [] { assert(false && "read beyond interpolation prefix"); }
 };
 
 static void testInterpolation(const MFXSwitchProviderInfo *info) {
@@ -51,6 +51,13 @@ static void testInterpolation(const MFXSwitchProviderInfo *info) {
     };
     auto bad = onlyFG;
     bad.structSize = offsetof(MFXSwitchProviderAPI, interpolation);
+    assert(!MFXSwitchRegisterBundledModels(&bad));
+    auto broken = fg;
+    MFXSwitchPresentation shortTable{};
+    shortTable.structSize = offsetof(MFXSwitchPresentation, reportStall);
+    broken.presentation = &shortTable;
+    bad = onlyFG;
+    bad.interpolation = &broken;
     assert(!MFXSwitchRegisterBundledModels(&bad));
     assert(MFXSwitchRegisterBundledModels(&onlyFG));
     MFXSwitchInitializeWithoutProvider();
@@ -148,11 +155,11 @@ static void testDenoising(const MFXSwitchProviderInfo *info, bool hybrid) {
 }
 
 static const MFXSwitchModel local[] = {
-    {"mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {"local", "Only bundled", nullptr},
-    {"custom", "Bundled variant", nullptr}
+    {sizeof(MFXSwitchModel), "mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {sizeof(MFXSwitchModel), "local", "Only bundled", nullptr},
+    {sizeof(MFXSwitchModel), "custom", "Bundled variant", nullptr}
 };
 static const MFXSwitchProviderAPI bundled = {
-    sizeof(bundled), MFXSWITCH_PROVIDER_ABI, local, 3, []() -> uint32_t { return 0; },
+    sizeof(bundled), MFXSWITCH_PROVIDER_ABI, [](uint32_t i) { return i < 3 ? &local[i] : nullptr; }, 3, []() -> uint32_t { return 0; },
     [](uint32_t i, const MFXSwitchTemporalFrame *frame, void **state) {
         result = 1 + i + 10 * frame->reset;
         *state = &result;
@@ -176,6 +183,9 @@ int main(int argc, char **argv) {
         Class cls = MTLFXTemporalScalerDescriptor.class;
         method_setImplementation(class_getInstanceMethod(cls, @selector(newTemporalScalerWithDevice:)), (IMP)make);
         method_setImplementation(class_getInstanceMethod(cls, @selector(newTemporalScalerWithDevice:compiler:)), (IMP)make4);
+        assert(!MFXSwitchGetLoadedProvider());
+        assert(MFXSwitchGetSelectedModel() == MFXSWITCH_MODEL_DEFAULT);
+        assert(MFXSwitchGetSelectedModelSource() == MFXSwitchSourceAutomatic);
         auto list = MFXSwitchListProviders();
         assert(MFXSwitchGetProviderCount(list) == 2 && !MFXSwitchGetProvider(list, 2));
         auto info = MFXSwitchGetProvider(list, 0);
@@ -194,6 +204,13 @@ int main(int argc, char **argv) {
             testDenoising(info, mode("denoising-hybrid"));
         } else if (mode("interpolation")) {
             testInterpolation(info);
+        } else if (mode("abi3")) {
+            MFXSwitchInitialize();
+            assert(MFXSwitchGetModelCount() == 2);
+            auto first = MFXSwitchGetModel(0), second = MFXSwitchGetModel(1);
+            assert(first->structSize == sizeof(*first) && second->structSize == sizeof(*second));
+            assert(!strcmp(first->identifier, "short") && !first->derivedFrom);
+            assert(!strcmp(second->identifier, "long") && !strcmp(second->derivedFrom, "mfx.amd.fsr.4.1.1"));
         } else if (mode("default")) {
             MFXSwitchInitialize();
             assert(MFXSwitchGetModelCount() == 2 && getenv("MFX_TEST_LOADED"));
@@ -204,6 +221,7 @@ int main(int argc, char **argv) {
         } else if (mode("reject")) {
             MFXSwitchInitializeWithSelector([](const MFXSwitchProviderInfo *, void *) {return false;}, nullptr);
             assert(!getenv("MFX_TEST_LOADED") && !MFXSwitchGetModelCount());
+            assert(!MFXSwitchGetLoadedProvider());
             assert(unhooked() && MFXSwitchLoadProvider(info) && !unhooked());
         } else if (mode("invalid")) {
             MFXSwitchInitializeWithoutProvider();
@@ -248,6 +266,11 @@ int main(int argc, char **argv) {
             assert(MFXSwitchGetModelSource(2) == MFXSwitchSourceBundled);
             assert(!strcmp(MFXSwitchGetModel(0)->name, "External Full"));
             assert(!strcmp(MFXSwitchGetModelEx(MFXSwitchSourceBundled, 0)->name, "Bundled Full"));
+            assert(MFXSwitchGetSelectedModelSource() == MFXSwitchSourceBundled);
+            assert(!strcmp(MFXSwitchGetSelectedModel(), "mfx.amd.fsr.4.1.1"));
+            assert(draw(s) == 1 && releases == 2);
+            assert(MFXSwitchSelectModel("mfx.amd.fsr.4.1.1"));
+            assert(MFXSwitchGetSelectedModelSource() == MFXSwitchSourceProvider);
             assert(draw(s) == 110 && draw(s) == 100 && releases == 3);
             assert(MFXSwitchSelectModel(nullptr) && draw(s) == 111);
             setenv("MFX_TEST_SYSTEM", "1", 1);
@@ -257,7 +280,9 @@ int main(int argc, char **argv) {
             assert(draw(s) == -2 && draw(s) == -1);
             unsetenv("MFX_TEST_FAIL");
             assert(draw(s) == 111);
-            assert(MFXSwitchSelectModel("system") && draw(s) == -2);
+            assert(MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM) && draw(s) == -2);
+            assert(!strcmp(MFXSwitchGetSelectedModel(), MFXSWITCH_MODEL_SYSTEM));
+            assert(MFXSwitchGetSelectedModelSource() == MFXSwitchSourceAutomatic);
             assert(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") && draw(s) == 11);
             s = nil;
             assert(releases == 4);
@@ -270,5 +295,11 @@ int main(int argc, char **argv) {
             assert(draw(four) == 131 && draw(four) == 121);
         }
         MFXSwitchReleaseProviderList(list);
+        auto loaded = MFXSwitchGetLoadedProvider();
+        if (mode("stale")) assert(!loaded);
+        else {
+            const char *expected = mode("selector") || mode("invalid") ? "org.test.a" : "org.test.z";
+            assert(loaded && !strcmp(MFXSwitchProviderID(loaded), expected));
+        }
     }
 }

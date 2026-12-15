@@ -128,7 +128,7 @@ def check_sdk_payloads(stage, resources):
 
 
 def build_sdks(stage, resources):
-    run("make", "mfxswitch-runtime", "mfxswitch-launcher")
+    run("make", "test-mfxswitch-runtime", "mfxswitch-launcher")
     run(sys.executable, ROOT / "tools/native/build_sdks.py", "--out", stage,
         "--runtime", resources / "NativeRuntime")
     check_sdk_payloads(stage, resources)

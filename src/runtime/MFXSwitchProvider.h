@@ -7,10 +7,17 @@
 extern "C" {
 #endif
 
-#define MFXSWITCH_PROVIDER_ABI 2u
+#define MFXSWITCH_PROVIDER_ABI 3u
+
+// Set structSize to sizeof(your record). Extend records only by appending
+// fields. Check the last field you need before reading an incoming frame.
+#define MFXSWITCH_FIELD_END(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
+
 // Optional default-only route for manager modes outside the public catalog.
 // Earlier runtimes treat this out-of-range value as system MetalFX.
 #define MFXSWITCH_MANAGED_MODEL (UINT32_MAX - 1u)
+
+#pragma clang assume_nonnull begin
 
 typedef struct MFXSwitchTemporalFrame {
     uint32_t structSize;
@@ -19,15 +26,16 @@ typedef struct MFXSwitchTemporalFrame {
     bool metal4, reset;
     // Optional tail for a managed mode that delegates to the game's scaler.
     // Synchronous only. Call once and return true when used.
-    void (*encodeSystem)(void *context, void *commandBuffer, bool reset);
-    void *context;
+    void (* _Nullable encodeSystem)(void * _Nullable context, void *commandBuffer, bool reset);
+    void * _Nullable context;
 } MFXSwitchTemporalFrame;
 
 // Optional 3x extension. Called on the presentation thread. Return 0 for
 // ordinary presentation, 1 to insert a retained texture after this drawable,
 // or 2 for the real frame. The runtime releases each accepted ticket once.
 typedef struct MFXSwitchPresentation {
-    int (*onPresent)(void *device, void **texture, double *stepSeconds, uint64_t *ticket);
+    uint32_t structSize;
+    int (*onPresent)(void *device, void * _Nullable * _Nonnull texture, double *stepSeconds, uint64_t *ticket);
     void (*releaseTicket)(uint64_t ticket, int presented);
     void (*reportStall)(void *device, double seconds);
 } MFXSwitchPresentation;
@@ -49,11 +57,11 @@ typedef struct MFXSwitchInterpolationAPI {
     uint32_t structSize;
     // Fast, thread-safe query. 1 = system, 2 = standard, 3 = extra presentation.
     uint32_t (*multiplier)(void);
-    MFXSwitchInterpolationResult (*encode)(const MFXSwitchInterpolationFrame *frame, void **state);
+    MFXSwitchInterpolationResult (*encode)(const MFXSwitchInterpolationFrame *frame, void * _Nullable * _Nonnull state);
     void (*releaseState)(void *state);
-    const MFXSwitchPresentation *presentation; // optional for 2x
+    const MFXSwitchPresentation * _Nullable presentation; // optional for 2x
     // Optional activity notification when the manager selects native MetalFX.
-    void (*observeSystem)(void);
+    void (* _Nullable observeSystem)(void);
 } MFXSwitchInterpolationAPI;
 
 // Combined denoising and upscaling. All objects are borrowed for this call.
@@ -70,35 +78,38 @@ typedef struct MFXSwitchDenoisingAPI {
     uint32_t structSize;
     // Write the complete output and return true, or return false before
     // encoding any work to run the original denoised scaler instead.
-    bool (*encode)(const MFXSwitchDenoisedFrame *frame, void **state);
+    bool (*encode)(const MFXSwitchDenoisedFrame *frame, void * _Nullable * _Nonnull state);
     void (*releaseState)(void *state);
 } MFXSwitchDenoisingAPI;
 
 typedef struct MFXSwitchProviderAPI {
     uint32_t structSize, abiVersion;
-    // This table, array and all strings must remain immutable for process lifetime.
-    const MFXSwitchModel *models;
+    // Tables, model records and strings must stay immutable for process lifetime.
+    // Return NULL outside [0, modelCount). The provider owns its record layout.
+    const MFXSwitchModel * _Nullable (* _Nullable getModel)(uint32_t index);
     uint32_t modelCount;
     // Called on the rendering thread only while following this implementation.
     // Return a catalog index, MFXSWITCH_MANAGED_MODEL or UINT32_MAX for MetalFX.
-    uint32_t (*defaultModel)(void);
+    uint32_t (* _Nullable defaultModel)(void);
     // Each scaler starts with NULL state. False means no commands were submitted.
     // A gap or change of model releases state and forces reset on the next frame.
-    bool (*encode)(uint32_t model, const MFXSwitchTemporalFrame *frame, void **state);
-    void (*releaseState)(void *state);
+    bool (* _Nullable encode)(uint32_t model, const MFXSwitchTemporalFrame *frame, void * _Nullable * _Nonnull state);
+    void (* _Nullable releaseState)(void *state);
     // Optional tail. Providers without ordinary upscaling leave its fields zero.
-    const MFXSwitchInterpolationAPI *interpolation;
+    const MFXSwitchInterpolationAPI * _Nullable interpolation;
     // Optional, independent of the ordinary upscaler model catalog.
-    const MFXSwitchDenoisingAPI *denoising;
+    const MFXSwitchDenoisingAPI * _Nullable denoising;
 } MFXSwitchProviderAPI;
 
-typedef const MFXSwitchProviderAPI *(*MFXSwitchProviderEntry)(uint32_t abi, const char *directory);
+typedef const MFXSwitchProviderAPI * _Nullable (*MFXSwitchProviderEntry)(uint32_t abi, const char * _Nullable directory);
 // Export only this entry point from the provider dylib. Copy directory if needed.
 __attribute__((visibility("default")))
-const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *directory);
+const MFXSwitchProviderAPI * _Nullable mfxswitch_get_provider(uint32_t abi, const char * _Nullable directory);
 
 // Static integrations can register one table before initialization.
 bool MFXSwitchRegisterBundledModels(const MFXSwitchProviderAPI *api);
+
+#pragma clang assume_nonnull end
 
 #ifdef __cplusplus
 }

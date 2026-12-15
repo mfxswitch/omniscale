@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "RuntimeInternal.h"
-#include "../common/mfxswitch_resources.h"
+#include <initializer_list>
 #include <cstring>
 #include <atomic>
 #include <mutex>
@@ -21,11 +21,12 @@ const MFXSwitchProviderAPI *bundledFSR4();
 
 namespace {
 using mfxruntime::Route;
+using mfxruntime::Provider;
 using Catalog = std::vector<Route>;
 
 struct Runtime {
     bool initialized = false, loading = false;
-    const MFXSwitchProviderAPI *bundled = nullptr, *external = nullptr;
+    std::unique_ptr<Provider> bundled, external;
     Catalog catalog;
     std::atomic<const MFXSwitchDenoisingAPI *> denoiser{nullptr};
     std::atomic<const MFXSwitchInterpolationAPI *> fg{nullptr};
@@ -37,13 +38,14 @@ struct Runtime {
 };
 
 Runtime &runtime() {
-    static Runtime instance;
-    return instance;
+    // Associated MetalFX objects may still call releaseState during process teardown.
+    static Runtime *const instance = new Runtime;
+    return *instance;
 }
 
-const MFXSwitchProviderAPI *implementation(MFXSwitchSource source) {
-    if (source == MFXSwitchSourceProvider) return runtime().external;
-    if (source == MFXSwitchSourceBundled) return runtime().bundled;
+const Provider *implementation(MFXSwitchSource source) {
+    if (source == MFXSwitchSourceProvider) return runtime().external.get();
+    if (source == MFXSwitchSourceBundled) return runtime().bundled.get();
     return nullptr;
 }
 
@@ -54,19 +56,69 @@ Route at(MFXSwitchSource source, uint32_t index) {
     return api && index < api->modelCount ? Route{api, index} : Route{};
 }
 
-bool knownModel(std::string_view id) {
-    return id == MFXSwitchFSR411.modelID || id == MFXSwitchFSR412.modelID;
+// Copy only complete fields. Older senders can omit a tail, and newer
+// senders may have appended fields this runtime does not understand.
+template<class T>
+bool snapshot(T &out, const T *in, size_t required, std::initializer_list<size_t> optional = {}) {
+    if (!in || in->structSize < required) return false;
+    size_t bytes = required;
+    for (auto end : optional)
+        if (in->structSize >= end) bytes = end;
+    // All destinations are freshly value-initialized, including the optional tail.
+    std::memcpy(&out, in, bytes);
+    out.structSize = sizeof(T);
+    return true;
+}
+
+std::unique_ptr<Provider> readProvider(const MFXSwitchProviderAPI *api) {
+    auto p = std::make_unique<Provider>();
+    if (!snapshot<MFXSwitchProviderAPI>(*p, api, MFXSWITCH_FIELD_END(MFXSwitchProviderAPI, releaseState),
+                  {MFXSWITCH_FIELD_END(MFXSwitchProviderAPI, interpolation),
+                   MFXSWITCH_FIELD_END(MFXSwitchProviderAPI, denoising)}) ||
+        p->abiVersion != MFXSWITCH_PROVIDER_ABI) return nullptr;
+    if (p->interpolation) {
+        auto &fg = p->fg;
+        if (!snapshot(fg, p->interpolation, MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, releaseState),
+                      {MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, presentation),
+                       MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, observeSystem)}) ||
+            !fg.multiplier || !fg.encode || !fg.releaseState) return nullptr;
+        if (fg.presentation) {
+            auto &present = p->present;
+            if (!snapshot(present, fg.presentation, MFXSWITCH_FIELD_END(MFXSwitchPresentation, reportStall)) ||
+                !present.onPresent || !present.releaseTicket || !present.reportStall) return nullptr;
+            fg.presentation = &present;
+        }
+        p->interpolation = &fg;
+    }
+    if (p->denoising) {
+        if (!snapshot(p->dn, p->denoising, MFXSWITCH_FIELD_END(MFXSwitchDenoisingAPI, releaseState)) ||
+            !p->dn.encode || !p->dn.releaseState) return nullptr;
+        p->denoising = &p->dn;
+    }
+    if (!p->modelCount && !p->interpolation && !p->denoising) return nullptr;
+    if (p->modelCount && (!p->getModel || !p->defaultModel || !p->encode || !p->releaseState)) return nullptr;
+    std::set<std::string_view> ids;
+    for (uint32_t i = 0; i < p->modelCount; ++i) {
+        MFXSwitchModel m{};
+        if (!snapshot(m, p->getModel(i), MFXSWITCH_FIELD_END(MFXSwitchModel, name),
+                      {MFXSWITCH_FIELD_END(MFXSwitchModel, derivedFrom)}) ||
+            !m.identifier || !*m.identifier || !m.name || !*m.name ||
+            !strcmp(m.identifier, MFXSWITCH_MODEL_SYSTEM) || !ids.insert(m.identifier).second) return nullptr;
+        p->models.push_back(m);
+    }
+    return p;
 }
 
 void rebuild() {
     auto &h = runtime();
-    auto fg = mfxruntime::interpolation(h.external);
-    h.fg.store(fg ? fg : mfxruntime::interpolation(h.bundled));
-    auto dn = mfxruntime::denoising(h.external);
-    h.denoiser.store(dn ? dn : mfxruntime::denoising(h.bundled));
+    auto external = h.external.get(), bundled = h.bundled.get();
+    h.fg.store(external && external->interpolation ? external->interpolation :
+               bundled ? bundled->interpolation : nullptr);
+    h.denoiser.store(external && external->denoising ? external->denoising :
+                     bundled ? bundled->denoising : nullptr);
     h.catalog.clear();
     std::set<std::string_view> seen;
-    for (auto api : {h.external, h.bundled}) {
+    for (auto api : {external, bundled}) {
         if (!api) continue;
         for (uint32_t i = 0; i < api->modelCount; ++i) {
             std::string_view id = api->models[i].identifier;
@@ -74,7 +126,7 @@ void rebuild() {
             if (seen.insert(id).second) h.catalog.push_back({api, i});
         }
     }
-    MFXSwitchSelectModelEx(h.source, h.choice);
+    if (!h.choice) MFXSwitchSelectModel(MFXSWITCH_MODEL_DEFAULT);
 
     // Publish the first implementation before intercepting any factories.
     // A later provider can reuse hooks already installed for bundled models.
@@ -92,7 +144,7 @@ bool begin() {
     auto &h = runtime();
     if (h.initialized) return false;
 #ifdef MFXSWITCH_BUNDLED_FSR4
-    if (!h.bundled) h.bundled = bundledFSR4();
+    if (!h.bundled) h.bundled = readProvider(bundledFSR4());
 #endif
     h.initialized = true;
     rebuild();
@@ -102,9 +154,9 @@ bool begin() {
 
 bool MFXSwitchRegisterBundledModels(const MFXSwitchProviderAPI *api) {
     auto &h = runtime();
-    if (h.initialized || h.bundled || !mfxruntime::valid(api)) return false;
-    h.bundled = api;
-    return true;
+    if (h.initialized || h.bundled) return false;
+    h.bundled = readProvider(api);
+    return h.bundled != nullptr;
 }
 
 #if TARGET_OS_IOS
@@ -136,10 +188,9 @@ bool MFXSwitchLoadProvider(const MFXSwitchProviderInfo *info) {
     auto &h = runtime();
     if (!h.initialized || !info || h.external || h.loading) return false;
     h.loading = true;
-    auto api = mfxruntime::openProvider(info);
+    h.external = mfxruntime::openProvider(info, readProvider);
     h.loading = false;
-    if (!api) return false;
-    h.external = api;
+    if (!h.external) return false;
     rebuild();
     return true;
 }
@@ -149,7 +200,7 @@ bool MFXSwitchLoadProvider(const MFXSwitchProviderInfo *info) {
 MFXSwitchSource MFXSwitchGetModelSource(uint32_t index) {
     auto api = at(MFXSwitchSourceAutomatic, index).api;
     if (!api) return MFXSwitchSourceAutomatic;
-    return api == runtime().external ? MFXSwitchSourceProvider : MFXSwitchSourceBundled;
+    return api == runtime().external.get() ? MFXSwitchSourceProvider : MFXSwitchSourceBundled;
 }
 
 uint32_t MFXSwitchGetModelCountEx(MFXSwitchSource source) {
@@ -172,7 +223,7 @@ bool MFXSwitchSelectModelEx(MFXSwitchSource source, const char *identifier) {
     if (!identifier || !strcmp(identifier, "system")) {
         if (source != MFXSwitchSourceAutomatic) return false;
         if (!identifier) {
-            auto api = h.external && h.external->modelCount ? h.external : h.bundled;
+            auto api = h.external && h.external->modelCount ? h.external.get() : h.bundled.get();
             if (api && api->modelCount) next = {api, UINT32_MAX};
         } else identifier = "system";
     } else {
@@ -182,8 +233,7 @@ bool MFXSwitchSelectModelEx(MFXSwitchSource source, const char *identifier) {
             if (!strcmp(id, identifier)) {
                 next = candidate;
                 identifier = id;
-                // Private IDs are only meaningful within their original source.
-                if (source == MFXSwitchSourceAutomatic && !knownModel(id))
+                if (source == MFXSwitchSourceAutomatic)
                     source = MFXSwitchGetModelSource(i);
                 break;
             }
@@ -196,6 +246,9 @@ bool MFXSwitchSelectModelEx(MFXSwitchSource source, const char *identifier) {
     h.selected = next;
     return true;
 }
+
+const char *MFXSwitchGetSelectedModel() { return runtime().choice; }
+MFXSwitchSource MFXSwitchGetSelectedModelSource() { return runtime().source; }
 
 uint32_t MFXSwitchGetModelCount() { return MFXSwitchGetModelCountEx(MFXSwitchSourceAutomatic); }
 const MFXSwitchModel *MFXSwitchGetModel(uint32_t i) { return MFXSwitchGetModelEx(MFXSwitchSourceAutomatic, i); }

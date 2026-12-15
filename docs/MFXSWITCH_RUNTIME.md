@@ -12,7 +12,7 @@ Players can install a provider to use new models without waiting for a game upda
 
 ## Set up the Runtime SDK on macOS
 
-The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individual models may have additional hardware requirements. Extract one of the following SDK archives. In Xcode, add the folder containing `Package.swift` as a local package and select the product with the same name as the package for your game target.
+The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individual models may have additional hardware requirements. Choose exactly one package per project. Both packages define the same modules and launcher product. Extract the SDK archive. In Xcode, add the folder containing `Package.swift` as a local package and select the product with the same name as the package for your game target.
 
 | Package | Bundled upscalers |
 | --- | --- |
@@ -25,7 +25,7 @@ In Swift, use `import MFXSwitchRuntime` with either package. For manual linking,
 
 ## Initialize the renderer
 
-Call `MFXSwitchInitialize()` once before creating any MetalFX scalers or frame interpolators. For a game that follows the player’s settings, this is the only MFXSwitch call you need.
+Call `MFXSwitchInitialize()` once before creating any MetalFX scalers or frame interpolators. For a game that follows the player’s settings, this is the only MFXSwitch call you need. Initialization is synchronous. Only the first initializer takes effect.
 
 ```c
 #include <MFXSwitchRuntime.h>
@@ -39,7 +39,7 @@ If your game uses MetalFX denoising or frame interpolation, keep supplying the s
 
 ### Provider loading
 
-`MFXSwitchInitialize()` loads the player’s default provider if it’s compatible. Otherwise, the runtime uses a bundled model when available or falls back to system MetalFX.
+`MFXSwitchInitialize()` loads the player’s default provider if it’s compatible. Otherwise, the runtime uses a bundled model when available or falls back to system MetalFX. After any initializer returns on macOS, `MFXSwitchGetLoadedProvider()` returns a borrowed handle or `NULL` if no provider loaded. Use `MFXSwitchProviderID()` to identify it. The handle remains valid for the lifetime of the process. Don’t release it.
 
 Without a bundled implementation, the runtime leaves MetalFX untouched until a provider loads successfully. If you defer loading, create or recreate the scalers and interpolators that should use the provider after `MFXSwitchLoadProvider()` returns `true`.
 
@@ -51,7 +51,7 @@ On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX tempora
 
 ### Build with a registered provider
 
-Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 2`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
+Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 3`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
 
 Add `iOS/include` to the header search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the app’s main bundle as `MFXSwitch`. Call `MFXSwitchInitialize()` before creating your first MetalFX temporal scaler. Keep using the normal MetalFX API.
 
@@ -59,12 +59,14 @@ To vendor the SDK instead, download `MFXSwitchRuntimeBundled` from [FSR4Mac Rele
 
 ### Offer a model picker
 
-Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. The combined list shows each exact, case-sensitive ID once. If the provider and the game both supply that ID, the provider takes precedence. Display each model’s `name` and save its `identifier` so the choice survives changes to catalog order.
+Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. The combined list shows each exact, case-sensitive ID once. If the provider and the game both supply that ID, the provider takes precedence. Display each model’s `name`. Save its `identifier` instead of its index. For a provider-specific model, also save the provider ID and check it before restoring the choice.
 
 | Choice | Call |
 | --- | --- |
-| MFXSwitch Default | `MFXSwitchSelectModel(NULL)` |
-| System MetalFX | `MFXSwitchSelectModel("system")` |
+| MFXSwitch Default | `MFXSwitchSelectModel(MFXSWITCH_MODEL_DEFAULT)` |
+| System MetalFX | `MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM)` |
 | Specific model | `MFXSwitchSelectModel(model->identifier)` |
 
-If `MFXSwitchSelectModel` returns false, the previous selection stays active. The same picker API works on macOS, where the default follows the provider and an explicit choice stays selected across manager changes.
+If `MFXSwitchSelectModel` returns false, the previous selection stays active. On macOS, Default follows a provider loaded later. An explicit choice keeps its original implementation. Refresh the list after loading a provider. Selecting an ID again uses the refreshed list. System MetalFX applies only to ordinary temporal upscaling. Denoising and frame generation are independent.
+
+`MFXSwitchGetSelectedModel()` returns the requested ID, `NULL` for Default or `"system"` for System MetalFX. In Swift, pass `nil` to select Default. `MFXSwitchGetSelectedModelSource()` returns Bundled or Provider for a specific model and Automatic otherwise. These values describe the player’s choice. A particular frame can still fall back to MetalFX.

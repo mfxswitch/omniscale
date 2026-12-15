@@ -2,9 +2,11 @@
 
 The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite RG are available through the installed FSR4Mac provider on macOS. The injected runtime and both static builds share the assets under `Launcher/Resources`. Preserve all subdirectories and shader sources.
 
+SDK version 2.0.0 uses provider ABI 3 and iOS runtime ABI 3. Use matching headers and libraries. Rebuild clients and providers compiled against earlier v2 previews.
+
 ## Swift Package Manager on macOS
 
-Add the extracted `MFXSwitchRuntimeBundled` folder as a local package in Xcode. Choose one SDK package per project.
+Add the extracted `MFXSwitchRuntimeBundled` folder as a local package in Xcode. Choose one SDK package per project. Both packages define the same modules and launcher product.
 For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntimeBundled` product.
 Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime.h>` in C.
 Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles linking and resources.

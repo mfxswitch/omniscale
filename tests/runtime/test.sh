@@ -28,8 +28,11 @@ ln -s providers/org.test.z "$registry/default"
 clang -I"$sdk/include" -c tests/runtime/launcher.c -o "$tmp/launcher.o"
 clang++ "$tmp/launcher.o" "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework Security -o "$tmp/launcher"
 env -i HOME="$tmp" CFFIXED_USER_HOME="$tmp" DYLD_INSERT_LIBRARIES="$tmp/marker.dylib" "$tmp/launcher"
-for mode in default interpolation selector reject hybrid deferred invalid denoising denoising-hybrid stale; do
-    if [ "$mode" = denoising ]; then
+for mode in default interpolation selector reject hybrid deferred invalid denoising denoising-hybrid abi3 stale; do
+    if [ "$mode" = abi3 ]; then
+        clang -dynamiclib -DBUILD_PROVIDER tests/runtime/abi3.c -o "$tmp/external.dylib"
+        echo '{"schemaVersion":2,"id":"org.test.z","name":"Test","version":"1","overrides":["temporal-upscaling"]}' > "$registry/default/manifest.json"
+    elif [ "$mode" = denoising ]; then
         echo '{"schemaVersion":2,"id":"org.test.z","name":"Test","version":"1","overrides":["denoised-upscaling"]}' > "$registry/default/manifest.json"
     fi
     env -i HOME="$tmp" CFFIXED_USER_HOME="$tmp" DYLD_INSERT_LIBRARIES="$tmp/marker.dylib" \

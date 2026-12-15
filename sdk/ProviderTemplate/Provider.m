@@ -5,14 +5,18 @@
 
 // Keep these entries in sync with manifest.json. The runtime borrows them.
 static const MFXSwitchModel models[] = {
-    { "com.example.bilinear.scale", "Bilinear", NULL }
+    {sizeof(MFXSwitchModel), "com.example.bilinear.scale", "Bilinear", NULL }
 };
+
+static const MFXSwitchModel *getModel(uint32_t index) {
+    return index < sizeof(models) / sizeof(models[0]) ? &models[index] : NULL;
+}
 
 static uint32_t defaultModel(void) { return 0; }
 
 static bool encode(uint32_t index, const MFXSwitchTemporalFrame *frame, void **state) {
     if (index != 0 || !state || !frame ||
-        frame->structSize < offsetof(MFXSwitchTemporalFrame, encodeSystem) ||
+        frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, reset) ||
         frame->metal4 || !frame->commandBuffer || !frame->scaler) return false;
 
     id<MTLFXTemporalScaler> scaler = (__bridge id)frame->scaler;
@@ -57,7 +61,7 @@ const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *dir
     if (abi != MFXSWITCH_PROVIDER_ABI || !directory || directory[0] != '/') return NULL;
     static const MFXSwitchProviderAPI api = {
         .structSize = sizeof(api), .abiVersion = MFXSWITCH_PROVIDER_ABI,
-        .models = models, .modelCount = sizeof(models) / sizeof(models[0]),
+        .getModel = getModel, .modelCount = sizeof(models) / sizeof(models[0]),
         .defaultModel = defaultModel, .encode = encode, .releaseState = releaseState
     };
     return &api;

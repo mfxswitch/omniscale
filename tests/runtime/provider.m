@@ -5,8 +5,13 @@
 #include <assert.h>
 
 static const MFXSwitchModel models[] = {
-    {"mfx.amd.fsr.4.1.1", "External Full", NULL}, {"custom", "External variant", NULL}
+    {sizeof(MFXSwitchModel), "mfx.amd.fsr.4.1.1", "External Full", NULL}, {sizeof(MFXSwitchModel), "custom", "External variant", NULL}
 };
+
+static const MFXSwitchModel *getModel(uint32_t index) {
+    return index < sizeof(models) / sizeof(models[0]) ? &models[index] : NULL;
+}
+
 static uint32_t current(void) { return getenv("MFX_TEST_SYSTEM") ? UINT32_MAX : 1; }
 static bool encode(uint32_t model, const MFXSwitchTemporalFrame *frame, void **state) {
     assert(frame->structSize >= sizeof(*frame) && frame->descriptor && frame->scaler);
@@ -26,7 +31,7 @@ static bool denoise(const MFXSwitchDenoisedFrame *frame, void **state) {
 
 const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *directory) {
     setenv(getenv("MFX_TEST_ONCE") ? "MFX_TEST_TWICE" : "MFX_TEST_ONCE", "1", 1);
-    static const MFXSwitchProviderAPI api = {offsetof(MFXSwitchProviderAPI, interpolation), MFXSWITCH_PROVIDER_ABI, models, 2, current, encode, free, NULL, NULL};
+    static const MFXSwitchProviderAPI api = {offsetof(MFXSwitchProviderAPI, interpolation), MFXSWITCH_PROVIDER_ABI, getModel, 2, current, encode, free, NULL, NULL};
     static const MFXSwitchProviderAPI truncated = {.structSize = 8, .abiVersion = MFXSWITCH_PROVIDER_ABI};
     static const MFXSwitchDenoisingAPI dn = {sizeof(dn), denoise, free};
     static const MFXSwitchProviderAPI onlyDN = {

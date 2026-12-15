@@ -174,17 +174,23 @@ const char *MFXSwitchProviderTeamID(const MFXSwitchProviderInfo *p) {
     return p && !p->team.empty() ? p->team.c_str() : nullptr;
 }
 
-const MFXSwitchProviderAPI *mfxruntime::openProvider(const MFXSwitchProviderInfo *info) {
+static Candidate loadedProvider;
+
+const MFXSwitchProviderInfo *MFXSwitchGetLoadedProvider() { return loadedProvider.get(); }
+
+std::unique_ptr<mfxruntime::Provider> mfxruntime::openProvider(const MFXSwitchProviderInfo *info, ProviderReader read) {
     Candidate fresh(MFXSwitchInspectProvider(info->directory.c_str()));
     if (!fresh || !unchanged(*info, *fresh)) return nullptr;
     void *handle = dlopen(info->resolvedPath.c_str(), RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
     if (!handle) return nullptr;
     auto entry = reinterpret_cast<MFXSwitchProviderEntry>(dlsym(handle, "mfxswitch_get_provider"));
     auto api = entry ? entry(MFXSWITCH_PROVIDER_ABI, info->directory.c_str()) : nullptr;
-    if (!valid(api)) {
+    auto provider = read(api);
+    if (!provider) {
         dlclose(handle);
         return nullptr;
     }
     // Intentionally retain the successful dlopen reference for process lifetime.
-    return api;
+    loadedProvider = std::move(fresh);
+    return provider;
 }

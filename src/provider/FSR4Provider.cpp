@@ -2,7 +2,6 @@
 // The provider entry point is the only symbol exported by FSR4Mac's v2 dylib.
 #include "../runtime/MFXSwitchProvider.h"
 #include "../live/mfxswitch_models.h"
-#include <array>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -20,29 +19,23 @@ const char *providerRoot = nullptr;
 }
 
 namespace {
-constexpr auto catalog = [] {
-    std::array<MFXSwitchModel, std::size(models)> entries{};
-    for (size_t i = 0; i < entries.size(); ++i) entries[i] = models[i].model;
-    return entries;
-}();
-
 uint32_t defaultModel() {
     int profile = fsr4_provider_mode();
-    for (uint32_t i = 0; i < catalog.size(); ++i)
+    for (uint32_t i = 0; i < modelCount; ++i)
         if (models[i].profile == profile) return i;
     return MFXSWITCH_MANAGED_MODEL;
 }
 
 bool encode(uint32_t index, const MFXSwitchTemporalFrame *frame, void **state) {
-    if ((index >= catalog.size() && index != MFXSWITCH_MANAGED_MODEL) ||
-        !state || !frame || frame->structSize < offsetof(MFXSwitchTemporalFrame, encodeSystem) ||
+    if ((index >= modelCount && index != MFXSWITCH_MANAGED_MODEL) ||
+        !state || !frame || frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, reset) ||
         !frame->descriptor || !frame->scaler || !frame->commandBuffer) return false;
     // Selection and encoding share the live bridge's profile state. Another
     // scaler may have captured an earlier route just before a manager change.
     static std::mutex lock;
     std::lock_guard guard(lock);
     if (index == MFXSWITCH_MANAGED_MODEL) {
-        if (frame->structSize < sizeof(*frame) || !frame->encodeSystem) return false;
+        if (frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context) || !frame->encodeSystem) return false;
         int mode = fsr4_provider_mode();
         if (mode >= 0) return false; // changed to a catalog model during selection
         return fsr4_provider_encode(mode, frame, state);
@@ -64,7 +57,7 @@ const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *dir
         fsr4_provider_start();
     });
     static const MFXSwitchProviderAPI api = {
-        sizeof(api), MFXSWITCH_PROVIDER_ABI, catalog.data(), uint32_t(catalog.size()),
+        sizeof(api), MFXSWITCH_PROVIDER_ABI, getModel, modelCount,
         defaultModel, encode, fsr4_provider_release, fsr4_provider_interpolation(directory), nullptr
     };
     return &api;

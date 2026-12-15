@@ -21,11 +21,11 @@ import MFXSwitchLauncher
 let runtime = MFXSwitchLauncher.runtimeURL
 ```
 
-Pass `runtime` to the launch function below. For manual packaging, ship `Launcher/lib` and `Launcher/Resources` together and use the URL of `Launcher/lib/libMFXSwitchRuntime.dylib`.
+`MFXSwitchLauncher.runtimeURL` gives your launcher app the file URL of the packaged dylib, or `nil` if the file is missing. Pass `runtime` to the launch function below. For manual packaging, ship `Launcher/lib` and `Launcher/Resources` together and use the URL of `Launcher/lib/libMFXSwitchRuntime.dylib`.
 
 ## Inject the runtime
 
-Before launching the game, add the full path to `libMFXSwitchRuntime.dylib` to the game’s `DYLD_INSERT_LIBRARIES` environment variable. If the game already links the runtime, the injected copy stays inactive.
+Before launching the game, add the full path to `libMFXSwitchRuntime.dylib` to the game’s `DYLD_INSERT_LIBRARIES` environment variable. The injected library stays inactive when the game links the static runtime into its main executable. It cannot detect a static runtime linked only into an engine dylib or framework.
 
 ```swift
 func launch(_ game: Process, runtime: URL?) throws {
@@ -44,11 +44,11 @@ func launch(_ game: Process, runtime: URL?) throws {
 
 ## Launch options
 
-Set these optional environment variables on the game process before launch.
+Your launcher app sets these optional environment variables on the game process before launch. The injected library reads them at startup.
 
 **`MFXSWITCH_ENABLED`** controls the injected runtime. It’s enabled by default. Set `0` to disable it or `1` to enable it.
 
-**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. The default is FSR 4 Full RG. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
+**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. An unset or unrecognized ID uses the bundled default, FSR 4 Full RG. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
 
 | Launcher choice | `MFXSWITCH_BUNDLED_DEFAULT` |
 | --- | --- |

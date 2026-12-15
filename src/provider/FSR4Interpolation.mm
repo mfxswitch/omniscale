@@ -42,7 +42,7 @@ struct Stream {
 };
 
 MFXSwitchInterpolationResult encode(const MFXSwitchInterpolationFrame *frame, void **state) {
-    if (!frame || frame->structSize < sizeof(*frame) || !state || !frame->device ||
+    if (!frame || frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchInterpolationFrame, extraPresentation) || !state || !frame->device ||
         !frame->interpolator || !frame->commandBuffer) return MFXSwitchUseSystem;
     std::lock_guard guard(transition);
     // A manager change between the runtime query and encode must never submit
@@ -82,6 +82,7 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directo
         dispatch_source_set_event_handler(timer, ^{ refresh(path, anrManifest); });
         dispatch_resume(timer);
         static const MFXSwitchPresentation presentation = {
+            sizeof(presentation),
             fsr4_anr_on_present_event, fsr4_anr_release_extra_ticket, fsr4_anr_report_present_stall
         };
         static const MFXSwitchInterpolationAPI api = {

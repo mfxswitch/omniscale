@@ -53,18 +53,20 @@ const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *dir
     if (abi != MFXSWITCH_PROVIDER_ABI || !directory || directory[0] != '/') return NULL;
     static const MFXSwitchProviderAPI api = {
         .structSize = sizeof(api), .abiVersion = MFXSWITCH_PROVIDER_ABI,
-        .models = models, .modelCount = sizeof(models) / sizeof(models[0]),
+        .getModel = getModel, .modelCount = sizeof(models) / sizeof(models[0]),
         .defaultModel = defaultModel, .encode = encode, .releaseState = releaseState
     };
     return &api;
 }
 ```
 
-Return `NULL` if you cannot support the requested ABI. Set `structSize` on each API table and keep the tables, catalog and strings immutable for the life of the process. The runtime can load one external provider per process.
+MFXSwitch SDK 2.0.0 requests provider ABI 3. Return `NULL` for unsupported versions. Set `structSize` to `sizeof` the record on each API table, presentation table and model. Keep tables, models and strings immutable for the lifetime of the process. The runtime can load one external provider per process.
+
+You can keep a private array. Return a pointer to one model from `getModel(index)` and `NULL` outside the catalog. The runtime copies each record separately and zeroes missing optional fields. Append new fields only at the end. When reading a frame, check that `structSize` covers the last field you need, for example `MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context)` before using `encodeSystem` with `context`.
 
 | Manifest feature | Required implementation |
 | --- | --- |
-| `temporal-upscaling` | `models`, `modelCount`, `defaultModel`, `encode` and `releaseState` |
+| `temporal-upscaling` | `getModel`, `modelCount`, `defaultModel`, `encode` and `releaseState` |
 | `denoised-upscaling` | `denoising` pointing to an `MFXSwitchDenoisingAPI` table |
 | `frame-generation` | `interpolation` pointing to an `MFXSwitchInterpolationAPI` table |
 

@@ -29,6 +29,8 @@ runtime="$sdk/MFXSwitchRuntime/macOS"
 provider="$sdk/MFXSwitchProvider"
 make -C "$provider" test
 lib="$provider/build/Provider/lib/libMFXSwitchProvider.dylib"
+clang tests/runtime/abi3.c -o "$scratch/abi3"
+"$scratch/abi3" "$lib" "$provider/build/Provider"
 for arch in x86_64 arm64; do
     test "$(nm -arch "$arch" -gUj "$lib")" = _mfxswitch_get_provider
 done

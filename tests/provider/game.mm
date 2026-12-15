@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
                 auto handle = dlopen(argv[2], RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
                 if (!handle) throw std::runtime_error(dlerror());
                 auto entry = (MFXSwitchProviderEntry)dlsym(handle, "mfxswitch_get_provider");
-                require(entry && !entry(1, "/") && !entry(2, nullptr), "ABI guards");
+                require(entry && !entry(1, "/") && !entry(2, "/") && !entry(MFXSWITCH_PROVIDER_ABI, nullptr), "ABI guards");
                 require(!dlsym(handle, "mfxswitch_get_api") && method_getImplementation(factory) == original,
                         "provider installed a hook or exported the legacy API");
             }
@@ -144,6 +144,8 @@ int main(int argc, char **argv) {
                 MFXSwitchReleaseProviderInfo(initialInfo);
                 require(provider && MFXSwitchLoadProvider(provider), "late provider");
                 MFXSwitchReleaseProviderInfo(provider);
+                require(MFXSwitchGetLoadedProvider() && MFXSwitchGetSelectedModelSource() == MFXSwitchSourceBundled,
+                        "late provider changed the pinned source");
                 require(MFXSwitchGetModelCount() == 4 && MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 4 &&
                         MFXSwitchGetModelCountEx(MFXSwitchSourceBundled) == 2, "hybrid deduplication");
                 for (uint32_t i = 0; i < 4; ++i)
@@ -152,7 +154,8 @@ int main(int argc, char **argv) {
                 require(draw() == results[0], "late provider overrode explicit choice");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") && draw(true) == results[1],
                         "bundled Full RG");
-                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && draw(true) == results[1], "provider Full RG");
+                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && MFXSwitchGetSelectedModelSource() == MFXSwitchSourceProvider &&
+                        draw(true) == results[1], "provider Full RG");
                 require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");

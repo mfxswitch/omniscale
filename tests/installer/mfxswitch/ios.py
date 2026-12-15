@@ -34,7 +34,7 @@ def check(app, scratch):
     manifest = json.loads((provider / "manifest.json").read_text())
     sdk = manifest["ios"]
     assert "api" not in sdk
-    assert sdk["runtimeABI"] == 2
+    assert sdk["runtimeABI"] == 3
     assert not {"architecture", "headers", "resources", "staticLibrary"}.intersection(sdk)
     assert manifest["schemaVersion"] == 2 and "api" not in manifest
     assert sdk["overrides"] == ["temporal-upscaling"]
@@ -73,8 +73,10 @@ def check(app, scratch):
                     "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
                     "-o", probe], text=True, check=True, input="""
 #include "MFXSwitchRuntime.h"
+_Static_assert(MFXSWITCH_RUNTIME_ABI == 3, "iOS SDK ABI mismatch");
 int main(void) {
     MFXSwitchInitialize();
+    if (MFXSwitchGetSelectedModel() || MFXSwitchGetSelectedModelSource() != MFXSwitchSourceAutomatic) return 1;
     if (!MFXSwitchGetModelCount()) return 1;
     return !MFXSwitchSelectModel(MFXSwitchGetModel(0)->identifier);
 }

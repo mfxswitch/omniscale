@@ -24,6 +24,16 @@ SWIFT
 cat > Sources/Game/main.swift <<'SWIFT'
 import MFXSwitchRuntime
 MFXSwitchInitializeWithoutProvider()
+precondition(MFXSwitchGetLoadedProvider() == nil)
+precondition(MFXSwitchGetSelectedModel() == nil)
+if let model = MFXSwitchGetModel(0)?.pointee {
+    let name: UnsafePointer<CChar> = model.name
+    precondition(!String(cString: name).isEmpty)
+    precondition(MFXSwitchSelectModel(model.identifier))
+    precondition(MFXSwitchGetSelectedModelSource() == MFXSwitchSourceBundled)
+}
+precondition(MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM))
+precondition(MFXSwitchSelectModel(nil))
 print(MFXSwitchGetModelCount())
 SWIFT
 cat > Sources/CGame/main.c <<'C'
@@ -31,6 +41,8 @@ cat > Sources/CGame/main.c <<'C'
 #include <stdio.h>
 int main(void) {
     MFXSwitchInitializeWithoutProvider();
+    if (!MFXSwitchSelectModel(MFXSWITCH_MODEL_DEFAULT)) return 1;
+    if (MFXSwitchGetSelectedModel() || MFXSwitchGetLoadedProvider()) return 1;
     printf("%u\n", MFXSwitchGetModelCount());
     return 0;
 }
