@@ -44,11 +44,11 @@ func launch(_ game: Process, runtime: URL?) throws {
 
 ## Launch options
 
-Your launcher app sets these optional environment variables on the game process before launch. The injected library reads them at startup.
+Set these optional environment variables on the game process before launch. They affect only injected libraries. A game’s static runtime ignores them. If multiple libraries are injected, the first eligible copy in the loader’s image list takes precedence.
 
-**`MFXSWITCH_ENABLED`** controls the injected runtime. It’s enabled by default. Set `0` to disable it or `1` to enable it.
+**`MFXSWITCH_ENABLED`** controls whether an injected library can initialize. `0` disables all injected copies, including provider discovery. `1` enables both the standard library and the opt-in variant used by CrossOver. If unset or set to any other value, the standard library is enabled and the opt-in variant stays inactive.
 
-**`MFXSWITCH_BUNDLED_DEFAULT`** sets the upscaler to use when no compatible upscaling provider is available. An unset or unrecognized ID uses the bundled default, FSR 4 Full RG. The launcher can offer a picker with the choices below. Lite and Lite RG are available through the installed FSR4Mac provider.
+**`MFXSWITCH_BUNDLED_DEFAULT`** chooses the fallback when no provider supplies temporal upscaling. Set `system` to use MetalFX as the fallback while still allowing provider loading. A provider’s choice always takes precedence, even when it selects MetalFX. The bundled runtime reads this value once, when it first needs the fallback. IDs are case-sensitive. An unset, empty or unknown value selects FSR 4 Full RG. Libraries without bundled models ignore this variable.
 
 | Launcher choice | `MFXSWITCH_BUNDLED_DEFAULT` |
 | --- | --- |
