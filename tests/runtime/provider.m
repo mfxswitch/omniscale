@@ -4,11 +4,11 @@
 #include <stdlib.h>
 #include <assert.h>
 
-static const MFXSwitchModel models[] = {
-    {sizeof(MFXSwitchModel), "mfx.amd.fsr.4.1.1", "External Full", NULL}, {sizeof(MFXSwitchModel), "custom", "External variant", NULL}
+static const MFXSwitchProviderModel models[] = {
+    {sizeof(MFXSwitchProviderModel), "mfx.amd.fsr.4.1.1", "External Full", NULL}, {sizeof(MFXSwitchProviderModel), "custom", "External variant", NULL}
 };
 
-static const MFXSwitchModel *getModel(uint32_t index) {
+static const MFXSwitchProviderModel *getModel(uint32_t index) {
     return index < sizeof(models) / sizeof(models[0]) ? &models[index] : NULL;
 }
 

@@ -158,9 +158,9 @@ static void testDenoising(const MFXSwitchProviderInfo *info, bool hybrid) {
     assert(draw((TestScaler *)[ordinary newTemporalScalerWithDevice:(id)d]) == -1);
 }
 
-static const MFXSwitchModel local[] = {
-    {sizeof(MFXSwitchModel), "mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {sizeof(MFXSwitchModel), "local", "Only bundled", nullptr},
-    {sizeof(MFXSwitchModel), "custom", "Bundled variant", nullptr}
+static const MFXSwitchProviderModel local[] = {
+    {sizeof(MFXSwitchProviderModel), "mfx.amd.fsr.4.1.1", "Bundled Full", nullptr}, {sizeof(MFXSwitchProviderModel), "local", "Only bundled", nullptr},
+    {sizeof(MFXSwitchProviderModel), "custom", "Bundled variant", nullptr}
 };
 static const MFXSwitchProviderAPI bundled = {
     sizeof(bundled), MFXSWITCH_PROVIDER_ABI, [](uint32_t i) { return i < 3 ? &local[i] : nullptr; }, 3, []() -> uint32_t { return 0; },
@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
             MFXSwitchInitialize();
             assert(MFXSwitchGetModelCount() == 3);
             auto first = MFXSwitchGetModel(0), second = MFXSwitchGetModel(1);
-            assert(first->structSize == sizeof(*first) && second->structSize == sizeof(*second));
+            assert(!strcmp(first->name, "Short") && !strcmp(second->name, "Long"));
             assert(!strcmp(first->identifier, "short") && !first->derivedFrom);
             assert(!strcmp(second->identifier, "long") && !strcmp(second->derivedFrom, "mfx.amd.fsr.4.1.1"));
             auto third = MFXSwitchGetModel(2);

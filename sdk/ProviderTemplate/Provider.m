@@ -4,11 +4,11 @@
 #include "MFXSwitchProvider.h"
 
 // Keep these entries in sync with manifest.json. The runtime borrows them.
-static const MFXSwitchModel models[] = {
-    {sizeof(MFXSwitchModel), "com.example.bilinear.scale", "Bilinear", NULL }
+static const MFXSwitchProviderModel models[] = {
+    {sizeof(MFXSwitchProviderModel), "com.example.bilinear.scale", "Bilinear", NULL }
 };
 
-static const MFXSwitchModel *getModel(uint32_t index) {
+static const MFXSwitchProviderModel *getModel(uint32_t index) {
     return index < sizeof(models) / sizeof(models[0]) ? &models[index] : NULL;
 }
 

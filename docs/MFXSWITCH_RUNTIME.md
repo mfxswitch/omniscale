@@ -51,7 +51,7 @@ On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX tempora
 
 ### Build with a registered provider
 
-Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 3`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
+Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 4`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
 
 Add `iOS/include` to the header search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the app’s main bundle as `MFXSwitch`. Call `MFXSwitchInitialize()` before creating your first MetalFX temporal scaler. Keep using the normal MetalFX API.
 
@@ -59,7 +59,7 @@ To vendor the SDK instead, download `MFXSwitchRuntimeBundled` from [FSR4Mac Rele
 
 ### Offer a model picker
 
-Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. The combined list shows each exact, case-sensitive ID once. If the provider and the game both supply that ID, the provider takes precedence. Display each model’s `name`. Save its `identifier` instead of its index. For a provider-specific model, also save the provider ID and check it before restoring the choice.
+Start with **MFXSwitch Default**. Enumerate the models with `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. The combined list shows each exact, case-sensitive ID once. If the provider and the game both supply that ID, the provider takes precedence. Each `MFXSwitchModel` contains an `identifier`, a display `name` and an optional `derivedFrom` ID. Display each model’s `name`. Save its `identifier` instead of its index. For a provider-specific model, also save the provider ID and check it before restoring the choice.
 
 | Choice | Call |
 | --- | --- |

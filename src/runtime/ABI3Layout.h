@@ -28,17 +28,24 @@
     ABI_MEMBERS(T, structSize, __VA_ARGS__) \
     ABI_FIELD(T, structSize, 0, uint32_t)
 
-ABI_ASSERT(MFXSWITCH_RUNTIME_ABI == 3 && MFXSWITCH_PROVIDER_ABI == 3, "Review ABI version");
+ABI_ASSERT(MFXSWITCH_RUNTIME_ABI == 4 && MFXSWITCH_PROVIDER_ABI == 3, "Review ABI version");
 ABI_ASSERT(sizeof(MFXSwitchSource) == 4 && MFXSwitchSourceAutomatic == 0 &&
            MFXSwitchSourceBundled == 1 && MFXSwitchSourceProvider == 2, "Model source ABI");
 ABI_ASSERT(sizeof(MFXSwitchInterpolationResult) == 4 && MFXSwitchUseSystem == 0 &&
            MFXSwitchGenerated == 1 && MFXSwitchPriming == 2, "Interpolation result ABI");
 ABI_ASSERT(MFXSWITCH_MANAGED_MODEL == UINT32_MAX - 1u, "Managed model ABI");
 
-ABI_RECORD(MFXSwitchModel, 32, identifier, name, derivedFrom);
-ABI_FIELD(MFXSwitchModel, identifier, 8, const char *);
-ABI_FIELD(MFXSwitchModel, name, 16, const char *);
-ABI_FIELD(MFXSwitchModel, derivedFrom, 24, const char *);
+// Runtime ABI 4 exposes only the three strings. Provider ABI 3 keeps its size prefix.
+ABI_ASSERT(sizeof(MFXSwitchModel) == 24 && __alignof__(MFXSwitchModel) == 8, "MFXSwitchModel layout changed");
+ABI_MEMBERS(MFXSwitchModel, identifier, name, derivedFrom)
+ABI_FIELD(MFXSwitchModel, identifier, 0, const char *);
+ABI_FIELD(MFXSwitchModel, name, 8, const char *);
+ABI_FIELD(MFXSwitchModel, derivedFrom, 16, const char *);
+
+ABI_RECORD(MFXSwitchProviderModel, 32, identifier, name, derivedFrom);
+ABI_FIELD(MFXSwitchProviderModel, identifier, 8, const char *);
+ABI_FIELD(MFXSwitchProviderModel, name, 16, const char *);
+ABI_FIELD(MFXSwitchProviderModel, derivedFrom, 24, const char *);
 
 ABI_RECORD(MFXSwitchTemporalFrame, 56, descriptor, scaler, commandBuffer, metal4, reset, encodeSystem, context);
 ABI_FIELD(MFXSwitchTemporalFrame, descriptor, 8, void *);
@@ -85,7 +92,7 @@ ABI_FIELD(MFXSwitchDenoisingAPI, releaseState, 16, void (*)(void *));
 
 ABI_RECORD(MFXSwitchProviderAPI, 64, abiVersion, getModel, modelCount, defaultModel, encode, releaseState, interpolation, denoising);
 ABI_FIELD(MFXSwitchProviderAPI, abiVersion, 4, uint32_t);
-ABI_FIELD(MFXSwitchProviderAPI, getModel, 8, const MFXSwitchModel *(*)(uint32_t));
+ABI_FIELD(MFXSwitchProviderAPI, getModel, 8, const MFXSwitchProviderModel *(*)(uint32_t));
 ABI_FIELD(MFXSwitchProviderAPI, modelCount, 16, uint32_t);
 ABI_FIELD(MFXSwitchProviderAPI, defaultModel, 24, uint32_t (*)(void));
 ABI_FIELD(MFXSwitchProviderAPI, encode, 32, bool (*)(uint32_t, const MFXSwitchTemporalFrame *, void **));

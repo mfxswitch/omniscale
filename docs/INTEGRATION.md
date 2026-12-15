@@ -43,7 +43,7 @@ and encode methods. For an optional picker see [model selection](MFXSWITCH_RUNTI
 ## iOS IPA builders
 
 1. Resolve the default provider on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields)
-   for `ios.runtimeABI: 3`. If necessary, choose another registered provider with an iOS SDK.
+   for `ios.runtimeABI: 4`. If necessary, choose another registered provider with an iOS SDK.
 2. Use the same provider for the header, archive and resources. Add `iOS/include` to the header
    search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the main bundle
    as `MFXSwitch`. See [build instructions](NATIVE_RUNTIME.md#ios-static-library).

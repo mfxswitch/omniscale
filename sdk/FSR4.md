@@ -2,7 +2,7 @@
 
 The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite RG are available through the installed FSR4Mac provider on macOS. The injected runtime and both static builds share the assets under `Launcher/Resources`. Preserve all subdirectories and shader sources.
 
-SDK version 2.0.0 uses provider ABI 3 and iOS runtime ABI 3. Use matching headers and libraries. Rebuild clients and providers compiled against earlier v2 previews.
+SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. Provider ABI 3 binaries remain compatible.
 
 ## Swift Package Manager on macOS
 

@@ -115,7 +115,7 @@ Each provider supplies a UTF-8 `manifest.json`. This example advertises two upsc
   ],
   "ios": {
     "minimumOSVersion": "26.0",
-    "runtimeABI": 3,
+    "runtimeABI": 4,
     "overrides": ["temporal-upscaling"],
     "upscalerModels": [
       {"id": "mfx.amd.fsr.4.1.1", "name": "FSR 4 Full"}
@@ -155,7 +155,7 @@ IPA builders read the `ios` object at build time. Use its capabilities and model
 | --- | --- |
 | `ios.minimumOSVersion` | Minimum supported iOS version, for example `"26.0"`. |
 | `ios.overrides` | Features the static library can replace. |
-| `ios.runtimeABI` | Required for an iOS SDK. Set to `3` for the static runtime with bundled models. |
+| `ios.runtimeABI` | Required for an iOS SDK. Set to `4` for the static runtime with bundled models. |
 | `ios.upscalerModels` | Optional catalog of upscaler models available on iOS. |
 
 See the [Runtime SDK](MFXSWITCH_RUNTIME.md) for iOS linking, resource layout and model selection.

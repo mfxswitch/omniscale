@@ -23,6 +23,7 @@ let package = Package(
 SWIFT
 cat > Sources/Game/main.swift <<'SWIFT'
 import MFXSwitchRuntime
+precondition(MemoryLayout<MFXSwitchModel>.size == 3 * MemoryLayout<UnsafePointer<CChar>>.size)
 MFXSwitchInitializeWithoutProvider()
 precondition(MFXSwitchGetLoadedProvider() == nil)
 precondition(MFXSwitchGetSelectedModel() == nil)
@@ -42,6 +43,8 @@ SWIFT
 cat > Sources/CGame/main.c <<'C'
 #include <MFXSwitchRuntime.h>
 #include <stdio.h>
+_Static_assert(sizeof(MFXSwitchModel) == 3 * sizeof(const char *), "Unexpected game model layout");
+_Static_assert(offsetof(MFXSwitchModel, identifier) == 0, "Unexpected model prefix");
 int main(void) {
     MFXSwitchInitializeWithoutProvider();
     if (!MFXSwitchSelectModel(MFXSWITCH_MODEL_DEFAULT)) return 1;

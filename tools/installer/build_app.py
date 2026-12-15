@@ -235,7 +235,7 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
         "upscalerModels": models,
         "ios": {
             "minimumOSVersion": "26.0",
-            "runtimeABI": 3,
+            "runtimeABI": 4,
             "overrides": ["temporal-upscaling"],
             "upscalerModels": [model.copy() for model in models if model.get("derivedFrom", model["id"]) == FSR_FULL],
         },

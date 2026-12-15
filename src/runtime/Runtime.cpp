@@ -100,12 +100,12 @@ std::unique_ptr<Provider> readProvider(const MFXSwitchProviderAPI *api) {
     if (p->modelCount && (!p->getModel || !p->defaultModel || !p->encode || !p->releaseState)) return nullptr;
     std::set<std::string_view> ids;
     for (uint32_t i = 0; i < p->modelCount; ++i) {
-        MFXSwitchModel m{};
-        if (!snapshot(m, p->getModel(i), MFXSWITCH_FIELD_END(MFXSwitchModel, name),
-                      {MFXSWITCH_FIELD_END(MFXSwitchModel, derivedFrom)}) ||
+        MFXSwitchProviderModel m{};
+        if (!snapshot(m, p->getModel(i), MFXSWITCH_FIELD_END(MFXSwitchProviderModel, name),
+                      {MFXSWITCH_FIELD_END(MFXSwitchProviderModel, derivedFrom)}) ||
             !m.identifier || !*m.identifier || !m.name || !*m.name ||
             !strcmp(m.identifier, MFXSWITCH_MODEL_SYSTEM) || !ids.insert(m.identifier).second) return nullptr;
-        p->models.push_back(m);
+        p->models.push_back({m.identifier, m.name, m.derivedFrom});
     }
     return p;
 }

@@ -110,7 +110,7 @@ static void testDenoised(id<MTLDevice> device, id<MTLCommandQueue> queue, const 
 int main() {
     @autoreleasepool {
         try {
-            static const MFXSwitchModel model = {sizeof(model), "test.blit", "Test", nullptr};
+            static const MFXSwitchProviderModel model = {sizeof(model), "test.blit", "Test", nullptr};
             static const MFXSwitchDenoisingAPI dn = {sizeof(dn), denoise, [](void *) { ++retired; }};
             static const MFXSwitchProviderAPI api = {
                 sizeof(api), MFXSWITCH_PROVIDER_ABI, [](uint32_t i) { return i ? nullptr : &model; }, 1, [] {return 0u;}, encode, [](void *) {}, nullptr, &dn

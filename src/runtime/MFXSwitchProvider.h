@@ -16,6 +16,14 @@ extern "C" {
 // sizeof, never in padding. Incompatible changes require a new ABI version.
 #define MFXSWITCH_FIELD_END(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 
+// Sized provider record. Games receive a separate MFXSwitchModel snapshot.
+typedef struct MFXSwitchProviderModel {
+    uint32_t structSize;
+    const char * _Nonnull identifier;
+    const char * _Nonnull name;
+    const char * _Nullable derivedFrom;
+} MFXSwitchProviderModel;
+
 // Optional default-only route for manager modes outside the public catalog.
 // Earlier runtimes treat this out-of-range value as system MetalFX.
 #define MFXSWITCH_MANAGED_MODEL (UINT32_MAX - 1u)
@@ -91,7 +99,7 @@ typedef struct MFXSwitchProviderAPI {
     uint32_t structSize, abiVersion;
     // Tables, model records and strings must stay immutable for process lifetime.
     // Return NULL outside [0, modelCount). The provider owns its record layout.
-    const MFXSwitchModel * _Nullable (* _Nullable getModel)(uint32_t index);
+    const MFXSwitchProviderModel * _Nullable (* _Nullable getModel)(uint32_t index);
     uint32_t modelCount;
     // Called on the rendering thread only while following this implementation.
     // Return a catalog index, MFXSWITCH_MANAGED_MODEL or UINT32_MAX for MetalFX.

@@ -2,7 +2,7 @@
 
 Choose the directory for your platform. The static archives contain no model weights. Target macOS 26 or iOS 26 and later.
 
-SDK version 2.0.0 uses provider ABI 3 and iOS runtime ABI 3. Use matching headers and libraries. Rebuild clients and providers compiled against earlier v2 previews.
+SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. Provider ABI 3 binaries remain compatible.
 
 ## Swift Package Manager on macOS
 

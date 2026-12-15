@@ -16,7 +16,7 @@ extern "C" {
 #define MFXSWITCH_VERSION_MAJOR 2
 #define MFXSWITCH_VERSION_MINOR 0
 #define MFXSWITCH_VERSION_PATCH 0
-#define MFXSWITCH_RUNTIME_ABI 3u
+#define MFXSWITCH_RUNTIME_ABI 4u
 
 #define MFXSWITCH_MODEL_DEFAULT NULL
 #define MFXSWITCH_MODEL_SYSTEM "system"
@@ -24,7 +24,6 @@ extern "C" {
 #pragma clang assume_nonnull begin
 
 typedef struct MFXSwitchModel {
-    uint32_t structSize; // Filled by the runtime. Missing optional fields are NULL.
     const char *identifier;
     const char *name;
     const char * _Nullable derivedFrom; // optional, never an alias

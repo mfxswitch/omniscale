@@ -389,7 +389,7 @@ a Metal-capable Mac to check live transitions on a single classic scaler.
 ### iOS static library
 
 FSR4Mac supplies one arm64 iOS 26+ [Runtime SDK](MFXSWITCH_RUNTIME.md).
-Resolve the provider at build time and check `ios.runtimeABI: 3` in its manifest.
+Resolve the provider at build time and check `ios.runtimeABI: 4` in its manifest.
 Link `iOS/lib/libMFXSwitchRuntime.a` with Foundation, Metal, MetalFX and libc++.
 Add `iOS/include` to the header search path and copy `iOS/Resources` into the main
 bundle as `MFXSwitch`. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()`

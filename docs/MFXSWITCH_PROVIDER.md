@@ -62,7 +62,7 @@ const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *dir
 
 MFXSwitch SDK 2.0.0 requests provider ABI 3. Return `NULL` for unsupported versions. Set `structSize` to `sizeof` the record on each API table, presentation table and model. Keep tables, models and strings immutable for the lifetime of the process. The runtime can load one external provider per process.
 
-You can keep a private array. Return a pointer to one model from `getModel(index)` and `NULL` outside the catalog. The runtime copies each record separately and zeroes missing optional fields. When reading a frame, check that `structSize` covers the last field you need, for example `MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context)` before using `encodeSystem` with `context`.
+You can keep a private array. Return a pointer to a sized `MFXSwitchProviderModel` from `getModel(index)` and `NULL` outside the catalog. The runtime reads each record separately and exposes its strings to games as an `MFXSwitchModel`. Missing optional fields default to zero. When reading a frame, check that `structSize` covers the last field you need, for example `MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context)` before using `encodeSystem` with `context`.
 
 Keep existing fields at their published offsets with the same types and meanings. Write reserved bytes as zero and ignore them when reading. Each new field must start at or beyond the previous record’s full `sizeof`, including padding. For example, both the ABI 3 interpolation and denoising frame records occupy 40 bytes. Their next field must start at offset 40 or later. Missing optional fields must have a safe zero value. Incompatible changes require a new ABI version.
 
