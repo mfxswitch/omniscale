@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -8,7 +9,6 @@ final class NotProtonController {
     var supported = false
     var state = NotProtonPlugin.State.absent
     private(set) var needsLegacyRemoval = false
-    var showRestartReminder = false
     var busy = false
     var error: String?
 
@@ -78,7 +78,6 @@ final class NotProtonController {
                     case .replace(let files): try installer.replace(files)
                     }
                 }.value
-                showRestartReminder = true
                 if action == .remove {
                     for game in library.notProtonGames {
                         UserDefaults.standard.removeObject(forKey: SteamSetupRoute.notProton.key(game.id))
@@ -86,6 +85,11 @@ final class NotProtonController {
                     library.refreshConfirmations()
                 }
                 refresh()
+                // The installation controls may disappear on success, including inside Setup.
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Restart Steam")
+                alert.informativeText = String(localized: "Quit Steam completely, then reopen it to apply the NotProton plugin changes.")
+                alert.runModal()
             } catch let failure {
                 refresh()
                 error = failure.localizedDescription
@@ -120,7 +124,7 @@ struct NotProtonSection: View {
             }
             if (game.builtInMFXSwitch || plugin.supported) && plugin.state != .conflict {
                 Section("Enable MFXSwitch in Steam") {
-                    if !game.builtInMFXSwitch || plugin.showRestartReminder {
+                    if !game.builtInMFXSwitch {
                         Text("If you just changed the plugin, restart Steam before continuing.")
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -143,15 +147,6 @@ struct NotProtonSection: View {
             }
         } else if let error = plugin.error {
             Text(error).foregroundStyle(.red)
-        } else if plugin.showRestartReminder {
-            Section("NotProton") {
-                HStack {
-                    Text("Restart Steam for plugin changes to take effect.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Dismiss") { plugin.showRestartReminder = false }
-                }
-            }
         }
     }
 

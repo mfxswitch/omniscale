@@ -178,7 +178,8 @@
 "NotProton plugin needs an update" = "Необходимо обновить плагин NotProton";
 "Install the shared MFXSwitch plugin once, then enable it for each game in Steam." = "Установите общий плагин MFXSwitch один раз и включите его для каждой игры в Steam.";
 "If you just changed the plugin, restart Steam before continuing." = "Если вы только что изменили плагин, перезапустите Steam, прежде чем продолжить.";
-"Restart Steam for plugin changes to take effect." = "Перезапустите Steam, чтобы изменения плагина вступили в силу.";
+"Restart Steam" = "Перезапустите Steam";
+"Quit Steam completely, then reopen it to apply the NotProton plugin changes." = "Полностью закройте Steam и откройте его снова, чтобы изменения плагина NotProton вступили в силу.";
 "Enable MFXSwitch in Steam" = "Включите MFXSwitch в Steam";
 "Under **MFXSwitch (FSR4)**, turn on **Use default provider**." = "В разделе **MFXSwitch (FSR4)** включите **Use default provider**.";
 "This removes the plugin for all NotProton games and providers. Your games and NotProton will stay installed." = "Плагин будет удалён для всех игр и провайдеров NotProton. Игры и приложение NotProton останутся установленными.";
