@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
                 for (uint32_t i = 0; i < 4; ++i)
                     require(MFXSwitchGetModel(i) == MFXSwitchGetModelEx(MFXSwitchSourceProvider, i),
                             "provider precedence");
-                require(draw() == results[0], "late provider overrode explicit choice");
+                require(draw(true) == results[0], "late provider overrode explicit choice");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") && draw(true) == results[1],
                         "bundled Full RG");
                 require(MFXSwitchSelectModel("fsr.4.1.1.rg") && MFXSwitchGetSelectedModelSource() == MFXSwitchSourceProvider &&

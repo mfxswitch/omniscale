@@ -385,7 +385,7 @@ do {
     let paths = config.components(separatedBy: "\n").filter { $0.hasPrefix("requires = ") }
     check(paths == ["requires = Library/Application Support/notproton/libMFXSwitchRuntime.dylib"] &&
           (try? Data(contentsOf: full.runtime)) == Data("runtime".utf8), "install the launcher runtime")
-    check(config.contains("inject = 1") && config.contains("plugin v3") && !config.contains("env = FSR4") &&
+    check(config.contains("inject = 1") && config.contains("plugin v4") && !config.contains("env = FSR4") &&
           config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]") &&
           !config.contains(".app") && !exists(full.root), "shared config without a private runtime")
     let other = NativeLaunch(contents: scratch.appendingPathComponent("Other.app/Contents"))
@@ -406,7 +406,7 @@ do {
     check(!exists(previous) && exists(full.runtime) && full.state == .installed, "migrate verified runtime")
     try full.remove()
     let v2 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
-        .replacingOccurrences(of: "plugin v3", with: "plugin v2")
+        .replacingOccurrences(of: "plugin v4", with: "plugin v2")
         .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib\nrequires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib")
     let v1 = v2.replacingOccurrences(of: "plugin v2", with: "plugin v1")
         .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
@@ -416,17 +416,21 @@ do {
         write(descriptor, full.config)
         check(full.state == .repair && !full.needsLegacyRemoval && full.replacement == nil, "upgrade released descriptor")
         try full.install()
-        check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to v3 launcher")
+        check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to v4 launcher")
         try full.remove()
     }
-    let preview = config.replacingOccurrences(of: "plugin v3", with: "plugin v2")
+    let preview = config.replacingOccurrences(of: "plugin v4", with: "plugin v2")
         .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
-    write(preview, full.config)
-    write("runtime", full.runtime)
-    check(full.state == .repair, "recognize preview launcher")
-    try moved.install()
-    check((try? String(contentsOf: full.config, encoding: .utf8)) == config && full.state == .installed,
-          "update preview descriptor without replacing the verified runtime")
+    for descriptor in [preview, config.replacingOccurrences(of: "plugin v4", with: "plugin v3")] {
+        write(descriptor, full.config)
+        write("edited", full.runtime)
+        check(full.state == .conflict && (try? moved.install()) == nil, "protect modified preview runtime")
+        write("runtime", full.runtime)
+        check(moved.state == .repair, "recognize preview launcher")
+        try moved.install()
+        check((try? Data(contentsOf: full.runtime)) == Data("different build".utf8) &&
+              full.state == .installed, "upgrade preview runtime and its digest")
+    }
     try FileManager.default.removeItem(at: full.runtime)
     check(full.state == .repair, "missing launcher")
     try full.install()
@@ -463,7 +467,7 @@ do {
     check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
-    let newer = config.replacingOccurrences(of: "plugin v3", with: "plugin v4")
+    let newer = config.replacingOccurrences(of: "plugin v4", with: "plugin v5")
     write(newer, full.config)
     try full.install()
     check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,

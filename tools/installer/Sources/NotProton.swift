@@ -39,7 +39,7 @@ struct NotProtonPlugin: Sendable {
     }
 
     private static let prefix = "# MFXSwitch NotProton plugin v"
-    private static let version = 3
+    private static let version = 4
     private static func header(group: String) -> String {
         """
         [NOTPROTON_MFXSWITCH_DEFAULT]
@@ -154,6 +154,11 @@ struct NotProtonPlugin: Sendable {
         return !exists(file) || regularFile(file).map(digest) == hash
     }
 
+    // Preview launchers predate provider ABI 3. Check the digest before updating.
+    private func needsRuntimeUpdate(_ data: Data) -> Bool {
+        (2..<Self.version).contains { data.starts(with: "\(Self.prefix)\($0)\n".utf8) }
+    }
+
     var state: State {
         let legacy = legacyState
         guard legacy != .conflict else { return .conflict }
@@ -161,8 +166,7 @@ struct NotProtonPlugin: Sendable {
         guard let data = regularFile(config) else { return .conflict }
         if Self.directDescriptors.contains(data) || compatible(data, previous: true) { return exists(runtime) ? .conflict : .repair }
         guard compatible(data) else { return .conflict }
-        // An unreleased launcher build also used v2, with a verified runtime digest.
-        if data.starts(with: "\(Self.prefix)2\n".utf8) { return .repair }
+        if needsRuntimeUpdate(data) { return .repair }
         return legacy == .repair || !exists(runtime) ? .repair : .installed
     }
 
@@ -230,9 +234,20 @@ struct NotProtonPlugin: Sendable {
             if let previous, compatible(previous, previous: true), exists(previousRuntime) {
                 try fm.removeItem(at: previousRuntime)
             }
-        } else if let data = regularFile(config), data.starts(with: "\(Self.prefix)2\n".utf8),
-                  compatible(data), let bytes = regularFile(runtime) {
-            try Self.configuration(digest(bytes)).write(to: config, options: .atomic)
+        } else if let data = regularFile(config), needsRuntimeUpdate(data) {
+            guard let previous = regularFile(runtime),
+                  compatible(data) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            let bytes = try Data(contentsOf: source)
+            guard !bytes.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            try bytes.write(to: runtime, options: .atomic)
+            do {
+                try Self.configuration(digest(bytes)).write(to: config, options: .atomic)
+            } catch {
+                try previous.write(to: runtime, options: .atomic)
+                throw error
+            }
         }
         try removeLegacy()
     }
