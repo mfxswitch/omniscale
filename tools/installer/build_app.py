@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build FSR4Mac with a prebuilt CrossOver installer and shared Mac runtime."""
 
+from __future__ import annotations
 import argparse
 import json
 import plistlib
@@ -225,7 +226,7 @@ def provider_id(*, release: bool):
 
 
 def mfxswitch_manifest(version: str, *, release: bool = False):
-    # The app supplies all four models on macOS and in its registered iOS package.
+    # macOS discovers installed plugins at load time. Only iOS has a fixed model list.
     models = [
         {"id": FSR_LITE, "name": "FSR 4 Lite"},
         {"id": FSR_FULL, "name": "FSR 4 Full"},
@@ -240,7 +241,7 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
         "version": version.lstrip("v"),
         "kind": "manager",
         "overrides": ["temporal-upscaling", "frame-generation"],
-        "upscalerModels": models,
+        "upscalerModels": [],
         "ios": {
             "minimumOSVersion": "26.0",
             "runtimeABI": 4,
@@ -250,14 +251,14 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
     }
 
 
-def package_mfxswitch(runtime: Path, manifest: dict):
-    resources = runtime.parent
+def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
     frameworks = resources.parent / "Frameworks"
     frameworks.mkdir(exist_ok=True)
     run(["make", "mfxswitch-launcher", "mfxswitch-provider"], cwd=ROOT)
     provider = resources / "MFXSwitch"
     provider.mkdir()
     (runtime / "iOS").rename(provider / "iOS")
+    shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", provider / "anr_helpers.metal")
     (provider / "lib").mkdir()
     for name, source in REGISTERED_LIBRARIES.items():
         shutil.copy2(ROOT / "build" / source / name, frameworks / name)
@@ -269,7 +270,10 @@ def package_mfxswitch(runtime: Path, manifest: dict):
     weights.mkdir()
     catalog = json.loads((provider / "Notices/mfxswitch_weights.json").read_text())
     for model, source in ((FSR_FULL, ROOT / "third_party/fsr411"), (FSR_LITE, ROOT / "build/fsr412_model")):
-        for name in catalog[model]:
+        for weight in catalog[model].values():
+            name = weight["name"]
+            if not name or Path(name).name != name:
+                raise ValueError(f"Expected a local FSR resource name for {model}")
             shutil.copyfile(source / name, weights / name)
     (provider / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
@@ -278,9 +282,7 @@ def package_anr(resources: Path):
     shutil.copyfile(ROOT / "tools/anr/README.md", resources / "ANR-README.txt")
 
 
-def build_native(contents: Path, version: str):
-    """Generate the shared universal runtime and Steam's per-game launch helper."""
-    from itertools import product
+def build_helpers(contents: Path):
     helper = contents / "Helpers" / "FSR4Steam"
     helper.parent.mkdir()
     run(["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", "arm64",
@@ -292,15 +294,44 @@ def build_native(contents: Path, version: str):
          HERE / "TemporalProbe.m", "-o", helper.parent / "TemporalProbe"])
     run(["xcrun", "swiftc", "-O", "-swift-version", "6", "-target", f"arm64-apple-macos{MIN_MACOS}",
          HERE / "Sources/NativeLaunch.swift", HERE / "Sources/GameSigning.swift", HERE / "Steam/main.swift", "-o", helper])
+
+
+def build_sdk_resources(runtime: Path):
+    from itertools import product
     # The native MetalFX bridge defaults to linear colour. Cover every
     # depth, motion resolution, jitter and auto-exposure combination.
     variants = [f"{d},{m},{j},0,{e}" for d, m, j, e in product(range(2), repeat=4)]
-    run([sys.executable, ROOT / "tools/native/build_runtime.py", contents / "Resources/NativeRuntime",
-         "--profiles", "exact-fast", "int8-lite", "int8-lite-pixfix",
+    run([sys.executable, ROOT / "tools/native/build_runtime.py", runtime,
+         "--profiles", "exact-fast", "int8-lite",
          "--presets", "normal", "ultraperformance", "--variants", *variants])
 
 
-def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Path:
+def bundle_plugins(contents: Path, directory: Path, *, release: bool):
+    """Seal the selected builds into the app, independently of the machine's plugin store."""
+    helper = contents / "Helpers/UpscalerTool"
+    destination = contents / "Resources/MFXSwitch/Upscalers"
+    bundles = sorted(directory.glob("*.mfxplugin"))
+    if not 1 <= len(bundles) <= 128:
+        raise ValueError(f"Expected 1 to 128 .mfxplugin bundles in {directory}")
+    destination.mkdir()
+    rows = []
+    for source in bundles:
+        if source.is_symlink():
+            raise ValueError(f"Expected a plugin bundle at {source}")
+        info = json.loads(subprocess.check_output([helper, "inspect", source.resolve()]))
+        row = {key: info[key] for key in ("id", "modelID", "sha256")}
+        if any(row[key] == prior[key] for prior in rows for key in row):
+            raise ValueError(f"Duplicate plugin, model or binary in {source}")
+        target = destination / (row["sha256"] + ".mfxplugin")
+        shutil.copytree(source, target, symlinks=True)
+        run(["codesign", "--verify", "--strict", "--all-architectures", target])
+        rows.append(row)
+    if release and not any(row["modelID"] == FSR_LITE for row in rows):
+        raise ValueError("The release needs the default FSR Lite plugin")
+    (destination / "active.json").write_text(json.dumps({"version": 1, "plugins": rows}, indent=2) + "\n")
+
+
+def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugins: Path | None = None) -> Path:
     if rev != "HEAD" and subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != rev:
         raise ValueError("Check out the requested revision before building the manager")
     manifest = mfxswitch_manifest(version, release=release)
@@ -317,12 +348,17 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
     (app / "Contents" / "Info.plist").write_text(info_plist(version, manifest["name"]))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
-    build_native(app / "Contents", version)
+    build_helpers(app / "Contents")
     with tempfile.TemporaryDirectory() as scratch:
         build_crossover(resources, Path(scratch))
-    run([sys.executable, ROOT / "tools/native/build_ios.py", resources / "NativeRuntime/iOS",
-         "--runtime", resources / "NativeRuntime", "--include-lite"])
-    package_mfxswitch(resources / "NativeRuntime", manifest)
+        # Only the iOS framework and the standalone bundled SDK use these graphs.
+        runtime = (out if release else Path(scratch)) / "SDKRuntime"
+        build_sdk_resources(runtime)
+        run([sys.executable, ROOT / "tools/native/build_ios.py", runtime / "iOS",
+             "--runtime", runtime, "--include-lite"])
+        package_mfxswitch(resources, runtime, manifest)
+    if plugins is not None:
+        bundle_plugins(app / "Contents", plugins, release=release)
     package_anr(resources)
     # Ad-hoc signature: required to run on Apple Silicon. Not notarized.
     run(["codesign", "--force", "--sign", "-", "--timestamp=none", app])
@@ -367,11 +403,12 @@ def main():
     p.add_argument("version")
     p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", default=str(ROOT / "dist" / "local"))
+    p.add_argument("--plugins", type=Path, help="Directory of .mfxplugin bundles to include")
     p.add_argument("--pkg", action="store_true", help="also build FSR4-Installer-<version>-Local.pkg")
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    app = build_app(args.version, args.rev, out)
+    app = build_app(args.version, args.rev, out, plugins=args.plugins)
     print(app)
     if args.pkg:
         build_pkg(app, args.version, out)

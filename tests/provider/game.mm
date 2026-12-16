@@ -45,8 +45,8 @@ int main(int argc, char **argv) {
             require(records().count == 0, "early activity");
             if (bundled) MFXSwitchInitializeWithoutProvider();
             else MFXSwitchInitialize();
-            require(MFXSwitchGetModelCount() == (bundled ? 2 : 4) && records().count == (bundled ? 0 : 1), "registration");
-            require(MFXSwitchGetModelSource(0) == (bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider),
+            require((bundled ? MFXSwitchGetModelCount() == 2 : MFXSwitchGetLoadedProvider() != nullptr) && records().count == (bundled ? 0 : 1), "registration");
+            require(!MFXSwitchGetModelCount() || MFXSwitchGetModelSource(0) == (bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider),
                     "wrong initial implementation");
             require(!getenv("FSR4_ROOT") && !getenv("FSR4_GLOBAL_MODE") && !getenv("FSR4_PROFILE"),
                     "provider modified game environment");
@@ -80,24 +80,36 @@ int main(int argc, char **argv) {
             };
             auto initial = draw(true);
             require(MFXSwitchSelectModel("system"), "system selection");
-            auto system = draw();
-            require(system != initial, "initial model fell back to system");
+            auto system = draw(true);
+            // A clean installation can have no plugins. Only exercise known FSR
+            // models here, since unrelated plugins can require different inputs.
+            std::vector<const char *> ids;
+            auto installed = [](const char *id, MFXSwitchSource source) {
+                for (uint32_t i = 0; i < MFXSwitchGetModelCountEx(source); ++i)
+                    if (!strcmp(MFXSwitchGetModelEx(source, i)->identifier, id)) return true;
+                return false;
+            };
+            auto source = bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider;
+            const char *preferred = bundled ? "fsr.4.1.1.rg" : savedFull ? "mfx.amd.fsr.4.1.1" : "mfx.amd.fsr.4.1.2";
+            if (!installed(preferred, source)) require(initial == system, "missing plugin must use MetalFX");
             std::vector<std::vector<uint8_t>> results;
-            for (uint32_t i = 0; i < MFXSwitchGetModelCount(); ++i) {
-                auto model = MFXSwitchGetModel(i);
-                require(MFXSwitchSelectModel(model->identifier), "pin model");
+            for (auto id : {"mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1", "fsr.4.1.2.rg", "fsr.4.1.1.rg"}) {
+                if (!installed(id, source)) continue;
+                ids.push_back(id);
+                require(MFXSwitchSelectModel(id), "pin model");
                 auto pixels = draw();
                 require(pixels != system && pixels == draw(true), "fallback or stale state");
                 for (auto &prior : results) require(prior != pixels, "two model outputs matched");
                 results.push_back(std::move(pixels));
-                printf("%s passed\n", model->name);
+                if (!strcmp(id, preferred)) require(results.back() == initial, "unexpected initial model");
+                printf("%s passed\n", id);
             }
-            require(results[(bundled || savedFull) ? 1 : 0] == initial, "unexpected initial model");
+            if (ids.empty()) return 0;
             if (!bundled) {
                 setMode(@"lite");
                 usleep(300000);
                 require(draw(true) == results.back(), "manager overrode pin");
-                require(MFXSwitchSelectModel(nullptr) && draw() == results[0], "resume manager");
+                require(MFXSwitchSelectModel(nullptr) && draw(true) == (installed("mfx.amd.fsr.4.1.2", source) ? results[0] : system), "resume manager");
                 setMode(@"system");
                 usleep(300000);
                 require(draw() == system, "manager system selection");
@@ -119,7 +131,7 @@ int main(int argc, char **argv) {
                 Mtl4 m;
                 mtl4_open(m, device);
                 for (uint32_t i = 0; i < results.size(); ++i) {
-                    require(MFXSwitchSelectModel(MFXSwitchGetModel(i)->identifier), "Metal 4 selection");
+                    require(MFXSwitchSelectModel(ids[i]), "Metal 4 selection");
                     mtl4_encode(m, device, [&](id<MTL4CommandBuffer> buffer) {
                         [buffer useResidencySet:residency];
                         modern.inputContentWidth = 1280; modern.inputContentHeight = 720;
@@ -147,17 +159,20 @@ int main(int argc, char **argv) {
                 MFXSwitchReleaseProviderInfo(provider);
                 require(MFXSwitchGetLoadedProvider() && MFXSwitchGetSelectedModelSource() == MFXSwitchSourceBundled,
                         "late provider changed the pinned source");
-                require(MFXSwitchGetModelCount() == 4 && MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 4 &&
+                auto count = MFXSwitchGetModelCountEx(MFXSwitchSourceProvider);
+                bool full = installed("mfx.amd.fsr.4.1.1", MFXSwitchSourceProvider);
+                bool rg = installed("fsr.4.1.1.rg", MFXSwitchSourceProvider);
+                require(MFXSwitchGetModelCount() == count + !full + !rg &&
                         MFXSwitchGetModelCountEx(MFXSwitchSourceBundled) == 2, "hybrid deduplication");
-                for (uint32_t i = 0; i < 4; ++i)
+                for (uint32_t i = 0; i < count; ++i)
                     require(MFXSwitchGetModel(i) == MFXSwitchGetModelEx(MFXSwitchSourceProvider, i),
                             "provider precedence");
                 require(draw(true) == results[0], "late provider overrode explicit choice");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") && draw(true) == results[1],
                         "bundled Full RG");
-                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && MFXSwitchGetSelectedModelSource() == MFXSwitchSourceProvider &&
+                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && MFXSwitchGetSelectedModelSource() == (rg ? MFXSwitchSourceProvider : MFXSwitchSourceBundled) &&
                         draw(true) == results[1], "provider Full RG");
-                require(MFXSwitchSelectModel(nullptr) && draw() == system, "late manager default");
+                require(MFXSwitchSelectModel(nullptr) && draw(true) == (count ? system : results[1]), "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");
                 puts("Bundled and hybrid runtime passed");

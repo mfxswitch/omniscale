@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MIT
 // FSR4Mac supplies the model table. The provider runtime supplies activation.
 #include "../../third_party/mfxswitch/src/runtime/ABI3Layout.h"
-#include "../live/mfxswitch_models.h"
 #include "FSR4Plugins.h"
 #include <cstring>
 #include <mutex>
 #include <string>
-#include <unistd.h>
 
 extern "C" void fsr4_provider_start(void);
 extern "C" int fsr4_provider_mode(void);
@@ -21,22 +19,18 @@ const char *providerRoot = nullptr;
 }
 
 namespace {
-// Keep built-in indices stable. A valid plugin for the same model replaces
-// that implementation for this process. Missing plugins leave it untouched.
 using Catalog = std::vector<fsr4_plugins::Implementation>;
 const Catalog *catalog;
 constexpr int pluginProfile = 1000;
 
-const Catalog *buildCatalog(const char *directory) {
-    auto entries = new Catalog;
-    for (const auto &entry : models) entries->push_back({&entry.model, nullptr});
-    for (auto plugin : fsr4_plugins::load(directory)) {
-        uint32_t i = 0;
-        while (i < modelCount && strcmp(plugin.model->identifier, models[i].model.identifier)) ++i;
-        if (i < modelCount) (*entries)[i] = plugin;
-        else entries->push_back(plugin);
-    }
-    return entries;
+// Legacy manager preferences and activity records use these numeric labels.
+// They do not reserve catalog slots or supply renderers.
+int activityProfile(const char *id) {
+    if (!strcmp(id, "mfx.amd.fsr.4.1.2")) return 5;
+    if (!strcmp(id, "mfx.amd.fsr.4.1.1")) return 2;
+    if (!strcmp(id, "fsr.4.1.2.rg")) return 7;
+    if (!strcmp(id, "fsr.4.1.1.rg")) return 4;
+    return 0;
 }
 
 const MFXSwitchProviderModel *catalogModel(uint32_t index) {
@@ -46,8 +40,10 @@ const MFXSwitchProviderModel *catalogModel(uint32_t index) {
 uint32_t defaultModel() {
     int profile = fsr4_provider_mode();
     if (profile >= pluginProfile) return profile - pluginProfile;
-    for (uint32_t i = 0; i < modelCount; ++i)
-        if (models[i].profile == profile) return i;
+    if (profile > 0) {
+        for (uint32_t i = 0; i < catalog->size(); ++i)
+            if (activityProfile(catalogModel(i)->identifier) == profile) return i;
+    }
     return MFXSWITCH_MANAGED_MODEL;
 }
 
@@ -56,20 +52,14 @@ bool encode(uint32_t index, const MFXSwitchTemporalFrame *frame, void **state) {
         !state || !frame || frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, reset) ||
         !frame->descriptor || !frame->scaler || !frame->commandBuffer) return false;
     if (index != MFXSWITCH_MANAGED_MODEL) {
-        auto plugin = (*catalog)[index].api;
-        if (plugin) return fsr4_plugin_encode(plugin, index < modelCount ? models[index].profile : 0, frame, state);
+        const auto &plugin = (*catalog)[index];
+        return fsr4_plugin_encode(plugin.api, activityProfile(plugin.model->identifier), frame, state);
     }
-    // Selection and encoding share the live bridge's profile state. Another
-    // scaler may have captured an earlier route just before a manager change.
-    static std::mutex lock;
-    std::lock_guard guard(lock);
-    if (index == MFXSWITCH_MANAGED_MODEL) {
-        if (frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context) || !frame->encodeSystem) return false;
-        int mode = fsr4_provider_mode();
-        if (mode >= 0) return false; // changed to a catalog model during selection
-        return fsr4_provider_encode(mode, frame, state);
-    }
-    return fsr4_provider_encode(models[index].profile, frame, state);
+    if (frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchTemporalFrame, context) || !frame->encodeSystem)
+        return false;
+    int mode = fsr4_provider_mode();
+    // A saved FSR choice can be unavailable in this process's snapshot.
+    return fsr4_provider_encode(mode < 0 ? mode : -1, frame, state);
 }
 }
 
@@ -83,15 +73,12 @@ extern "C" int fsr4_plugin_mode(const char *modelID) {
 
 const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *directory) {
     if (abi != MFXSWITCH_PROVIDER_ABI || !directory || *directory != '/') return nullptr;
-    // The registered provider sits beside the relocatable runtime.
-    std::string candidate = std::string(directory) + "/../NativeRuntime";
-    if (access((candidate + "/build/runtime-msl-v1").c_str(), R_OK)) return nullptr;
-    static const std::string root = candidate;
-    if (candidate != root) return nullptr;
+    static const std::string root = directory;
+    if (root != directory) return nullptr;
     static std::once_flag once;
     std::call_once(once, [directory] {
         fsr4_live_bridge::providerRoot = root.c_str();
-        catalog = buildCatalog(directory);
+        catalog = new Catalog(fsr4_plugins::load(directory));
         fsr4_provider_start();
     });
     static const MFXSwitchProviderAPI api = {

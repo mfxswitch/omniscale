@@ -25,6 +25,7 @@ import Foundation
         precondition(Set(models.map(\.lastPathComponent)) == ["mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"])
         let files = try models.flatMap { try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
         precondition(files.count == 4)
+        precondition(files.allSatisfy { $0.lastPathComponent.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{64}/) != nil })
         func target(_ file: URL) throws -> String {
             try fm.destinationOfSymbolicLink(atPath: file.path)
         }
@@ -127,9 +128,12 @@ import Foundation
         let native = try draw("baseline", .system)
         let lite = try draw("direct", .lite)
         let full = try draw("steam", .full)
-        precondition(native != lite && native != full && lite != full)
-        precondition(firstLaunch == lite, "Fresh install should render with Lite")
-        print("First launch registered the provider and rendered Lite without saved settings")
+        let pluginIDs = Set(args[3].split(separator: "\n"))
+        precondition((native != lite) == pluginIDs.contains("mfx.amd.fsr.4.1.2"), "Lite mismatch \(pluginIDs) same=\(native == lite)")
+        precondition((native != full) == pluginIDs.contains("mfx.amd.fsr.4.1.1"))
+        if lite != native { precondition(lite != full) }
+        precondition(firstLaunch == lite, "Fresh install should request Lite and fall back when absent")
+        print("First launch registered the provider and respected plugin availability")
         for (route, mode, expected) in [("direct", NativeMode.full, full), ("steam", .lite, lite),
                                         ("registered", .full, full), ("registered", .lite, lite), ("registered", .system, native),
                                         ("notproton", .full, full), ("notproton", .lite, lite), ("notproton", .system, native),

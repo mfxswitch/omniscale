@@ -3,7 +3,9 @@
 #pragma once
 #import <MetalFX/MetalFX.h>
 #import <objc/message.h>
+#ifndef FSR4_PROVIDER_PLUGINS
 #import "../src/live/fsr4_live.h"
+#endif
 
 typedef struct {
     int flags[4];
@@ -36,6 +38,7 @@ static void fsr4_prepare_scaler(id scaler, id desc, Fsr4TemporalInput *lifetime)
     lifetime->hasFence=[scaler respondsToSelector:@selector(fence)];
 }
 
+#ifndef FSR4_PROVIDER_PLUGINS
 static NSUInteger optional_offset(id scaler,Fsr4TemporalInput *lifetime,unsigned index) {
     SEL sel=lifetime->offsets[index];if(!sel)return 0;
     NSUInteger (*get)(id, SEL) = (NSUInteger (*)(id, SEL))objc_msgSend;
@@ -139,3 +142,4 @@ static int fsr4_encode_scaler(id scaler,id commandBuffer,Fsr4TemporalInput *life
     return fsr4_encode_live_frame(f);
 #endif
 }
+#endif

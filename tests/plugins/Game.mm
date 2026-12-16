@@ -21,11 +21,10 @@ int main(int argc, char **argv) {
             bool plugin = extraModel || !strcmp(argv[2], "packaged");
             require(loaded, "provider load failed");
             require(!dlsym(RTLD_DEFAULT, "mfxswitch_get_upscaler"), "exported plugin symbol");
-            require(MFXSwitchGetModelCount() == (extraModel ? 5 : 4) &&
-                !strcmp(MFXSwitchGetModel(3)->identifier, "fsr.4.1.1.rg"), "unexpected production catalog");
+            bool empty = !strcmp(argv[2], "empty");
+            require(MFXSwitchGetModelCount() == (empty ? 0 : 4), "unexpected plugin catalog");
             const char *fullID = extraModel ? "org.fsr4mac.test.full" : "mfx.amd.fsr.4.1.1";
-            if (extraModel) require(!strcmp(MFXSwitchGetModel(4)->identifier, fullID), "new model missing");
-            require(MFXSwitchSelectModel("fsr.4.1.1.rg"), "select reference");
+            require(MFXSwitchSelectModel("fsr.4.1.1.rg") == !empty, "Full RG availability");
             id<MTLDevice> device;
             auto queue = device_queue(device, (MTLGPUFamily)0, "Metal unavailable");
             auto d = [MTLFXTemporalScalerDescriptor new];
@@ -56,7 +55,12 @@ int main(int argc, char **argv) {
             };
             auto initial = draw(true);
             require(MFXSwitchSelectModel("system"), "system selection");
-            auto system = draw();
+            auto system = draw(empty);
+            if (empty) {
+                require(system == initial, "empty provider must use system MetalFX");
+                puts("Empty plugin catalog matched system MetalFX");
+                return 0;
+            }
             require(system != initial, "initial model fell back to system");
             require(MFXSwitchSelectModel("fsr.4.1.1.rg") && draw() == initial, "switch back failed");
             auto history = draw();
@@ -155,7 +159,7 @@ int main(int argc, char **argv) {
                     require(false, "manager switch timed out");
                 };
                 expectSwitch(lite, liteHistory);
-                checkProfile(7);
+                checkProfile(1007);
                 publish(extraModel ? @"plugin:org.fsr4mac.test.full" : @"full");
                 expectSwitch(full, fullHistory);
                 checkProfile(extraModel ? 1000 : 1002);
@@ -164,7 +168,7 @@ int main(int argc, char **argv) {
                 checkProfile(1004);
                 publish(@"liteRG");
                 expectSwitch(lite, liteHistory);
-                checkProfile(7);
+                checkProfile(1007);
                 fprintf(stderr, "Live switching matched all three models, activity labels and history\n");
             }
             for (const auto &pixels : {initial, history, lite, liteHistory, full, fullHistory})

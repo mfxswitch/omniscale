@@ -515,7 +515,12 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
         error = "FSR4_ROOT required for ANR helper shaders";
         return {};
     }
-    NSString *libraryPath = [[NSString stringWithUTF8String:root] stringByAppendingPathComponent:@"build/anr_helpers_ui_v2.metallib"];
+#ifdef FSR4_MFXSWITCH_PROVIDER
+    NSString *relative = @"anr_helpers_ui_v2.metallib";
+#else
+    NSString *relative = @"build/anr_helpers_ui_v2.metallib";
+#endif
+    NSString *libraryPath = [[NSString stringWithUTF8String:root] stringByAppendingPathComponent:relative];
     NSError *metalError = nil;
     id<MTLLibrary> library = fsr4_anr_helpers(v->device, libraryPath, &metalError);
     auto pipeline = [&](NSString *name, NSUInteger threads = 256) -> id<MTLComputePipelineState> {

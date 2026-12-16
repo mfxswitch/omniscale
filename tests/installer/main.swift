@@ -829,20 +829,6 @@ do {
         try fsr.setMode(mode)
         check(fsr.mode == mode, "persist mode " + mode.rawValue)
     }
-    for mode in NativeMode.allCases {
-        switch mode {
-        case .system, .plugin:
-            check(mode.performance == nil && mode.quality == nil, "unknown system scaler has no ratings")
-        case .v3, .v4:
-            check(mode.performance == .high && mode.quality == .low, "MetalFX temporal ratings")
-        case .bbr:
-            check(mode.performance == .low && mode.quality == .medium, "BBR ratings")
-        case .full:
-            check(mode.performance == .low && mode.quality == .high, "Full ratings")
-        case .lite, .fullRG, .liteRG:
-            check(mode.performance == .medium && mode.quality == .medium, "Lite and RG ratings")
-        }
-    }
     try fsr.setMode(.lite)
     check(fsr.mode == .lite, "save provider mode")
     try fsr.makeDefault()

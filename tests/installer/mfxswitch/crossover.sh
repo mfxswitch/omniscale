@@ -60,7 +60,12 @@ printf lite > "$prefs/override-mode"
 draw inactive "$binary"
 cmp "$home/baseline" "$home/inactive"
 draw lite "$binary" 1
-if cmp -s "$home/lite" "$home/baseline"; then echo "Provider did not render"; exit 1; fi
+models=$(python3 tests/provider/available_models.py "$app")
+if grep -Fxq mfx.amd.fsr.4.1.2 <<<"$models"; then
+    if cmp -s "$home/lite" "$home/baseline"; then echo "Lite plugin did not render"; exit 1; fi
+else
+    cmp "$home/lite" "$home/baseline"
+fi
 printf system > "$prefs/override-mode"
 draw system "$binary" 1
 cmp "$home/baseline" "$home/system"

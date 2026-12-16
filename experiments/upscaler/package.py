@@ -9,6 +9,8 @@ from build_ios import package_resources
 
 app, out = map(Path, sys.argv[1:])
 catalog = json.loads(Path("third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
+catalog = {model: {w["name"]: {"sha256": w["sha256"], "bytes": w["bytes"]} for w in files.values()}
+           for model, files in catalog.items() if model.startswith("mfx.amd.fsr.")}
 models = []
 for name, version in [("Full", "4.1.1"), ("Lite", "4.1.2")]:
     binary = name + "RG"

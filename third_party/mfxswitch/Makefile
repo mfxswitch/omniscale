@@ -10,4 +10,8 @@ mfxswitch-sdks: all
 test-mfxswitch-sdks: mfxswitch-sdks
 	bash tests/runtime/sdks.sh
 
-test: test-mfxswitch-runtime test-mfxswitch-runtime-gpu test-mfxswitch-launcher test-mfxswitch-sdks
+.PHONY: test-weights
+test-weights:
+	python3 tests/weights.py
+
+test: test-weights test-mfxswitch-runtime test-mfxswitch-runtime-gpu test-mfxswitch-launcher test-mfxswitch-sdks

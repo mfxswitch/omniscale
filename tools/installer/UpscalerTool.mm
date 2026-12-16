@@ -24,14 +24,17 @@ NSString *canonical(const char *path) {
     return realpath(path, resolved) ? @(resolved) : nil;
 }
 
-int list(NSString *folder) {
-    NSArray *entries = receipts(folder);
+int list(NSString *provider) {
+    NSArray *entries = catalog(provider);
     if (!entries) return fail("catalog");
     NSMutableArray *models = [NSMutableArray array];
     for (NSDictionary *row in entries) @autoreleasepool {
-        auto item = inspect(bundlePath(folder, row[@"sha256"]), row);
-        [models addObject:item.info ?: @{@"id": row[@"id"], @"sha256": row[@"sha256"],
-            @"modelID": row[@"modelID"], @"name": row[@"modelID"], @"issue": @"invalid"}];
+        auto item = inspect(row[@"path"], row);
+        NSMutableDictionary *info = [item.info ?: @{@"id": row[@"id"], @"sha256": row[@"sha256"],
+            @"modelID": row[@"modelID"], @"name": row[@"modelID"], @"issue": @"invalid"} mutableCopy];
+        info[@"bundled"] = row[@"bundled"];
+        info[@"overridesBundle"] = row[@"overridesBundle"];
+        [models addObject:info];
     }
     return output(models);
 }
@@ -74,10 +77,10 @@ bool stage(NSString *source, NSString *folder, NSDictionary *row) {
 
 // Ask for a single literal SHA-256 member on stdout. Never extract archive
 // paths. Bound decompression by the reviewed plugin's declared byte count.
-NSData *member(NSString *source, NSString *digest, NSUInteger size) {
+NSData *member(NSString *source, NSString *name, NSString *digest, NSUInteger size) {
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/unzip"];
-    task.arguments = @[@"-p", source, digest];
+    task.arguments = @[@"-p", source, name];
     task.environment = @{};
     task.standardInput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
     NSPipe *pipe = [NSPipe pipe];
@@ -117,21 +120,21 @@ bool publish(int root, NSDictionary *file, NSData *bytes) {
         }
         ok = offset == bytes.length && fchmod(fd, 0644) == 0;
         if (close(fd)) ok = false;
-        if (ok) ok = !renameatx_np(dir, stage.UTF8String, dir, [file[@"sha256"] UTF8String], RENAME_EXCL);
+        if (ok) ok = !renameatx_np(dir, stage.UTF8String, dir, [file[@"filename"] UTF8String], RENAME_EXCL);
         if (!ok) unlinkat(dir, stage.UTF8String, 0);
     }
     close(dir);
     return ok;
 }
 
-int importWeights(NSString *folder, NSString *approved, NSString *source) {
+int importWeights(NSString *provider, NSString *approved, NSString *source) {
     struct stat st;
     if (!source || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) ||
         st.st_size <= 0 || st.st_size > 600 * 1024 * 1024) return fail("weight");
     NSDictionary *info = nil;
-    for (NSDictionary *row in receipts(folder)) {
+    for (NSDictionary *row in catalog(provider)) {
         if (![row[@"sha256"] isEqual:approved]) continue;
-        info = inspect(bundlePath(folder, approved), row).info;
+        info = inspect(row[@"path"], row).info;
         break;
     }
     if (!info) return fail("changed");
@@ -144,9 +147,14 @@ int importWeights(NSString *folder, NSString *approved, NSString *source) {
         NSString *sha = file[@"sha256"];
         if (![info[@"missing"] containsObject:sha]) continue;
         NSUInteger size = [file[@"bytes"] unsignedIntegerValue];
-        NSData *data = archive ? member(source, sha, size) : mfxswitch_weights::readAndClose(
-            open(source.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
-            size, sha.UTF8String);
+        NSData *data = nil;
+        if (archive) {
+            data = member(source, file[@"filename"], sha, size) ?: member(source, sha, sha, size);
+        } else {
+            data = mfxswitch_weights::readAndClose(
+                open(source.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
+                size, sha.UTF8String);
+        }
         if (!data) continue;
         found = true;
         if (!publish(dir, file, data)) conflict = true;
@@ -157,7 +165,9 @@ int importWeights(NSString *folder, NSString *approved, NSString *source) {
     return found ? 0 : fail("weight");
 }
 
-int change(NSString *folder, bool install, const char *argument, NSString *approved) {
+int change(NSString *provider, bool install, const char *argument, NSString *approved) {
+    NSString *folder = store(providerID(provider));
+    if (!folder) return fail("provider");
     if (!bundlePath(folder, approved)) return fail("invalid");
     NSString *source = install ? canonical(argument) : nil;
     NSDictionary *info = nil;
@@ -165,6 +175,11 @@ int change(NSString *folder, bool install, const char *argument, NSString *appro
         if (!source || !tree(source)) return fail("invalid");
         info = inspect(source).info;
         if (![info[@"sha256"] isEqual:approved]) return fail("changed");
+        for (NSDictionary *row in receipts([provider stringByAppendingPathComponent:@"Upscalers"])) {
+            bool sameID = [row[@"id"] isEqual:info[@"id"]];
+            bool sameModel = [row[@"modelID"] isEqual:info[@"modelID"]];
+            if (sameID != sameModel) return fail(sameID ? "identity" : "duplicate");
+        }
     }
     if (mkdir(folder.fileSystemRepresentation, 0775) && errno != EEXIST) return fail("permissions");
     // Serialize with other manager instances. All file descriptors close at helper exit.
@@ -208,11 +223,11 @@ int main(int argc, char **argv) {
         NSString *provider = canonical(argv[2]);
         NSString *folder = provider ? store(providerID(provider)) : nil;
         if (!folder) return fail("provider");
-        if (argc == 3 && !strcmp(argv[1], "list")) return list(folder);
+        if (argc == 3 && !strcmp(argv[1], "list")) return list(provider);
         if (argc == 5 && !strcmp(argv[1], "weights"))
-            return importWeights(folder, @(argv[3]), canonical(argv[4]));
+            return importWeights(provider, @(argv[3]), canonical(argv[4]));
         if (argc == 5 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "remove")))
-            return change(folder, !strcmp(argv[1], "install"), argv[3], @(argv[4]));
+            return change(provider, !strcmp(argv[1], "install"), argv[3], @(argv[4]));
         return fail("usage");
     }
 }

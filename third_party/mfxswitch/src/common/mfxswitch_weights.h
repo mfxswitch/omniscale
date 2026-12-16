@@ -37,6 +37,28 @@ static inline std::string sha256_bytes(const void *bytes, size_t length) {
     return result;
 }
 
+// First three 11-bit groups, most significant bit first. The full digest
+// remains the identity. No additional checksum or hashing step is involved.
+static inline std::string weightName(const std::string &digest) {
+    if (digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != std::string::npos)
+        return {};
+    static constexpr const char *words[] = {
+#include "bip39_english.inc"
+    };
+    static_assert(sizeof(words) / sizeof(*words) == 2048);
+    uint64_t prefix = 0;
+    for (size_t i = 0; i < 9; ++i) {
+        char c = digest[i];
+        prefix = (prefix << 4) | (c <= '9' ? c - '0' : c - 'a' + 10);
+    }
+    std::string name;
+    for (int shift : {25, 14, 3}) {
+        name += words[(prefix >> shift) & 2047];
+        name += '-';
+    }
+    return name + digest;
+}
+
 // Read from one descriptor and hash the actual bytes the caller will use.
 // Bound allocation by the model's expected size even for an untrusted store.
 static inline NSData *readAndClose(int fd, size_t size, const std::string &digest) {
@@ -81,8 +103,13 @@ static inline NSData *resolve(NSString *local, const std::string &modelID, size_
     // directory access to read a known digest.
     struct stat st;
     if (lstat(folder.fileSystemRepresentation, &st) == 0 && !S_ISDIR(st.st_mode)) return nil;
-    NSString *path = [folder stringByAppendingPathComponent:@(digest.c_str())];
+    NSString *path = [folder stringByAppendingPathComponent:@(weightName(digest).c_str())];
     int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    if (fd < 0 && errno == ENOENT) {
+        // Older installations used the bare digest in the same model folder.
+        path = [folder stringByAppendingPathComponent:@(digest.c_str())];
+        fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
+    }
     return readAndClose(fd, size, digest);
 #else
     (void)testRegistry;

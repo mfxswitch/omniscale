@@ -11,7 +11,7 @@ Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Ap
 
 For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3).
 
-**Apple Silicon · macOS 26 or later.** The app includes everything needed for FSR 4 upscaling.
+**Apple Silicon · macOS 26 or later.** The published beta includes FSR 4. This branch supports [bundled and manually installed upscaler plugins](docs/UPSCALER_PLUGINS.md).
 
 <p align="center">
   <img src="docs/images/fsr4mac.png" width="520" alt="FSR4Mac showing active FSR 4 Full upscaling and ANR 2× frame generation in Clair Obscur: Expedition 33"><br>

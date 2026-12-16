@@ -109,12 +109,13 @@ class ProviderIDTests(unittest.TestCase):
         private = registry.split("### Bundled model IDs\n", 1)[1].split("\n### ", 1)[0]
         launcher = (docs / "MFXSWITCH_LAUNCHER.md").read_text()
         manifest = build_app.mfxswitch_manifest("v5.0-beta.1")
-        for model in manifest["upscalerModels"]:
+        for model in manifest["ios"]["upscalerModels"]:
             identifier = model["id"]
             if identifier not in build_app.WELL_KNOWN_UPSCALERS:
                 self.assertIn(f'| {model["name"]} | `{identifier}` |', private)
-        self.assertEqual(manifest["ios"]["upscalerModels"], manifest["upscalerModels"])
-        for model in manifest["upscalerModels"]:
+        self.assertEqual(manifest["upscalerModels"], [])
+        self.assertEqual(len(manifest["ios"]["upscalerModels"]), 4)
+        for model in manifest["ios"]["upscalerModels"]:
             if model.get("derivedFrom", model["id"]) == build_app.FSR_LITE:
                 self.assertNotIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
                 continue

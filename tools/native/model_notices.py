@@ -12,9 +12,13 @@ def write_notices(dest, *, include_lite=False):
     for name in ("LICENSE", "LICENSE.AMD.md", "NOTICE.upstream.md"):
         shutil.copyfile(ROOT / "third_party/fsr411" / name, dest / name)
     catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
-    if not include_lite:
-        full = "mfx.amd.fsr.4.1.1"
-        catalog = {full: catalog[full]}
+    # The public catalog also describes weights that players import separately.
+    models = ["mfx.amd.fsr.4.1.1"]
+    if include_lite:
+        models.append("mfx.amd.fsr.4.1.2")
+    catalog = {model: catalog[model] for model in models}
+    words = (ROOT / "third_party/mfxswitch/src/common/bip39_english.inc").read_text()
+    (dest / "BIP39-LICENSE.txt").write_text(words[2:words.index("*/")].strip() + "\n")
     (dest / "mfxswitch_weights.json").write_text(json.dumps(catalog, indent=2) + "\n")
     text = (
         "FSR 4 Full and Full RG use AMD FSR 4.1.1 INT8. See LICENSE, LICENSE.AMD.md "

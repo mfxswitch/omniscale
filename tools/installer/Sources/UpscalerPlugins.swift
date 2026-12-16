@@ -7,6 +7,7 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     struct Weight: Decodable, Sendable {
         let modelID: String
         let sha256: String
+        let filename: String
         let bytes: Int
         let name: String?
     }
@@ -16,6 +17,8 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     let name: String
     let version: String?
     let sha256: String
+    let bundled: Bool?
+    let overridesBundle: Bool?
     let adHoc: Bool?
     let team: String?
     let issue: String?

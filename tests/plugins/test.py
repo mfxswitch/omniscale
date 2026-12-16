@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import os
 import plistlib
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -70,11 +71,10 @@ def check(tmp):
     provider = tmp / "Provider"
     provider.mkdir()
     (provider / "manifest.json").write_text('{"id":"org.example.local"}')
-    (tmp / "NativeRuntime/build").mkdir(parents=True)
-    (tmp / "NativeRuntime/build/runtime-msl-v1").touch()
     store = tmp / "store/org.example.local"
     store.parent.mkdir()
-    target = tmp / "weights/sha256/org.test.source" / SHA
+    filename = "panel-custom-call-" + SHA
+    target = tmp / "weights/sha256/org.test.source" / filename
     target.parent.mkdir(parents=True)
     a = plugin("a", weights=[WEIGHT])
     b = plugin("b")
@@ -85,6 +85,32 @@ def check(tmp):
     (contents / "Resources/MFXSwitch").symlink_to(provider)
     raw = tmp / "unnamed.bin"
     raw.write_bytes(b"test")
+    # A fresh app supplies models without writing to the shared plugin store.
+    included = provider / "Upscalers"
+    included.mkdir()
+    review = tool("inspect", a)
+    row = {key: review[key] for key in ("id", "modelID", "sha256")}
+    shutil.copytree(a, included / (row["sha256"] + ".mfxplugin"))
+    (included / "active.json").write_text(json.dumps(dict(version=1, plugins=[row])))
+    bundled, = tool("list", provider)
+    assert bundled["weights"][0]["filename"] == filename
+    assert bundled["bundled"] and bundled["issue"] == "weights" and not store.exists()
+    game("", ["a"])
+    tool("weights", provider, row["sha256"], raw)
+    game("model.a=1 ")
+    override = install(plugin("a", "10", weights=[WEIGHT]))
+    active, = tool("list", provider)
+    assert active["overridesBundle"] and not active["bundled"]
+    game("model.a=10 ")
+    install(plugin("conflict", model="model.a"), error="duplicate")
+    tool("remove", provider, override["id"], override["sha256"])
+    game("model.a=1 ")
+    assert tool("list", provider)[0]["bundled"]
+    install(plugin("other", model="model.a"), error="duplicate")
+    shutil.rmtree(included)
+    target.unlink()
+    print("Bundled discovery, weight import, manual override and restoration passed")
+
     developer = Path(subprocess.check_output(["xcode-select", "-p"], text=True).strip())
     macros = developer / "Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"
     subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library",
@@ -147,15 +173,15 @@ def check(tmp):
     second = install(plugin("set", weights=[WEIGHT, dict(WEIGHT, sha256=other)]))
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(SHA, b"test")
-        z.writestr(other, b"more")
+        z.writestr("blur-seven-vicious-" + other, b"more")
         z.writestr("../../escape", b"never write me")
         z.writestr("unrelated", b"ignore")
     tool("weights", provider, second["sha256"], archive)
-    assert target.read_bytes() == b"test" and (target.parent / other).read_bytes() == b"more"
+    assert target.read_bytes() == b"test" and (target.parent / ("blur-seven-vicious-" + other)).read_bytes() == b"more"
     assert len(list(target.parent.iterdir())) == 2 and not (tmp / "escape").exists()
     game("model.b=1 model.a=2 model.set=1 ")
     tool("remove", provider, second["id"], second["sha256"])
-    assert target.exists() and (target.parent / other).exists()
+    assert target.exists() and (target.parent / ("blur-seven-vicious-" + other)).exists()
     target.unlink()
     print("Verified single files and ZIP weight sets, conflicts, link safety and removal")
 

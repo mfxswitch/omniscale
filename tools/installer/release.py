@@ -36,7 +36,16 @@ def check_payload(app, crossover, version):
         raise ValueError(f"Unexpected provider metadata in {provider}")
     if {p.name for p in (provider / "lib").iterdir()} != set(installer.REGISTERED_LIBRARIES):
         raise ValueError("Unexpected registered libraries")
-    for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime/libfsr4hook.dylib",
+    plugin_dir = provider / "Upscalers"
+    rows = json.loads((plugin_dir / "active.json").read_text())["plugins"]
+    if not any(row["modelID"] == installer.FSR_LITE for row in rows):
+        raise ValueError("Missing default upscaler plugin")
+    for row in rows:
+        path = plugin_dir / (row["sha256"] + ".mfxplugin")
+        info = json.loads(subprocess.check_output([app / "Contents/Helpers/UpscalerTool", "inspect", path]))
+        if any(info[key] != value for key, value in row.items()):
+            raise ValueError(f"Incorrect bundled plugin at {path}")
+    for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime",
                      provider / "include/mfxswitch.h", provider / "iOS/include/mfxswitch.h",
                      provider / "iOS/lib/libMFXSwitch.a", resources / "MFXSwitchANR"):
         if obsolete.exists() or obsolete.is_symlink():
@@ -150,7 +159,7 @@ def check_sdk_payloads(stage, resources):
 def build_sdks(stage, resources):
     run("make", "test-mfxswitch-runtime", "mfxswitch-launcher")
     run(sys.executable, ROOT / "tools/native/build_sdks.py", "--out", stage,
-        "--runtime", resources / "NativeRuntime")
+        "--runtime", stage / "SDKRuntime")
     check_sdk_payloads(stage, resources)
     run("bash", "tests/runtime/sdks.sh", "--bundled", stage, resources.parent.parent)
 
@@ -165,7 +174,9 @@ def stage_artifacts(version, stage, pkg):
     return [*artifacts, sums]
 
 
-def release(version, out):
+def release(version, out, plugins):
+    if not any(plugins.glob("*.mfxplugin")):
+        raise ValueError(f"Stage the release .mfxplugin bundles in {plugins} or pass --plugins")
     expected = installer.provider_id(release=True)
     print("Release provider:", expected, flush=True)
     commit = revision()
@@ -180,7 +191,7 @@ def release(version, out):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
-        app = installer.build_app(version, commit, stage, release=True)
+        app = installer.build_app(version, commit, stage, release=True, plugins=plugins)
         pkg = installer.build_pkg(app, version, stage)
         extracted = stage / "extracted" / app.name
         check_pkg(pkg, expected, extracted)
@@ -204,6 +215,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="Release version such as v5.0 or v5.0-beta.1")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/release")
+    parser.add_argument("--plugins", type=Path, default=ROOT / "build/ReleasePlugins")
     parser.add_argument("--check-repo", metavar="OWNER/REPO",
                         help="verify the existing package against the intended GitHub destination")
     args = parser.parse_args()
@@ -216,6 +228,6 @@ if __name__ == "__main__":
             check_pkg(pkg, expected)
             print(f"{pkg}: verified {expected}")
         else:
-            release(args.version, args.out.resolve())
+            release(args.version, args.out.resolve(), args.plugins.resolve())
     except (ValueError, KeyError, zipfile.BadZipFile) as error:
         parser.error(str(error))

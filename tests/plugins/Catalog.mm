@@ -25,13 +25,13 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         assert(argc == 2);
         auto p = mfxswitch_get_provider(MFXSWITCH_PROVIDER_ABI, argv[1]);
-        assert(p && p->modelCount >= 4 && !p->getModel(p->modelCount));
-        assert(p->defaultModel() == 3);
+        assert(p && !p->getModel(p->modelCount));
+        assert(p->defaultModel() == MFXSWITCH_MANAGED_MODEL);
         assert(!dlsym(RTLD_DEFAULT, "mfxswitch_get_upscaler"));
         mode = fsr4_plugin_mode("missing");
         assert(mode < 0 && p->defaultModel() == MFXSWITCH_MANAGED_MODEL);
         for (int pass = 0; pass < 2; ++pass) {
-            for (uint32_t i = 4; i < p->modelCount; ++i) {
+            for (uint32_t i = 0; i < p->modelCount; ++i) {
                 auto model = p->getModel(i);
                 mode = fsr4_plugin_mode(model->identifier);
                 assert(p->defaultModel() == i);

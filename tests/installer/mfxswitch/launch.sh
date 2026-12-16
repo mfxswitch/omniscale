@@ -24,4 +24,5 @@ xcrun clang++ -std=c++17 -fobjc-arc -O2 -DLAUNCH_FIXTURE tests/provider/launcher
     -framework Foundation -framework Metal -framework MetalFX -o "$game/Contents/MacOS/Game"
 xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,NotProton,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/launch.swift -o "$home/check"
-env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$game"
+models=$(python3 tests/provider/available_models.py "$app")
+env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$game" "$models"

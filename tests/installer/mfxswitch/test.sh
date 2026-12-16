@@ -16,13 +16,13 @@ xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,Ho
     tests/installer/mfxswitch/main.swift -o "$home/check"
 for route in plugin builtin native; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" TEST_STEAM_ROUTE="$route" "$home/check" "$home" \
-        "$app/Contents/Resources/NativeRuntime" full
+        "$app/Contents/Resources/MFXSwitch" full
 done
 env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$home" \
-    "$app/Contents/Resources/NativeRuntime" lite --default
+    "$app/Contents/Resources/MFXSwitch" lite --default
 for mode in full lite fullRG liteRG system V3 V4 BBR; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$home" \
-        "$app/Contents/Resources/NativeRuntime" "$mode"
+        "$app/Contents/Resources/MFXSwitch" "$mode"
 done
 env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$home" \
-    "$app/Contents/Resources/NativeRuntime" system --fg
+    "$app/Contents/Resources/MFXSwitch" system --fg

@@ -67,14 +67,15 @@ class WeightStoreTests(unittest.TestCase):
                                  import_model.LITE_UP_SHA),
         }
         catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
-        self.assertEqual(catalog.keys(), expected.keys())
+        self.assertEqual(catalog.keys(), set(expected) | {"mfx.nvidia.dlss-sr.310.7.0.preset-e"})
         rows = subprocess.check_output([self.reader], text=True).splitlines()
         self.assertEqual(len(rows), len(expected))
         for row in rows:
             model, size, common, ultra = row.split()
             self.assertEqual((int(size), common, ultra), expected.pop(model))
             stem = "initializers" if model == "mfx.amd.fsr.4.1.1" else "initializers-lite"
-            self.assertEqual(catalog[model], {
+            self.assertEqual({w["name"]: {"bytes": w["bytes"], "sha256": w["sha256"]}
+                              for w in catalog[model].values()}, {
                 stem + ".bin": {"bytes": int(size), "sha256": common},
                 stem + "-ultraperformance.bin": {"bytes": int(size), "sha256": ultra},
             })
@@ -86,7 +87,20 @@ class WeightStoreTests(unittest.TestCase):
         for model, entries in catalog.items():
             folder = layout.split(model + "/", 1)[1].split("mfx.", 1)[0].split("```", 1)[0]
             for filename, entry in entries.items():
-                self.assertIn(f"{entry['sha256']}  # {filename}", folder)
+                self.assertIn(f"{filename}  # {entry['name']}", folder)
+                self.assertTrue(filename.endswith("-" + entry["sha256"]))
+
+    def test_word_prefix_and_legacy_fallback(self):
+        self.user.mkdir(parents=True)
+        named = self.user / ("pipe-increase-episode-" + self.digest)
+        named.write_bytes(self.data)
+        self.resolve(self.data)
+        legacy = self.user / self.digest
+        legacy.write_bytes(self.data)
+        named.write_bytes(bytes(len(self.data)))
+        self.resolve(None)
+        named.unlink()
+        self.resolve(self.data)
 
     def test_user_store(self):
         self.user.mkdir(parents=True)

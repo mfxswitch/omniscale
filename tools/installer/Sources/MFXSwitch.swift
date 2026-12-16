@@ -117,6 +117,7 @@ final class MFXSwitch {
 
     func installSharedWeights() throws {
         struct Weight: Decodable {
+            let name: String
             let bytes: Int
             let sha256: String
         }
@@ -132,23 +133,28 @@ final class MFXSwitch {
             let dir = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard dir >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             defer { close(dir) }
-            for (name, weight) in files {
-                let input = source.appendingPathComponent(name)
+            for (filename, weight) in files {
+                guard filename.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{64}/) != nil,
+                      filename.hasSuffix("-" + weight.sha256),
+                      weight.name.wholeMatch(of: /[a-zA-Z0-9_-]+[.]bin/) != nil else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let input = source.appendingPathComponent(weight.name)
                 let data = try Data(contentsOf: input)
                 guard data.count == weight.bytes,
                       SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == weight.sha256
                 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
-                try installWeight(data, digest: weight.sha256, folder: folder, dir: dir)
+                try installWeight(data, filename: filename, folder: folder, dir: dir)
             }
         }
     }
 
     // Publish complete files without following or overwriting existing entries.
-    private func installWeight(_ data: Data, digest: String, folder: URL, dir: Int32) throws {
-        let path = folder.appendingPathComponent(digest).path
+    private func installWeight(_ data: Data, filename: String, folder: URL, dir: Int32) throws {
+        let path = folder.appendingPathComponent(filename).path
         let conflict = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
         func reuse() throws -> Bool {
-            let fd = openat(dir, digest, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
+            let fd = openat(dir, filename, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
             guard fd >= 0 else {
                 if errno == ENOENT { return false }
                 throw conflict
@@ -169,7 +175,7 @@ final class MFXSwitch {
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         try output.write(contentsOf: data)
         try output.close()
-        if linkat(dir, temp, dir, digest, 0) != 0 {
+        if linkat(dir, temp, dir, filename, 0) != 0 {
             guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             guard try reuse() else { throw conflict }
         }

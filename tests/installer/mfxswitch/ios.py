@@ -57,7 +57,7 @@ def check(app, scratch):
     assert (root / "Shaders/fsr411_model.h").is_file()
     assert (root / "Models/initializers.bin").is_file()
     assert not any(p.suffix in (".a", ".dylib") or "anr" in p.name for p in root.rglob("*"))
-    assert manifest["upscalerModels"] == models
+    assert manifest["upscalerModels"] == []
     assert sdk["upscalerModels"] == query_models(scratch, bundled=True)
     assert [m["id"] for m in models] == ["mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1", "fsr.4.1.2.rg", "fsr.4.1.1.rg"]
     assert sdk["upscalerModels"] == models

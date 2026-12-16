@@ -18,8 +18,8 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 FSR4Mac packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py 5.0-beta.1 --out build/launcher` in a prepared checkout.
-The development app is named `FSR4Mac Local.app` and packages the current working tree. It includes Full and Lite for the 1080 and 2160 tiers, both normal
+Run `python3 tools/installer/build_app.py v5.0-beta.2 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
+The development app is named `FSR4Mac Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
 offers a per-game Steam helper under `Contents/Helpers/FSR4Steam`. The helper
@@ -37,8 +37,17 @@ Use a clean Git checkout on Apple Silicon, macOS 26 or later, Xcode with
 the macOS and iPhoneOS SDKs, and Python 3. Import the verified Lite inputs
 once per checkout. Keep generated data under the ignored `build/` folder.
 
+Stage the exact signed `.mfxplugin` bundles to ship in `build/ReleasePlugins`.
+The example assumes a sibling FSR plugin checkout with all four plugins built.
+Add the desired Preset E bundle to that directory separately. Keep private
+weight sets outside it. The release builder requires the default Lite plugin,
+checks plugin identities and signatures, and includes only the selected bundles.
+It never copies plugins from the machine’s active catalog or checks for updates.
+
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
+mkdir -p build/ReleasePlugins
+cp -R ../fsr4-mfxplugin/build/plugins/{Full,FullRG,Lite,LiteRG}.mfxplugin build/ReleasePlugins/
 GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.2
 python3 tools/installer/release.py v5.0-beta.2 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
@@ -116,7 +125,7 @@ Full and Full RG. Run the release checks below to test both configurations.
 ### Swift package builds
 
 `make test-mfxswitch-sdks` creates the model-free package and provider template.
-Set `MFX_RUNTIME` to a prepared `Contents/Resources/NativeRuntime` directory to
+Set `MFX_RUNTIME` to a prepared runtime resource directory such as the release staging folder’s `SDKRuntime` to
 also build the Runtime Bundled SDK. The SDK ZIPs in `build/MFXSwitchSDKs` include
 a Swift package manifest, a static `MFXSwitchRuntime.xcframework` and a separate
 macOS launcher dylib. Each XCFramework contains a universal macOS slice
@@ -368,7 +377,7 @@ offline compiler flags are outside this builder's scope.
 ## Game integration
 
 The runtime builder exports resources. Use them with the [bundled runtime](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md)
-or as `Contents/Resources/NativeRuntime` in the manager app.
+or the registered iOS framework. The macOS provider loads [upscaler plugins](UPSCALER_PLUGINS.md) separately.
 
 The package includes generated MSL, bindings, tables, initializers and native
 model data. The marker `build/runtime-msl-v1` disables external generation
@@ -382,7 +391,7 @@ HLSL or SPIR-V variant on the player's machine.
 
 On launch, FSR4Mac verifies the common and Ultra Performance initializer files for
 Full and Lite against the [MFXSwitch weight catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json).
-The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename is the lowercase SHA-256 digest. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
+The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename starts with three English BIP39 words followed by the full lowercase SHA-256 digest. The provider can still read older digest-only files. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
 
 The installer prepares `/Library/Application Support/MFXSwitch/` and `/Library/Application Support/FSR4Mac/Plugins/` for administrators. The registry, weights and plugin directory are shared. Model preferences, game settings and ANR imports remain per user. Installation leaves the old home registry untouched. Rebuild static clients and replace old launcher copies to use the new location.
 

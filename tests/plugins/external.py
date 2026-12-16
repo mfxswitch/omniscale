@@ -28,7 +28,7 @@ def verify(fixture, contents, packaged=None):
         (provider / "lib").mkdir(parents=True)
         shutil.copy2(fixture / "game", game)
         shutil.copy2(fixture / "PluginFixture.app/Contents/Info.plist", app / "Contents")
-        shutil.copytree(contents / "Resources/NativeRuntime", resources / "NativeRuntime")
+        shutil.copy2(contents / "Resources/MFXSwitch/anr_helpers.metal", provider)
         shutil.copy2(contents / "Frameworks/libMFXSwitchProvider.dylib", provider / "lib")
         manifest = json.loads((contents / "Resources/MFXSwitch/manifest.json").read_text())
         manifest["id"] = Path(slot).name
@@ -40,16 +40,17 @@ def verify(fixture, contents, packaged=None):
 
         assert json.loads(invoke("list", provider)) == []
         source = packaged or fixture
-        for bundle in (source / "Full.mfxplugin", source / "FullRG.mfxplugin"):
+        for name in ("Full", "FullRG", "Lite", "LiteRG"):
+            bundle = source / f"{name}.mfxplugin"
             review = json.loads(invoke("inspect", bundle))
             assert "issue" not in review, review
             invoke("install", provider, bundle, review["sha256"])
-        assert len(json.loads(invoke("list", provider))) == 2
+        assert len(json.loads(invoke("list", provider))) == 4
         info = plistlib.loads((source / "Full.mfxplugin/Contents/Info.plist").read_bytes())
         mode = "production" if info["CFBundleIdentifier"] == "org.fsr4mac.test.full" else "packaged"
         result = subprocess.check_output([game, provider, mode])
-        assert result == (fixture / "builtin.sha256").read_bytes()
-    print("Sandboxed game loaded both external plugins with machine-wide weights and matched built-ins")
+        assert result == (fixture / "plugin.sha256").read_bytes()
+    print("Sandboxed game loaded external plugins with machine-wide weights and matched fixture output")
 
 
 if __name__ == "__main__":

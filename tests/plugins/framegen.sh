@@ -16,5 +16,5 @@ for mode in classic metal4; do
     mkdir -p "$support/ANR" "$support/dist/crossover"
     printf 'mode=anr\n' > "$support/dist/crossover/fg-settings.conf"
     env -i HOME="$home" CFFIXED_USER_HOME="$home" "$out/interpolation" "$provider" \
-        "$provider/lib/libMFXSwitchProvider.dylib" "$mode" "$anr" org.fsr4mac.test.full
+        "$provider/lib/libMFXSwitchProvider.dylib" "$mode" "$anr" "$(plutil -extract model.id raw "$out/Full.mfxplugin/Contents/Resources/manifest.json")"
 done

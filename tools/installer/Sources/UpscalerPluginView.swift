@@ -34,11 +34,11 @@ struct UpscalerPluginView: View {
                                 DisclosureGroup("Required weights") {
                                     ForEach(weights, id: \.sha256) { weight in
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Label(weight.name ?? weight.modelID, systemImage:
+                                            Label(String(weight.filename.dropLast(65)), systemImage:
                                                 item.missing?.contains(weight.sha256) == true ? "exclamationmark.triangle" : "checkmark")
-                                            Text(verbatim: weight.modelID + " · " + weight.bytes.formatted(.byteCount(style: .file, includesActualByteCount: true)))
+                                            Text(verbatim: [weight.name, weight.modelID].compactMap { $0 }.joined(separator: " · ") + " · " + weight.bytes.formatted(.byteCount(style: .file, includesActualByteCount: true)))
                                                 .font(.caption).foregroundStyle(.secondary)
-                                            Text(verbatim: weight.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                                            Text(verbatim: weight.filename).font(.caption.monospaced()).textSelection(.enabled)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.vertical, 3)
@@ -51,7 +51,11 @@ struct UpscalerPluginView: View {
                             }
                         }
                         Spacer()
-                        Button("Remove…") { removing = item }.buttonStyle(.bordered).disabled(plugins.busy)
+                        if item.bundled == true {
+                            Text("Bundled").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Button("Remove…") { removing = item }.buttonStyle(.bordered).disabled(plugins.busy)
+                        }
                     }
                     .padding(.vertical, 6)
                 }
@@ -86,7 +90,11 @@ struct UpscalerPluginView: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Remove", role: .destructive) { plugins.remove(item) }
             } message: { item in
-                Text("Disable \(item.name) for future launches? Running games keep their current files. Shared weights stay installed.")
+                if item.overridesBundle == true {
+                    Text("Removing this version restores the bundled plugin the next time you launch a game.")
+                } else {
+                    Text("Disable \(item.name) for future launches? Running games keep their current files. Shared weights stay installed.")
+                }
             }
     }
 

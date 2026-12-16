@@ -51,11 +51,21 @@ echo 'Launcher GPU precedence and bundled preference passed'
 ln -s "$app/Contents/Resources/MFXSwitch" "$registry/default"
 printf lite >"$support/override-mode"
 draw lite "$plain" ""
-if cmp -s "$home/lite" "$home/full" || cmp -s "$home/lite" "$home/system"; then exit 1; fi
+models=$(python3 tests/provider/available_models.py "$app")
+if grep -Fxq mfx.amd.fsr.4.1.2 <<<"$models"; then
+    if cmp -s "$home/lite" "$home/full" || cmp -s "$home/lite" "$home/system"; then exit 1; fi
+else
+    cmp "$home/lite" "$home/system"
+fi
 draw preferredProvider "$bundle" system
 cmp "$home/preferredProvider" "$home/lite"
 echo 'System fallback preserved provider loading'
 draw managed "$bundle" "mfx.amd.fsr.4.1.1"
+if [[ -z "$models" ]]; then
+    cmp "$home/managed" "$home/full"
+    echo 'Bundled launcher retained its default with an empty provider catalog'
+    exit 0
+fi
 cmp "$home/managed" "$home/lite"
 printf system >"$support/override-mode"
 draw native "$bundle" "mfx.amd.fsr.4.1.1"

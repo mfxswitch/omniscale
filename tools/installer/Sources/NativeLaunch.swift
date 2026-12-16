@@ -4,7 +4,7 @@ enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
     case full, fullRG, lite, liteRG, system, v3, v4, bbr
     case plugin(String)
 
-    // Only built-ins are enumerable without a particular provider's snapshot.
+    // Known preference keys remain stable even when the matching plugins are absent.
     static let allCases: [NativeMode] = [.full, .fullRG, .lite, .liteRG, .system, .v3, .v4, .bbr]
 
     var rawValue: String {
@@ -52,39 +52,6 @@ enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
         case .system: "MetalFX"
         case .v3, .v4, .bbr: "MetalFX " + rawValue
         case .plugin(let id): id
-        }
-    }
-
-    // Apple M5, 1280x720 → 1920x1080, patterned motion. See NATIVE_RUNTIME.md.
-    var milliseconds: Double? {
-        switch self {
-        case .full: 2.724
-        case .fullRG: 2.060
-        case .lite: 1.702
-        case .liteRG: 1.842
-        case .v3: 0.659
-        case .v4: 0.663
-        case .bbr: 2.712
-        case .system, .plugin: nil
-        }
-    }
-
-    enum Tier: Sendable { case low, medium, high }
-
-    // Group the three clusters of reference timings. Quality is a qualitative guide.
-    var performance: Tier? {
-        guard let milliseconds else { return nil }
-        if milliseconds < 1 { return .high }
-        if milliseconds < 2.5 { return .medium }
-        return .low
-    }
-
-    var quality: Tier? {
-        switch self {
-        case .v3, .v4: .low
-        case .bbr, .lite, .liteRG, .fullRG: .medium
-        case .full: .high
-        case .system, .plugin: nil
         }
     }
 

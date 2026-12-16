@@ -33,9 +33,13 @@ struct Instance {
 std::vector<Implementation> load(const char *directory) {
     std::vector<Implementation> result;
     @autoreleasepool {
-        NSString *folder = store(providerID(@(directory)));
-        for (NSDictionary *row in receipts(folder)) @autoreleasepool {
-            Candidate candidate = inspect(bundlePath(folder, row[@"sha256"]), row);
+        // Foundation may shorten /private/var to /var at standalone startup.
+        // Resolve the provider root before the no-follow manifest read. Plugin
+        // paths, receipts and the manifest itself must still be real files.
+        char root[PATH_MAX];
+        if (!realpath(directory, root)) return result;
+        for (NSDictionary *row in catalog(@(root))) @autoreleasepool {
+            Candidate candidate = inspect(row[@"path"], row);
             if (!candidate.ready()) continue;
             // Only an approved version with a valid seal and all weights can reach dlopen.
             void *handle = dlopen(candidate.binary.fileSystemRepresentation, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);

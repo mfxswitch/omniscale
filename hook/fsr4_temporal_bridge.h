@@ -18,6 +18,7 @@
 #import <dispatch/dispatch.h>
 #import <stdatomic.h>
 #import <time.h>
+#ifndef FSR4_PROVIDER_PLUGINS
 #import "../src/live/fsr4_live.h"
 
 // A newer hook may be loaded beside an older encoder. Never read a V2-sized
@@ -26,6 +27,7 @@ extern int fsr4_encode_live_frame_v2(const Fsr4LiveFrameV2 *) __attribute__((wea
 extern int fsr4_encode_live_frame_with_fence_v2(const Fsr4LiveFrameV2 *, void *) __attribute__((weak_import));
 extern void fsr4_invalidate_live_owner(void *, void *) __attribute__((weak_import));
 extern void fsr4_release_live_owner(void *, void *) __attribute__((weak_import));
+#endif
 
 #import "fsr4_temporal_input.h"
 
@@ -50,10 +52,13 @@ extern void fsr4_live_select_global_profile(int profile);
 @end
 
 @implementation Fsr4OwnerLifetime
+#ifndef FSR4_PROVIDER_PLUGINS
 - (void)dealloc {
     if (_owner && fsr4_release_live_owner)
         fsr4_release_live_owner((__bridge void *)_device, _owner);
 }
+#endif
+
 @end
 
 static void hook_log(const char *fmt, ...) {
@@ -88,9 +93,11 @@ static Fsr4OwnerLifetime *make_lifetime(id scaler, id desc, id<MTLDevice> device
     return lifetime;
 }
 
+#ifndef FSR4_PROVIDER_PLUGINS
 static int fsr4_replace_encode(id scaler, id command, Fsr4OwnerLifetime *owner, BOOL reset) {
     return owner && fsr4_encode_scaler(scaler, command, &owner->input, reset);
 }
+#endif
 
 // Keep the original timestamp first for older launchers. The hook writes only
 // aggregate values to mapped memory. The kernel releases the lock on exit.

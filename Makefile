@@ -13,7 +13,7 @@ BINDIR   := tools/bin
 MFX_MIN_MACOS := $(FSR4_MIN_MACOS)
 include third_party/mfxswitch/runtime.mk
 
-FSR41_RUNTIME_HEADERS := $(MFX_ROOT)/src/common/mfxswitch_registry.h $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/mfxswitch_resources.h \
+FSR41_RUNTIME_HEADERS := $(MFX_ROOT)/src/common/mfxswitch_registry.h $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/bip39_english.inc $(MFX_ROOT)/src/common/mfxswitch_resources.h \
     src/fsr41x/fsr411_runtime.h src/fsr41x/fsr411_model.h src/fsr41x/fsr411_scratch_layout.h \
     src/common/fsr4_input.h src/common/fsr4_log.h src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_mpp_policy.h \
     src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr41x_reduced_grid.h src/fsr41x/fsr412_session.inc
@@ -461,17 +461,15 @@ test-fsr411-chroma:
 MFX_PROVIDER := build/MFXSwitchProvider
 MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/FSR4Temporal.m \
     src/provider/FSR4Plugins.mm src/provider/PluginCatalog.mm \
-    src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm \
-    src/live/fsr4_live.mm src/fsr41x/fsr411_live.mm src/fsr41x/fsr412_live.mm
+    src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm
 MFX_PROVIDER_FLAGS := -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
     -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
 
 $(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
-    $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/mfxswitch_registry.h \
-    $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
-    src/live/mfxswitch_models.h src/live/fsr4_live.h src/live/fsr4_live_common.h \
-    src/live/fsr411_capture_io.h src/fsr41x/fsr412_runtime.h hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
+    $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/bip39_english.inc $(MFX_ROOT)/src/common/mfxswitch_registry.h \
+    $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(MFX_RUNTIME_HEADERS) \
+    hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
     hook/fsr4_activity.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
 	mkdir -p $(@D)
 	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o

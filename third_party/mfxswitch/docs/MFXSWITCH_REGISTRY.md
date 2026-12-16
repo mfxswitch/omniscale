@@ -159,8 +159,9 @@ The `mfx.` prefix is reserved for models that applications can recognize across 
 | --- | --- |
 | `mfx.amd.fsr.4.1.1` | AMD FSR 4.1.1 |
 | `mfx.amd.fsr.4.1.2` | AMD FSR 4.1.2 |
+| `mfx.nvidia.dlss-sr.310.7.0.preset-e` | NVIDIA DLSS Super Resolution, Preset E (CNN), NGX 310.7.0 |
 
-The [weight catalog](mfxswitch_weights.json) lists filenames, sizes and SHA-256 digests by model ID. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
+The [weight catalog](mfxswitch_weights.json) uses BIP39–SHA filenames as keys under each model ID. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
 
 ### Choosing a model ID
 

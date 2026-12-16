@@ -19,5 +19,6 @@ NSString *store(NSString *providerID);
 NSString *providerID(NSString *providerDirectory);
 NSString *bundlePath(NSString *store, NSString *digest);
 NSArray<NSDictionary *> *receipts(NSString *store);
+NSArray<NSDictionary *> *catalog(NSString *provider);
 Candidate inspect(NSString *bundle, NSDictionary *receipt = nil);
 }

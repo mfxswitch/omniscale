@@ -24,7 +24,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if library.mode.profile != nil && !Chip.hasNeuralAccelerators {
+            if library.mode.profile != nil && library.upscalers.plugin(for: library.mode)?.available == true && !Chip.hasNeuralAccelerators {
                 Label {
                     Text("FSR 4 may run slowly on this Mac without GPU tensor acceleration. Try “Use system default” for better performance.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -800,81 +800,41 @@ private struct UpscalerPicker: View {
     @State private var highlighted: NativeMode?
     @FocusState private var keyboardActive: Bool
 
-    private var groups: [[NativeMode]] {
-        var result: [[NativeMode]] = [[.lite, .full, .system], [.liteRG, .fullRG], [.v3, .v4, .bbr]]
-        let additional = library.upscalers.installed.map(\.mode).filter { !NativeMode.allCases.contains($0) }
-        if !additional.isEmpty { result.append(additional) }
-        return result
+    private var plugins: [UpscalerPlugin] {
+        library.upscalers.installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    private let metalFX: [NativeMode] = [.system, .v3, .v4, .bbr]
+
     private func available(_ mode: NativeMode) -> Bool {
-        if case .plugin = mode { return library.upscalers.plugin(for: mode)?.available == true }
-        return mode.profile != nil || mode == .system || library.variants.contains(mode)
+        if mode == .system { return true }
+        if [.v3, .v4, .bbr].contains(mode) {
+            return library.variants.contains(mode) && library.upscalers.installed.contains { $0.available }
+        }
+        return library.upscalers.plugin(for: mode)?.available == true
     }
 
     private func title(_ mode: NativeMode) -> Text {
         if mode == .system { return Text("Use system default") }
-        if let plugin = library.upscalers.plugin(for: mode),
-           plugin.available || !NativeMode.allCases.contains(mode) {
-            return Text(verbatim: plugin.name)
-        }
-        return Text(verbatim: mode.name)
-    }
-
-    private func detail(_ mode: NativeMode) -> Text {
-        if let plugin = library.upscalers.plugin(for: mode), plugin.available {
-            return Text(verbatim: plugin.id)
-        }
-        switch mode {
-        case .plugin: return Text("Unavailable")
-        case .full: return Text("Full neural model")
-        case .lite: return Text("Compact neural model")
-        case .fullRG: return Text("Full model on a smaller grid")
-        case .liteRG: return Text("Compact model on a smaller grid")
-        case .system:
-            if let system = library.systemVariant {
-                return Text(verbatim: system.name)
-            } else {
-                return Text("Let macOS choose the upscaler")
-            }
-        case .v3, .v4, .bbr:
-            if mode == library.systemVariant { return Text("Current system default") }
-            else if mode == .bbr { return Text("Neural reconstruction") }
-            else { return Text("Temporal reconstruction · \(mode.rawValue)") }
-        }
-    }
-
-    private func tierName(_ tier: NativeMode.Tier) -> Text {
-        switch tier {
-        case .low: Text("Low")
-        case .medium: Text("Medium")
-        case .high: Text("High")
-        }
-    }
-
-    private func badge(_ tier: NativeMode.Tier, label: Text) -> some View {
-        tierName(tier)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(tier == .high ? Color.accentColor : .primary)
-            .frame(minWidth: 48)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(tier == .high ? Color.accentColor.opacity(0.13) : Color.secondary.opacity(0.10),
-                        in: Capsule())
-            .frame(width: 88)
-            .accessibilityLabel(label)
-            .accessibilityValue(tierName(tier))
+        return Text(verbatim: library.upscalers.plugin(for: mode)?.name ?? mode.name)
     }
 
     @ViewBuilder
-    private func ratings(_ mode: NativeMode) -> some View {
-        let reference = mode == .system ? library.systemVariant : mode
-        if let performance = reference?.performance, let quality = reference?.quality,
-           let time = reference?.milliseconds {
-            HStack(spacing: 4) {
-                badge(performance, label: Text("Performance"))
-                badge(quality, label: Text("Quality"))
+    private func detail(_ mode: NativeMode) -> some View {
+        if let plugin = library.upscalers.plugin(for: mode) {
+            if !plugin.available { Text(plugin.status) }
+            if plugins.contains(where: { $0.name == plugin.name && $0.id != plugin.id }) {
+                Text(verbatim: plugin.id)
             }
-            .help("M5 · 1080p · \(time, specifier: "%.3f") ms")
+        } else if !available(mode) {
+            Text(library.probing ? "Checking GPU…" : "Unavailable")
+        } else if mode == .system {
+            if let system = library.systemVariant { Text(verbatim: system.name) }
+            else { Text("Let macOS choose the upscaler") }
+        } else if mode == library.systemVariant {
+            Text("Current system default")
+        } else if mode == .bbr {
+            Text("Neural reconstruction")
         }
     }
 
@@ -906,28 +866,26 @@ private struct UpscalerPicker: View {
 
     private var choices: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text("Recommended Upscalers").padding(.leading, 30)
-                Spacer()
-                Text("Performance").frame(width: 88)
-                Text("Quality").frame(width: 88)
-            }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            .padding(.trailing, 8).padding(.vertical, 4)
-            ForEach(groups.indices, id: \.self) { index in
-                if index > 0 {
-                    Divider().padding(.vertical, 4)
-                    Group {
-                        if index == 1 { Text("Reduced Grid") }
-                        else if index == 2 { Text("Experimental MetalFX") }
-                        else { Text("Upscaler Plugins") }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Upscaler Plugins").font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary).padding(.leading, 30)
+                        if plugins.isEmpty {
+                            Text("No upscaler plugins installed").foregroundStyle(.secondary).padding(.leading, 30)
+                        }
+                        ForEach(plugins) { plugin in row(plugin.mode).id(plugin.mode) }
+                        Divider().padding(.vertical, 4)
+                        Text("MetalFX").font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary).padding(.leading, 30)
+                        ForEach(metalFX, id: \.self) { mode in row(mode).id(mode) }
                     }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 30).padding(.bottom, 2)
                 }
-                ForEach(groups[index], id: \.self) { mode in
-                    row(mode)
+                .scrollBounceBehavior(.basedOnSize)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: 420)
+                .onChange(of: highlighted) { _, mode in
+                    if let mode { reader.scrollTo(mode) }
                 }
             }
             Divider()
@@ -938,7 +896,7 @@ private struct UpscalerPicker: View {
             .buttonStyle(.link).padding(.leading, 30).padding(.vertical, 4)
         }
         .padding(8)
-        .frame(width: 408)
+        .frame(width: 300)
         .focusable()
         .focused($keyboardActive)
         .focusEffectDisabled()
@@ -953,7 +911,7 @@ private struct UpscalerPicker: View {
         .onExitCommand { expanded = false }
         .onMoveCommand { direction in
             guard direction == .up || direction == .down else { return }
-            let modes = groups.flatMap { $0 }.filter(available)
+            let modes = (plugins.map(\.mode) + metalFX).filter(available)
             let index = modes.firstIndex(of: highlighted ?? library.mode) ?? (direction == .up ? 0 : -1)
             highlighted = modes[(index + (direction == .up ? -1 : 1) + modes.count) % modes.count]
         }
@@ -982,15 +940,8 @@ private struct UpscalerPicker: View {
                         }
                     }
                     .fontWeight(selected ? .semibold : .medium)
-                    if enabled {
-                        detail(mode).font(.caption).foregroundStyle(.secondary)
-                    } else if let item = library.upscalers.plugin(for: mode) {
-                        Text(item.status).font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text(library.probing ? "Checking GPU…" : "Unavailable").font(.caption)
-                    }
+                    detail(mode).font(.caption).foregroundStyle(.secondary)
                 }
-                if enabled && library.upscalers.plugin(for: mode)?.available != true { ratings(mode) }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(highlighted == mode ? Color.accentColor.opacity(0.14) : .clear,

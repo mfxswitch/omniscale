@@ -120,6 +120,41 @@ NSArray<NSDictionary *> *receipts(NSString *folder) {
     return entries;
 }
 
+// Resolve one snapshot for both the manager and game. Never accept a path
+// or origin flag supplied by a writable receipt.
+NSArray<NSDictionary *> *catalog(NSString *provider) {
+    NSString *folder = store(providerID(provider));
+    NSString *bundles = [provider stringByAppendingPathComponent:@"Upscalers"];
+    NSArray *manual = receipts(folder);
+    NSArray *included = receipts(bundles);
+    if (!manual || !included) return nil;
+    NSMutableArray *result = [NSMutableArray array];
+    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
+    NSMutableDictionary *byModel = [NSMutableDictionary dictionary];
+    for (NSDictionary *row in manual) {
+        NSMutableDictionary *entry = [row mutableCopy];
+        entry[@"path"] = bundlePath(folder, row[@"sha256"]);
+        entry[@"bundled"] = @NO;
+        entry[@"overridesBundle"] = @NO;
+        byID[row[@"id"]] = entry;
+        byModel[row[@"modelID"]] = entry;
+        [result addObject:entry];
+    }
+    for (NSDictionary *row in included) {
+        NSMutableDictionary *replacement = byID[row[@"id"]] ?: byModel[row[@"modelID"]];
+        if (replacement) {
+            replacement[@"overridesBundle"] = @YES;
+            continue;
+        }
+        NSMutableDictionary *entry = [row mutableCopy];
+        entry[@"path"] = bundlePath(bundles, row[@"sha256"]);
+        entry[@"bundled"] = @YES;
+        entry[@"overridesBundle"] = @NO;
+        [result addObject:entry];
+    }
+    return result;
+}
+
 Candidate inspect(NSString *path, NSDictionary *receipt) {
     if (!path.isAbsolutePath || ![path.pathExtension isEqual:@"mfxplugin"]) return {};
     NSString *contents = [path stringByAppendingPathComponent:@"Contents"];
@@ -173,6 +208,7 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     NSString *registry = weightRegistry();
     NSMutableDictionary *weights = [NSMutableDictionary dictionary];
     NSMutableArray *missing = [NSMutableArray array];
+    NSMutableArray *requirements = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     size_t remaining = 512 * 1024 * 1024;
     for (NSDictionary *file in files) {
@@ -183,11 +219,14 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
         size_t size = [file[@"bytes"] unsignedIntegerValue];
         remaining -= size;
         NSString *sha = file[@"sha256"];
+        NSMutableDictionary *requirement = [file mutableCopy];
+        requirement[@"filename"] = @(mfxswitch_weights::weightName(sha.UTF8String).c_str());
+        [requirements addObject:requirement];
         NSData *data = mfxswitch_weights::resolve(nil, [file[@"modelID"] UTF8String], size, sha.UTF8String, registry);
         if (data) weights[sha] = data;
         else [missing addObject:sha];
     }
-    info[@"weights"] = files;
+    info[@"weights"] = requirements;
     info[@"missing"] = missing;
     if (!info[@"issue"] && missing.count) info[@"issue"] = @"weights";
     return {binary, resources, weights, info};

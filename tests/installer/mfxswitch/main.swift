@@ -5,7 +5,7 @@ import Darwin
 
 let home = URL(fileURLWithPath: CommandLine.arguments[1])
 let root = URL(fileURLWithPath: CommandLine.arguments[2]).resolvingSymlinksInPath()
-let provider = MFXSwitch(support: home.appendingPathComponent("Library/Application Support"), runtime: root.deletingLastPathComponent().appendingPathComponent("MFXSwitch"), directory: home.appendingPathComponent("Library/Application Support/MFXSwitch"))
+let provider = MFXSwitch(support: home.appendingPathComponent("Library/Application Support"), runtime: root, directory: home.appendingPathComponent("Library/Application Support/MFXSwitch"))
 let mode = NativeMode(rawValue: CommandLine.arguments[3])!
 precondition(URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path, "Home mismatch: \(NSHomeDirectory()) vs \(home.path)")
 precondition(getenv("FSR4_ROOT") == nil)
