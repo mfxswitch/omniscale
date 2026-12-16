@@ -2,11 +2,45 @@
 """Build the modeless SDK or link a runtime with a caller-supplied model implementation."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def ios_framework(out, *, provider_header):
+    framework = out / "MFXSwitchRuntime.framework"
+    headers = framework / "Headers"
+    modules = framework / "Modules"
+    modules.mkdir(parents=True)
+    copy(ROOT / "src/runtime/MFXSwitchRuntime.h", headers / "MFXSwitchRuntime.h")
+    module = """framework module MFXSwitchRuntime {
+    header "MFXSwitchRuntime.h"
+    link framework "MFXSwitchRuntime"
+    link "c++"
+    link framework "Foundation"
+    link framework "Metal"
+    link framework "MetalFX"
+    export *
+"""
+    if provider_header:
+        copy(ROOT / "src/runtime/MFXSwitchProvider.h", headers / "MFXSwitchProvider.h")
+        module += '    explicit module Provider { header "MFXSwitchProvider.h" export * }\n'
+    (modules / "module.modulemap").write_text(module + "}\n")
+    (framework / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "io.github.pikandchute.MFXSwitchRuntime",
+        "CFBundleName": "MFXSwitchRuntime",
+        "CFBundleExecutable": "MFXSwitchRuntime",
+        "CFBundlePackageType": "FMWK",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleShortVersionString": "2.0.0",
+        "CFBundleVersion": "2.0.0",
+        "CFBundleSupportedPlatforms": ["iPhoneOS"],
+        "MinimumOSVersion": "26.0",
+    }))
+    return framework / "MFXSwitchRuntime"
 
 
 def build_runtime(out, ios=False, *, launcher=False, swiftpm=False,
@@ -32,12 +66,13 @@ def build_runtime(out, ios=False, *, launcher=False, swiftpm=False,
     sources = [ROOT / "src" / name for name in sources] + [Path(p).resolve() for p in model_sources]
     if len({p.stem for p in sources}) != len(sources):
         raise ValueError("Runtime and model source files must have distinct object names")
-    include = out / "include"
-    if not launcher:
-        include.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / "src/runtime/MFXSwitchRuntime.h", include / "MFXSwitchRuntime.h")
-    archive = out / "lib/libMFXSwitchRuntime.a"
-    archive.parent.mkdir(parents=True, exist_ok=True)
+    if ios:
+        archive = ios_framework(out, provider_header=not model_sources)
+    else:
+        archive = out / "lib/libMFXSwitchRuntime.a"
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        if not launcher:
+            copy(ROOT / "src/runtime/MFXSwitchRuntime.h", out / "include/MFXSwitchRuntime.h")
     with tempfile.TemporaryDirectory() as tmp:
         def compile_source(source):
             obj = Path(tmp) / Path(source).with_suffix(".o").name
@@ -59,12 +94,14 @@ def build_runtime(out, ios=False, *, launcher=False, swiftpm=False,
         if swiftpm:
             return
         probe = Path(tmp) / "game"
-        extra = [] if ios else ["-framework", "Security"]
+        header = "MFXSwitchRuntime/MFXSwitchRuntime.h" if ios else "MFXSwitchRuntime.h"
+        link = (["-F", out, "-framework", "MFXSwitchRuntime"] if ios else
+                ["-I", out / "include", archive, "-framework", "Security"])
         source = probe.with_suffix(".cpp")
-        source.write_text('#include "MFXSwitchRuntime.h"\nint main() { MFXSwitchInitialize(); return MFXSwitchGetModelCount(); }')
-        subprocess.run([*compiler, "-I", include, source, archive,
+        source.write_text('#include <' + header + '>\nint main() { MFXSwitchInitialize(); return MFXSwitchGetModelCount(); }')
+        subprocess.run([*compiler, source, *link,
                         "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
-                        *extra, "-Wl,-dead_strip", "-o", probe], check=True)
+                        "-Wl,-dead_strip", "-o", probe], check=True)
         symbols = subprocess.check_output(["xcrun", "nm", "-arch", "arm64", probe], text=True)
         for symbol, expected in check_symbols:
             if (symbol in symbols) != expected:
@@ -120,7 +157,6 @@ def core(stage, out, build=ROOT / "build"):
     build_runtime(runtime / "iOS", ios=True)
     for header in ("MFXSwitchRuntime.h", "MFXSwitchProvider.h", "MFXSwitchMarker.h"):
         copy(sdk / "include" / header, runtime / "macOS/include" / header)
-    copy(sdk / "include/MFXSwitchProvider.h", runtime / "iOS/include/MFXSwitchProvider.h")
     swift_package(runtime)
     pack(runtime, out)
 

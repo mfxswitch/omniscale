@@ -14,14 +14,34 @@ unpack MFXSwitchRuntime
 unpack MFXSwitchProvider
 ios_link() {
     local ios="$1/iOS"
-    test ! -e "$ios/lib/libMFXSwitch.a"
-    test ! -e "$ios/include/mfxswitch.h"
-    xcrun --sdk iphoneos clang++ -target arm64-apple-ios26.0 -I"$ios/include" \
-        -x c++ - -x none "$ios/lib/libMFXSwitchRuntime.a" -framework Foundation \
-        -framework Metal -framework MetalFX -o "$scratch/ios" <<'EOF'
-#include <MFXSwitchRuntime.h>
-int main() { MFXSwitchInitialize(); return MFXSwitchGetModelCount(); }
+    local fw="$ios/MFXSwitchRuntime.framework"
+    test ! -e "$ios/lib"
+    test ! -e "$ios/include"
+    test -f "$fw/Modules/module.modulemap"
+    test "$(xcrun lipo -archs "$fw/MFXSwitchRuntime")" = arm64
+    if [[ "$1" == */MFXSwitchRuntime ]]; then
+        test ! -e "$fw/MFXSwitch.bundle"
+        xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -F"$ios" -fsyntax-only -x c - <<'EOF'
+#include <MFXSwitchRuntime/MFXSwitchProvider.h>
+bool add(const MFXSwitchProviderAPI *api) { return MFXSwitchRegisterBundledModels(api); }
 EOF
+    else
+        test -f "$fw/MFXSwitch.bundle/Graphs/runtime-msl-v1"
+    fi
+    xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -F"$ios" \
+        -x c - -framework MFXSwitchRuntime -framework Foundation -framework Metal \
+        -framework MetalFX -lc++ -o "$scratch/ios" <<'EOF'
+#include <MFXSwitchRuntime/MFXSwitchRuntime.h>
+int main(void) { MFXSwitchInitialize(); return MFXSwitchGetModelCount(); }
+EOF
+    if xcrun otool -L "$scratch/ios" | grep -q MFXSwitchRuntime.framework; then
+        echo "Unexpected dynamic runtime dependency" >&2
+        exit 1
+    fi
+    printf 'import MFXSwitchRuntime\nMFXSwitchInitialize()\n' > "$scratch/Game.swift"
+    xcrun --sdk iphoneos swiftc -target arm64-apple-ios26.0 -F "$ios" \
+        "$scratch/Game.swift" -o "$scratch/SwiftGame"
+    echo "iOS static framework linked from C and Swift"
 }
 ios_link "$sdk/MFXSwitchRuntime"
 bash tests/runtime/swiftpm.sh "$sdk/MFXSwitchRuntime"

@@ -47,15 +47,19 @@ If your game needs to choose a provider or ask for approval before loading one, 
 
 ## iOS integration and model selection
 
-On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. FSR4Mac’s registered iOS library includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
+On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. FSR4Mac’s registered iOS framework includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
 ### Build with a registered provider
 
 Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 4`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
 
-Add `iOS/include` to the header search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the app’s main bundle as `MFXSwitch`. Call `MFXSwitchInitialize()` before creating your first MetalFX temporal scaler. Keep using the normal MetalFX API.
+Use `iOS/MFXSwitchRuntime.framework` from that registration. The [Runtime Bundled SDK download](https://github.com/pikandchute/fsr4-native-macos/releases) uses the same layout.
 
-To vendor the SDK instead, download `MFXSwitchRuntimeBundled` from [FSR4Mac Releases](https://github.com/pikandchute/fsr4-native-macos/releases). Follow the included README for the archive’s resource layout.
+1. Link the static framework into the game executable. Select **Do Not Embed** in Xcode. For command-line builds, pass `-F <path-to-iOS> -framework MFXSwitchRuntime -framework Foundation -framework Metal -framework MetalFX -lc++`.
+2. Add the framework’s `MFXSwitch.bundle` to **Copy Bundle Resources**. For a custom IPA builder, copy it intact to `Payload/Game.app/MFXSwitch.bundle` before signing. Leave the static framework itself out of the IPA.
+3. Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime/MFXSwitchRuntime.h>` in C. Call `MFXSwitchInitialize()` before creating your first temporal scaler, then use MetalFX normally.
+
+The modeless Runtime SDK has no resource bundle. It can register an implementation supplied by the game.
 
 ### Offer a model picker
 
