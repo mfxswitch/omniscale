@@ -79,11 +79,10 @@ def info_plist(version: str, name: str = APP_NAME) -> str:
   <key>FSR4Runtime</key><dict>
     <key>SchemaVersion</key><integer>2</integer>
     <key>iOS</key><dict>
-      <key>Library</key><string>Contents/Resources/MFXSwitch/iOS/lib/libMFXSwitchRuntime.a</string>
-      <key>Headers</key><string>Contents/Resources/MFXSwitch/iOS/include</string>
+      <key>Framework</key><string>Contents/Resources/MFXSwitch/iOS/MFXSwitchRuntime.framework</string>
       <key>MinimumOSVersion</key><string>26.0</string>
       <key>Architecture</key><string>arm64</string>
-      <key>Resources</key><string>Contents/Resources/MFXSwitch/iOS/Resources</string>
+      <key>Resources</key><string>Contents/Resources/MFXSwitch/iOS/MFXSwitchRuntime.framework/MFXSwitch.bundle</string>
     </dict>
     <key>Profiles</key><array><string>exact-fast</string><string>int8-lite</string></array>
   </dict>

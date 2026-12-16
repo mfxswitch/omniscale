@@ -74,6 +74,8 @@ const MFXSwitchProviderAPI *mfxswitchBundledProvider() {
         if (!dladdr((const void *)&mfxswitchBundledProvider, &image) || !image.dli_fname) return nullptr;
         NSString *lib = @(image.dli_fname).stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
         NSString *folder = [lib.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Resources"];
+#elif TARGET_OS_IOS
+        NSString *folder = [NSBundle.mainBundle pathForResource:@"MFXSwitch" ofType:@"bundle"];
 #elif defined(MFXSWITCH_SWIFTPM)
         NSString *folder = MFXSwitchPackageResources();
 #else

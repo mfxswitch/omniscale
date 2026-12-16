@@ -45,10 +45,11 @@ and encode methods. For an optional picker see [model selection](../third_party/
 
 1. Resolve the default provider on the build Mac. Check the [iOS manifest fields](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#ios-manifest-fields)
    for `ios.runtimeABI: 4`. If necessary, choose another registered provider with an iOS SDK.
-2. Use the same provider for the header, archive and resources. Add `iOS/include` to the header
-   search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the main bundle
-   as `MFXSwitch`. See [build instructions](NATIVE_RUNTIME.md#ios-static-library).
-3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` before creating temporal scalers.
+2. Link `iOS/MFXSwitchRuntime.framework` into the game executable with **Do Not Embed**.
+   Copy the framework’s `MFXSwitch.bundle` into the app’s root before signing.
+   See [build instructions](NATIVE_RUNTIME.md#ios-static-framework).
+3. Include `<MFXSwitchRuntime/MFXSwitchRuntime.h>` or use `import MFXSwitchRuntime`
+   in Swift. Call `MFXSwitchInitialize()` before creating temporal scalers.
    Continue using the ordinary MetalFX API.
 4. Optionally [offer a model picker](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker). The installed app
    uses its bundled models independently of the Mac registry.

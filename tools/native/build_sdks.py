@@ -16,11 +16,11 @@ def fsr4(stage, out, runtime):
     bundle = stage / "MFXSwitchRuntimeBundled"
     mfxsdk.copy(ROOT / "sdk/FSR4.md", bundle / "README.md")
     write_notices(bundle / "Notices")
-    # All three integrations use identical assets. Ship just one copy.
+    # Keep the iOS framework self-contained for IPA builders.
     package_resources(runtime, bundle / "Launcher/Resources")
     build_runtime(bundle / "macOS")
     build_runtime(bundle / "Launcher", launcher=True)
-    build_ios(bundle / "iOS")
+    build_ios(bundle / "iOS", runtime)
     generator = stage / "launcher-models"
     subprocess.run(["xcrun", "clang++", "-std=c++17", ROOT / "sdk/SwiftPM/LauncherModels.cpp",
                     "-o", generator], check=True)

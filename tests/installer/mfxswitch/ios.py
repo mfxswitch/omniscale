@@ -39,11 +39,20 @@ def check(app, scratch):
     assert manifest["schemaVersion"] == 2 and "api" not in manifest
     assert sdk["overrides"] == ["temporal-upscaling"]
     assert "frame-generation" in manifest["overrides"]
-    resources = provider / "iOS/Resources"
+    ios = provider / "iOS"
+    framework = ios / "MFXSwitchRuntime.framework"
+    assert list(ios.iterdir()) == [framework]
+    assert not any(p.is_symlink() for p in framework.rglob("*"))
+    meta = plistlib.loads((framework / "Info.plist").read_bytes())
+    assert meta["CFBundlePackageType"] == "FMWK"
+    assert meta["MinimumOSVersion"] == sdk["minimumOSVersion"]
+    assert meta["CFBundleExecutable"] == "MFXSwitchRuntime"
+    assert (framework / "Modules/module.modulemap").is_file()
+    resources = framework / "MFXSwitch.bundle"
     resources.resolve(strict=True).relative_to(app.resolve())
-    assert not any(p.is_symlink() for p in resources.rglob("*"))
-    root = shutil.copytree(resources, scratch / "MFXSwitch")
-    assert {p.name for p in root.iterdir()} == {"Graphs", "Models", "Shaders"}
+    root = shutil.copytree(resources, scratch / "Game.app/MFXSwitch.bundle")
+    assert {p.name for p in root.iterdir()} == {"Graphs", "Models", "Shaders", "Info.plist"}
+    assert plistlib.loads((root / "Info.plist").read_bytes())["CFBundlePackageType"] == "BNDL"
     assert (root / "Graphs/runtime-msl-v1").is_file()
     assert (root / "Shaders/fsr411_model.h").is_file()
     assert (root / "Models/initializers.bin").is_file()
@@ -62,25 +71,24 @@ def check(app, scratch):
         graphs = list((root / "Graphs").glob(f"fsr412_{tier}_*"))
         assert graphs and all((g / "initializer.bin").stat().st_size for g in graphs)
         assert not any(g.name.endswith("_px2") for g in graphs)
-    ios = provider / "iOS"
-    runtime = ios / "lib/libMFXSwitchRuntime.a"
-    headers = ios / "include"
-    assert list(runtime.parent.iterdir()) == [runtime]
+    runtime = framework / "MFXSwitchRuntime"
+    headers = framework / "Headers"
+    assert subprocess.check_output(["xcrun", "lipo", "-archs", runtime], text=True).strip() == "arm64"
     assert list(headers.iterdir()) == [headers / "MFXSwitchRuntime.h"]
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())["FSR4Runtime"]["iOS"]
-    for key, path in (("Library", runtime), ("Headers", headers), ("Resources", resources)):
+    for key, path in (("Framework", framework), ("Resources", resources)):
         assert app / info[key] == path
         path.resolve(strict=True).relative_to(app.resolve())
     exports = subprocess.check_output(["xcrun", "nm", "-gUj", runtime], text=True).splitlines()
     assert "_MFXSwitchInitialize" in exports
     assert "_mfxswitch_get_api" not in exports and not any(s.startswith("_fsr4_ios_") for s in exports)
-    probe = scratch / "bundled"
+    probe = root.parent / "Game"
     subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-target",
-                    "arm64-apple-ios" + sdk["minimumOSVersion"], "-I", headers,
-                    "-x", "c", "-", "-x", "none", runtime, "-lc++", "-Wl,-dead_strip",
+                    "arm64-apple-ios" + sdk["minimumOSVersion"], "-F", ios,
+                    "-x", "c", "-", "-framework", "MFXSwitchRuntime", "-lc++", "-Wl,-dead_strip",
                     "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
                     "-o", probe], text=True, check=True, input="""
-#include "MFXSwitchRuntime.h"
+#include <MFXSwitchRuntime/MFXSwitchRuntime.h>
 _Static_assert(MFXSWITCH_RUNTIME_ABI == 4, "iOS SDK ABI mismatch");
 _Static_assert(sizeof(MFXSwitchModel) == 3 * sizeof(const char *), "Game model ABI mismatch");
 int main(void) {
@@ -90,6 +98,7 @@ int main(void) {
     return !MFXSwitchSelectModel(MFXSwitchGetModel(0)->identifier);
 }
 """)
+    assert "MFXSwitchRuntime.framework" not in subprocess.check_output(["xcrun", "otool", "-L", probe], text=True)
     symbols = subprocess.check_output(["xcrun", "nm", probe], text=True)
     assert "_fsr411_encode_live_frame" in symbols and "_fsr412_encode_live_frame" in symbols
     assert not any(name in symbols for name in ("_dlopen", "_MFXSwitchLoadProvider",
