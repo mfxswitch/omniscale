@@ -1,6 +1,6 @@
 # MFXSwitch Provider SDK for macOS
 
-Build a provider to make your upscaler or frame generator available to macOS games that use MFXSwitch. You implement the model once and ship a dylib with a manifest. The [MFXSwitch Runtime](MFXSWITCH_RUNTIME.md) intercepts the game’s MetalFX calls, selects the implementation and handles fallback.
+Build a provider to make your upscaler or frame generator available to macOS games that use MFXSwitch. You implement the model once and ship a dylib with a manifest. The provider installs the MetalFX hooks unless the game or launcher uses a [Runtime with bundled models](MFXSWITCH_RUNTIME.md).
 
 ## Build the example provider
 
@@ -23,7 +23,11 @@ The example uses a bilinear filter to demonstrate the temporal upscaling API. It
 | `Check.m` | Example of loading a provider by directory and selecting its models |
 | `Makefile` | Builds and signs the dylib and builds the test executable |
 
-Only the test executable links the static runtime. The provider exports one function, `mfxswitch_get_provider`. The runtime installs the MetalFX and presentation hooks. Loading your dylib must leave the game’s settings untouched.
+Implement `mfxswitch_get_provider` and keep the template’s `-force_load` link to `libMFXSwitchProviderRuntime.a`. The archive supplies standalone startup and the second export, `mfxswitch_start_provider_v1`. Keep both exports in the dylib.
+
+A game’s static SDK controls when the provider starts, even if a launcher injected it earlier. The modeless SDK validates the ABI 3 table and calls `mfxswitch_start_provider_v1` with the table and the initial selection. The provider installs hooks and returns a function that accepts subsequent model selections. A bundled runtime uses only the ABI 3 table and installs its own hooks.
+
+With direct injection or the modeless launcher, the provider starts itself when it loads. Use `MFXSwitchInspectProvider()` to read metadata without executing the provider.
 
 ## Implement your provider
 
@@ -46,7 +50,7 @@ List each supported feature in `overrides`, even when it requires weights that t
 
 ### Entry point
 
-Include `MFXSwitchProvider.h`. The runtime passes the requested ABI version and the absolute path to the directory containing `manifest.json`. Use that directory to locate assets. The dylib itself may be a symlink to another location. Copy the path if you need it after the call.
+Include `MFXSwitchProvider.h`. The runtime passes the requested ABI version and the absolute path to the directory containing `manifest.json`. Use that directory to locate assets. For standalone loading, place the dylib in the provider directory’s `lib/` folder. For a Mac app, you can symlink it to `Contents/Frameworks/` and keep the provider directory in `Contents/Resources/MFXSwitch/`. Standalone startup derives the directory from the actual binary location. Copy the path if you need it after the call.
 
 ```objc
 const MFXSwitchProviderAPI *mfxswitch_get_provider(uint32_t abi, const char *directory) {

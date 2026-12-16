@@ -49,6 +49,30 @@ static inline const uint32_t *MFXSwitchFirstInjectedRuntime(void) {
     return NULL;
 }
 
+// Loader-only images participate in launcher election but never own hooks.
+// Existing launcher markers contain a provider ABI number.
+#define MFXSWITCH_LOADER_MARKER 0x4d46584cu
+
+static inline bool MFXSwitchHasInjectedOwner(void) {
+    const uint32_t *first = MFXSwitchFirstInjectedRuntime();
+    return first && *first != MFXSWITCH_LOADER_MARKER;
+}
+
+static inline const uint32_t *MFXSwitchFirstProvider(void) {
+    const char *enabled = getenv("MFXSWITCH_ENABLED");
+    if (enabled && !strcmp(enabled, "0")) return NULL;
+    const uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; ++i) {
+        const struct mach_header *image = _dyld_get_image_header(i);
+        if (!image || image->filetype != MH_DYLIB) continue;
+        unsigned long size = 0;
+        const uint32_t *marker = (const uint32_t *)getsectiondata(
+            (const struct mach_header_64 *)image, "__TEXT", "__mfxprovider", &size);
+        if (marker && size == sizeof(*marker) && *marker) return marker;
+    }
+    return NULL;
+}
+
 static inline bool MFXSwitchHasRuntime(void) {
-    return MFXSwitchHasStaticRuntime() || MFXSwitchFirstInjectedRuntime() != NULL;
+    return MFXSwitchHasStaticRuntime() || MFXSwitchHasInjectedOwner() || MFXSwitchFirstProvider() != NULL;
 }

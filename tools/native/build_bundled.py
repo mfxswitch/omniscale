@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False):
-    sources = ["runtime/Runtime.cpp", "runtime/Temporal.mm"]
+    sources = ["runtime/Runtime.cpp", "runtime/Ownership.mm", "runtime/Temporal.mm"]
     if bundled:
         sources.extend(["bundled/FSR4.mm", "live/fsr4_live.mm",
                         "fsr41x/fsr411_live.mm"])

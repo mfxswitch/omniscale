@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
             else if (savedFull) setMode(@"full");
             else require(![NSFileManager.defaultManager fileExistsAtPath:preference], "expected fresh settings");
             if (!bundled) {
-                // A provider library must not intercept or start manager IPC on dlopen.
+                // The static Runtime marker suppresses standalone provider startup.
                 auto factory = class_getInstanceMethod(MTLFXTemporalScalerDescriptor.class,
                                                        @selector(newTemporalScalerWithDevice:));
                 IMP original = method_getImplementation(factory);

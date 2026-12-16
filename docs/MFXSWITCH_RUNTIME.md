@@ -1,6 +1,6 @@
 # MFXSwitch Runtime SDK
 
-Include the MFXSwitch Runtime SDK in your game or recompilation to let players use third-party upscalers and frame generators through MetalFX. Your renderer keeps making the same MetalFX calls. The runtime intercepts those calls and routes them to an implementation included with your game or supplied by a provider on the player’s Mac.
+Include the MFXSwitch Runtime SDK in your game or recompilation to let players use third-party upscalers and frame generators through MetalFX. Your renderer keeps making the same MetalFX calls. The modeless Runtime SDK loads a provider and forwards model selections to it. The provider installs the MetalFX hooks. When the game bundles models, the Runtime SDK installs the hooks itself and routes calls to the selected implementation.
 
 Players can install a provider to use new models without waiting for a game update. For example, a provider can supply an FSR or DLSS port that relies on model weights you can’t redistribute with your game.
 

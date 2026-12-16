@@ -10,10 +10,20 @@ dir="$registry/providers/org.test.inject"
 mkdir -p "$dir/lib" "$home/a" "$home/b"
 echo '{"schemaVersion":2,"id":"org.test.inject","name":"Test","overrides":["temporal-upscaling"]}' > "$dir/manifest.json"
 ln -s providers/org.test.inject "$registry/default"
-clang -I"$sdk/include" -dynamiclib tests/runtime/provider.m -framework Foundation -o "$dir/lib/libMFXSwitchProvider.dylib"
+provider="$dir/lib/libMFXSwitchProvider.dylib"
+clang -I"$sdk/include" -dynamiclib tests/runtime/provider.m -framework Foundation -framework MetalFX -framework Metal \
+    -Wl,-force_load,"${MFX_PROVIDER_RUNTIME:-$sdk/lib/libMFXSwitchProviderRuntime.a}" -lc++ -o "$provider"
+if otool -L "$runtime" | grep -q 'MetalFX.framework'; then
+    echo "The modeless loader still links MetalFX" >&2
+    exit 1
+fi
 flags=(-std=c++17 -fobjc-arc -Wl,-dead_strip -I"$sdk/include" -framework Foundation -framework MetalFX -framework Metal)
 clang++ "${flags[@]}" tests/runtime/injection.mm -o "$home/game"
 clang++ "${flags[@]}" -DSTATIC_GAME tests/runtime/injection.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework Security -o "$home/static"
+if nm "$home/static" | grep -q 'mfxruntime.*installHooks'; then
+    echo "Modeless static game linked MetalFX hook code" >&2
+    exit 1
+fi
 a="$home/a/libMFXSwitchRuntime.dylib"
 b="$home/b/libMFXSwitchRuntime.dylib"
 opt="$home/a/libMFXSwitchRuntimeOptIn.dylib"
@@ -21,7 +31,7 @@ cp "$runtime" "$a"
 cp "${3:-$runtime}" "$b"
 cp "$runtime" "$opt"
 run() {
-    env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$1" \
+    env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$1" MFX_TEST_PROVIDER="$provider" \
         ${enabled+MFXSWITCH_ENABLED="$enabled"} "$home/$2" "${@:3}"
 }
 unset enabled
@@ -53,7 +63,13 @@ enabled=1 run "$b:$opt" game "$b" "$opt"
 enabled=1 run "$opt" static "$opt" "$b"
 enabled=1 run "" game "$opt" "$b" late
 echo "Opt-in activation and disabled runtime precedence passed"
+run "$provider" static "$a" "$b" direct
+run "$provider:$a" game "$a" "$b"
+run "$a:$provider" game "$a" "$b"
 unlink "$registry/default"
+run "$provider" game "$a" "$b"
+enabled=0 run "$provider" game "$a" "$b" disabled-provider
+echo "Direct provider injection and static precedence passed"
 run "$a" game "$a" "$engine" engine-empty
 run "$a:$b" game "$a" "$b" missing
 enabled=1 run "$opt" game "$opt" "$b" missing

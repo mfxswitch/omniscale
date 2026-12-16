@@ -42,11 +42,11 @@ import Foundation
         try fm.removeItem(at: file)
         try manager.installSharedWeights()
         print("Shared weights installed, reused and protected against conflicts")
-        let plugin = NotProtonPlugin(home: home)
+        let plugin = NotProtonPlugin(home: home, source: launch.runtime)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")
         let paths = lines.filter { $0.hasPrefix("requires = ") }.map { home.appendingPathComponent(String($0.dropFirst(11))) }
-        precondition(paths == [registry.appendingPathComponent("default/lib/libMFXSwitchRuntime.dylib")] && lines.contains("env = MFXSWITCH_NOTPROTON=1"))
+        precondition(paths == [plugin.runtime] && lines.contains("env = MFXSWITCH_NOTPROTON=1"))
         let preference = NativeMode.file(in: support)
         try fm.createDirectory(at: preference.deletingLastPathComponent(), withIntermediateDirectories: true)
         func draw(_ route: String, _ mode: NativeMode?) throws -> Data {
@@ -66,10 +66,13 @@ import Foundation
             if route == "steam" {
                 task.executableURL = launch.helper
                 task.arguments = ["global", game.path, route, "argument with spaces"]
+            } else if route == "provider" {
+                env["FSR4_PROFILE"] = nil
+                env["DYLD_INSERT_LIBRARIES"] = provider.appendingPathComponent("lib/libMFXSwitchProvider.dylib").path
             } else if route == "registered" {
                 env["FSR4_PROFILE"] = nil
                 env["DYLD_INSERT_LIBRARIES"] = registry.appendingPathComponent("default/lib/libMFXSwitchRuntime.dylib").path
-            } else if route == "notproton" {
+            } else if route == "notproton" || route == "notproton-missing" {
                 env["FSR4_PROFILE"] = nil
                 env["DYLD_INSERT_LIBRARIES"] = paths[0].path
                 env["MFXSWITCH_NOTPROTON"] = "1"
@@ -111,7 +114,12 @@ import Foundation
         try fm.copyItem(at: launch.runtime, to: binary)
         try fm.createSymbolicLink(at: registry.appendingPathComponent("providers/org.test.other"), withDestinationURL: other)
         try manager.unregister()
-        precondition(manager.current == .missing)
+        precondition(manager.current == .missing && plugin.state == .installed)
+        let fallback = try draw("notproton-missing", .full)
+        precondition(fallback == native, "Without a provider the plugin should leave MetalFX alone")
+        let standalone = try draw("provider", .full)
+        precondition(standalone == full, "Direct provider injection must work without registration")
+        print("Modeless fallback and standalone provider output passed without registration")
         try manager.registerAtLaunch()
         try fm.removeItem(at: binary)
         try fm.copyItem(at: contents.appendingPathComponent("Frameworks/libMFXSwitchProvider.dylib"), to: binary)

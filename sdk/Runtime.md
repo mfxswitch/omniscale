@@ -2,7 +2,7 @@
 
 Choose the directory for your platform. The static archives contain no model weights. Target macOS 26 or iOS 26 and later.
 
-SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. Provider ABI 3 binaries remain compatible.
+SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. The modeless macOS SDK requires a provider built with activation support (`mfxswitch_start_provider_v1`). The SDK forwards the game’s selections to the provider, which installs the MetalFX hooks.
 
 ## Swift Package Manager on macOS
 
@@ -38,4 +38,4 @@ On iOS the runtime supports temporal upscaling only. Register your own implement
 
 To use the runtime supplied by the player's selected provider, check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib` at each launch. This file is optional. Only load code you trust. If it is absent, use the runtime shipped with your launcher or launch normally.
 
-For games without a static runtime, the launcher can use `Launcher/lib/libMFXSwitchRuntime.dylib` at process launch where permitted. An existing static runtime takes priority. The injected runtime follows the registered provider. Set `MFXSWITCH_ENABLED=0` to disable it for a launch.
+For games without a static runtime, the launcher can use `Launcher/lib/libMFXSwitchRuntime.dylib` at process launch where permitted. An existing static runtime takes priority. This modeless loader opens the registered provider, which installs its own hooks. You can also inject a standalone provider directly. Set `MFXSWITCH_ENABLED=0` to disable it for a launch.

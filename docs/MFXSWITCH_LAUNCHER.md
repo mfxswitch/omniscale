@@ -2,14 +2,17 @@
 
 Your launcher can give players access to upscalers such as FSR and compatible DLSS ports in games that use MetalFX. In native Mac games, MFXSwitch intercepts MetalFX calls and routes them to the selected upscaler. This also works for Windows games running through CrossOver or Wine when the compatibility layer translates DLSS calls to MetalFX.
 
-To enable MFXSwitch, inject `libMFXSwitchRuntime.dylib` into the game at launch. This dynamic build of the runtime initializes itself.
+Inject one library at launch. If the game already links the Runtime SDK, the game controls provider loading and model selection.
 
-## Choose a runtime to inject
+## Choose a library to inject
 
-| Runtime source | Launcher integration |
+| Library | Launcher integration |
 | --- | --- |
-| Player’s registered provider | Check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib` at each launch. If present, inject this library so the runtime can route MetalFX calls to the player’s default provider. |
+| Default provider | At each launch, check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchProvider.dylib`. Inject it if present. The provider installs its own MetalFX hooks. |
+| Modeless launcher | Ship `Launcher/lib/libMFXSwitchRuntime.dylib` from the Runtime SDK for a stable injection path. It finds and loads the default provider inside the game. The provider handles all MetalFX calls. |
 | Bundled FSR 4 | Use the `MFXSwitchRuntimeBundled` package to offer Full and Full RG without a provider. |
+
+The modeless launcher and direct injection require a provider with standalone support. With no such provider, games keep using system MetalFX. Earlier ABI 3 providers without activation support still work with the Runtime Bundled SDK and bundled launcher.
 
 ### Bundle FSR 4 with Swift Package Manager
 
@@ -24,9 +27,9 @@ let models = MFXSwitchLauncher.bundledModels
 
 `MFXSwitchLauncher.runtimeURL` gives your launcher app the file URL of the packaged dylib, or `nil` if the file is missing. Pass `runtime` to the launch function below. For a fallback picker, display each model’s `name` and use its `id` for `MFXSWITCH_BUNDLED_DEFAULT`. The list comes from the package without loading the runtime or a provider. It’s empty in the model-free SDK. For manual packaging, ship `Launcher/lib` and `Launcher/Resources` together and use the URL of `Launcher/lib/libMFXSwitchRuntime.dylib`.
 
-## Inject the runtime
+## Inject the library
 
-Before launching the game, add the full path to `libMFXSwitchRuntime.dylib` to the game’s `DYLD_INSERT_LIBRARIES` environment variable. The injected library stays inactive if it detects the game’s static runtime at startup, even before the game calls `MFXSwitchInitialize()`. Once a runtime owns the MetalFX hooks, a later copy logs a diagnostic and stays inactive.
+Before launching the game, add the full path to the chosen dylib to the game’s `DYLD_INSERT_LIBRARIES` environment variable. The injected library stays inactive if it detects the game’s static runtime at startup, even before the game calls `MFXSwitchInitialize()`. A later copy leaves existing hooks in place.
 
 ```swift
 func launch(_ game: Process, runtime: URL?) throws {

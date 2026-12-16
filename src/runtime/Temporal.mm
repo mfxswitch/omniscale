@@ -126,29 +126,10 @@ struct Factories {
 };
 }
 
-// The class and interned selector have the same identity in every image.
-// Reserve ownership before discovery, including during deferred initialization.
-static const void *ownershipKey() {
-    return sel_registerName("mfxswitch_process_runtime_owner");
-}
-
-bool mfxruntime::claimRuntime() {
-    Class cls = MTLFXTemporalScalerDescriptor.class;
-    @synchronized (cls) {
-        if (objc_getAssociatedObject(cls, ownershipKey())) {
-            NSLog(@"MFXSwitch: another runtime already initialized. This copy will stay inactive.");
-            return false;
-        }
-        objc_setAssociatedObject(cls, ownershipKey(), cls, OBJC_ASSOCIATION_ASSIGN);
-        return true;
-    }
-}
-
-void mfxruntime::releaseUnusedRuntime() {
-    Class cls = MTLFXTemporalScalerDescriptor.class;
-    @synchronized (cls) {
-        objc_setAssociatedObject(cls, ownershipKey(), nil, OBJC_ASSOCIATION_ASSIGN);
-    }
+// Keep hook code out of modeless static clients. Linking this optional
+// registration API pulls the hook implementation out of the archive.
+bool MFXSwitchRegisterBundledModels(const MFXSwitchProviderAPI *api) {
+    return mfxruntime::registerBundled(api, mfxruntime::installHooks);
 }
 
 void mfxruntime::installHooks() {
@@ -157,5 +138,6 @@ void mfxruntime::installHooks() {
 #if !TARGET_OS_IOS
     Factories<DenoisedStream>::install(MTLFXTemporalDenoisedScalerDescriptor.class,
         @selector(newTemporalDenoisedScalerWithDevice:), @selector(newTemporalDenoisedScalerWithDevice:compiler:));
+    installInterpolationHooks();
 #endif
 }

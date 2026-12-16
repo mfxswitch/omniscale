@@ -32,13 +32,13 @@ lib="$provider/build/Provider/lib/libMFXSwitchProvider.dylib"
 clang tests/runtime/abi3.c -o "$scratch/abi3"
 "$scratch/abi3" "$lib" "$provider/build/Provider"
 for arch in x86_64 arm64; do
-    test "$(nm -arch "$arch" -gUj "$lib")" = _mfxswitch_get_provider
+    test "$(nm -arch "$arch" -gUj "$lib")" = $'_mfxswitch_get_provider\n_mfxswitch_start_provider_v1'
 done
 flags=(-std=c++17 -fobjc-arc -framework Foundation -framework Metal -framework MetalFX -framework Security)
 clang++ "${flags[@]}" -I"$runtime/include" tests/runtime/template.mm "$runtime/lib/libMFXSwitchRuntime.a" \
     -framework MetalPerformanceShaders -o "$scratch/game"
 "$scratch/game" "$provider/build/Provider"
-bash tests/runtime/injection.sh "$sdk/MFXSwitchRuntime/Launcher/lib/libMFXSwitchRuntime.dylib" "$runtime"
+MFX_PROVIDER_RUNTIME="$provider/lib/libMFXSwitchProviderRuntime.a" bash tests/runtime/injection.sh "$sdk/MFXSwitchRuntime/Launcher/lib/libMFXSwitchRuntime.dylib" "$runtime"
 if [[ ${1:-} == --bundled ]]; then
     unpack MFXSwitchRuntimeBundled
     bundle="$sdk/MFXSwitchRuntimeBundled"

@@ -208,6 +208,25 @@ int main(int argc, char **argv) {
             testDenoising(info, mode("denoising-hybrid"));
         } else if (mode("interpolation")) {
             testInterpolation(info);
+        } else if (mode("legacy")) {
+            MFXSwitchInitialize();
+            assert(!MFXSwitchGetLoadedProvider() && !MFXSwitchGetModelCount() && unhooked());
+        } else if (mode("legacy-bundled")) {
+            assert(MFXSwitchRegisterBundledModels(&bundled));
+            MFXSwitchInitialize();
+            assert(MFXSwitchGetModelCountEx(MFXSwitchSourceProvider) == 3 && !unhooked());
+        } else if (mode("selection")) {
+            MFXSwitchInitializeWithoutProvider();
+            assert(MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM) && unhooked());
+            assert(MFXSwitchLoadProvider(info) && !unhooked());
+            auto d = [MTLFXTemporalScalerDescriptor new];
+            auto scaler = (TestScaler *)[d newTemporalScalerWithDevice:(id)d];
+            assert(draw(scaler) == -1);
+            assert(MFXSwitchSelectModelEx(MFXSwitchSourceProvider, "mfx.amd.fsr.4.1.1"));
+            assert(draw(scaler) == 110);
+            assert(!MFXSwitchSelectModel("unknown") && draw(scaler) == 100);
+            assert(MFXSwitchSelectModel(nullptr) && draw(scaler) == 111);
+            assert(MFXSwitchSelectModel("system") && draw(scaler) == -2);
         } else if (mode("abi3")) {
             MFXSwitchInitialize();
             assert(MFXSwitchGetModelCount() == 3);
@@ -318,7 +337,7 @@ int main(int argc, char **argv) {
         }
         MFXSwitchReleaseProviderList(list);
         auto loaded = MFXSwitchGetLoadedProvider();
-        if (mode("stale")) assert(!loaded);
+        if (mode("stale") || mode("legacy")) assert(!loaded);
         else {
             const char *expected = mode("selector") || mode("invalid") ? "org.test.a" : "org.test.z";
             assert(loaded && !strcmp(MFXSwitchProviderID(loaded), expected));

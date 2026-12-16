@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The provider entry point is the only symbol exported by FSR4Mac's v2 dylib.
+// FSR4Mac supplies the model table. The provider runtime supplies activation.
 #include "../runtime/ABI3Layout.h"
 #include "../live/mfxswitch_models.h"
 #include <cstring>

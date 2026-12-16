@@ -7,4 +7,4 @@ Run `make test` on macOS 26 or newer with Xcode 27. This builds a universal, ad 
 3. Keep per-scaler resources in `*state` and release them in `releaseState`. A temporal model should honor `frame->reset`. Return false only before submitting any work.
 4. Run `make test` again. To test rendering, pass the absolute path of `build/Provider` to a game using the initialization sequence in `Check.m`.
 
-Ship the provider directory with its manifest, dylib and any required assets. Use your own signing identity for distribution. Only the test executable links the runtime. The dylib exports one entry point and never installs hooks.
+Ship the provider directory with its manifest, dylib and any required assets. Use your own signing identity for distribution. Implement `mfxswitch_get_provider`. The template force-loads `libMFXSwitchProviderRuntime.a` to supply the second export, `mfxswitch_start_provider_v1`, and standalone startup. The provider installs the hooks unless the game or launcher bundles models.

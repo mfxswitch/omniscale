@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#ifndef MFXSWITCH_LAUNCHER
+#if !defined(MFXSWITCH_LAUNCHER) && !defined(MFXSWITCH_STANDALONE_PROVIDER)
 // Present before any constructor executes, even with -dead_strip. No exported
 // symbols or linker flags required in an executable linking this object.
 __attribute__((used, section("__TEXT,__mfxhost")))
@@ -28,6 +28,11 @@ using Catalog = std::vector<Route>;
 struct Runtime {
     bool attempted = false, initialized = false, loading = false;
     std::unique_ptr<Provider> bundled, external;
+#if defined(MFXSWITCH_BUNDLED_FSR4) || defined(MFXSWITCH_STANDALONE_PROVIDER)
+    void (*install)() = mfxruntime::installHooks;
+#else
+    void (*install)() = nullptr;
+#endif
     Catalog catalog;
     std::atomic<const MFXSwitchDenoisingAPI *> denoiser{nullptr};
     std::atomic<const MFXSwitchInterpolationAPI *> fg{nullptr};
@@ -129,40 +134,55 @@ void rebuild() {
     }
     if (!h.choice) MFXSwitchSelectModel(MFXSWITCH_MODEL_DEFAULT);
 
-    // Publish the first implementation before intercepting any factories.
-    // A later provider can reuse hooks already installed for bundled models.
-    if (!h.bundled && !h.external) return;
-    static std::once_flag hooks;
-    std::call_once(hooks, [] {
-        mfxruntime::installHooks();
-#if !TARGET_OS_IOS
-        mfxruntime::installInterpolationHooks();
-#endif
-    });
+    if (h.install && (h.bundled || h.external)) {
+        static std::once_flag hooks;
+        std::call_once(hooks, h.install);
+    }
 }
 
 bool begin() {
     auto &h = runtime();
     if (h.attempted) return false;
     h.attempted = true;
-    if (!mfxruntime::claimRuntime()) return false;
 #ifdef MFXSWITCH_BUNDLED_FSR4
     if (!h.bundled) h.bundled = readProvider(bundledFSR4());
+    if (!h.bundled) h.install = nullptr;
 #endif
+    if (!mfxruntime::checkRuntimeOwnership(h.install != nullptr)) return false;
     h.initialized = true;
     rebuild();
     return true;
 }
 }
 
-bool MFXSwitchRegisterBundledModels(const MFXSwitchProviderAPI *api) {
+bool mfxruntime::registerBundled(const MFXSwitchProviderAPI *api, void (*install)()) {
     auto &h = runtime();
     if (h.attempted || h.bundled) return false;
     h.bundled = readProvider(api);
-    return h.bundled != nullptr;
+    if (!h.bundled) return false;
+    h.install = install;
+    return true;
 }
 
-#if TARGET_OS_IOS
+#if defined(MFXSWITCH_STANDALONE_PROVIDER)
+// Static games defer activation until provider selection and validation finish.
+// The provider owns the rendering state and receives subsequent model changes.
+mfxruntime::SelectModel mfxruntime::mfxswitch_start_provider_v1(const MFXSwitchProviderAPI *api, const char *choice) {
+    if (choice && strcmp(choice, MFXSWITCH_MODEL_SYSTEM)) return nullptr;
+    auto provider = readProvider(api);
+    if (!provider || !begin()) return nullptr;
+    auto &h = runtime();
+    h.external = std::move(provider);
+    // Before loading a provider a modeless client can select only default or system.
+    if (choice) MFXSwitchSelectModel(MFXSWITCH_MODEL_SYSTEM);
+    rebuild();
+    return MFXSwitchSelectModel;
+}
+
+bool mfxruntime::startStandalone(const char *directory) {
+    return mfxswitch_start_provider_v1(mfxswitch_get_provider(MFXSWITCH_PROVIDER_ABI, directory), nullptr) != nullptr;
+}
+#elif TARGET_OS_IOS
 void MFXSwitchInitialize() { begin(); }
 #else
 void MFXSwitchInitializeWithoutProvider() { begin(); }
@@ -172,15 +192,6 @@ void MFXSwitchInitialize() {
     auto info = mfxruntime::defaultProvider();
     MFXSwitchLoadProvider(info);
     MFXSwitchReleaseProviderInfo(info);
-#ifdef MFXSWITCH_LAUNCHER
-    // An empty injected copy has no hooks or deferred API. Leave the game
-    // free to initialize its own runtime if it loads more code later.
-    auto &h = runtime();
-    if (!h.bundled && !h.external) {
-        h.initialized = false;
-        mfxruntime::releaseUnusedRuntime();
-    }
-#endif
 }
 
 void MFXSwitchInitializeWithSelector(MFXSwitchProviderSelector selector, void *context) {
@@ -200,7 +211,7 @@ bool MFXSwitchLoadProvider(const MFXSwitchProviderInfo *info) {
     auto &h = runtime();
     if (!h.initialized || !info || h.external || h.loading) return false;
     h.loading = true;
-    h.external = mfxruntime::openProvider(info, readProvider);
+    h.external = mfxruntime::openProvider(info, readProvider, !h.bundled, h.choice);
     h.loading = false;
     if (!h.external) return false;
     rebuild();
@@ -252,6 +263,7 @@ bool MFXSwitchSelectModelEx(MFXSwitchSource source, const char *identifier) {
         }
         if (!next.api) return false;
     }
+    if (h.external && h.external->selectModel && !h.external->selectModel(identifier)) return false;
     h.source = source;
     h.choice = identifier;
     std::lock_guard guard(h.lock);

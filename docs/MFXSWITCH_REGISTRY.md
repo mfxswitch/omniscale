@@ -20,8 +20,8 @@ The example above makes `com.example.upscaler` the default. If the app moves, th
 | Path relative to the provider directory | Purpose |
 | --- | --- |
 | `manifest.json` | Provider identity, capabilities and model catalog |
-| `lib/libMFXSwitchProvider.dylib` | macOS implementation loaded by the runtime |
-| `lib/libMFXSwitchRuntime.dylib` | Optional runtime for [game launchers](MFXSWITCH_LAUNCHER.md) |
+| `lib/libMFXSwitchProvider.dylib` | macOS provider for Runtime SDK use or direct injection |
+| `lib/libMFXSwitchRuntime.dylib` | Optional modeless loader for [game launchers](MFXSWITCH_LAUNCHER.md) |
 | `iOS/` | Optional static runtime, headers and resources for IPA builders |
 
 ## Provider discovery

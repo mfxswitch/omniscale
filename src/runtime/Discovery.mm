@@ -69,7 +69,7 @@ std::string signingTeam(NSString *path) {
     return stringValue(values[(__bridge NSString *)kSecCodeInfoTeamIdentifier]);
 }
 
-Candidate inspect(NSString *directory, NSString *expectedID = nil) {
+Candidate inspect(NSString *directory, NSString *expectedID = nil, bool includeTeam = true) {
     if (!directory.isAbsolutePath) return {};
     directory = directory.stringByResolvingSymlinksInPath;
     NSString *manifest = [directory stringByAppendingPathComponent:@"manifest.json"];
@@ -100,7 +100,7 @@ Candidate inspect(NSString *directory, NSString *expectedID = nil) {
     result->resolvedPath = path.fileSystemRepresentation;
     if (result->name.empty() || stat(result->resolvedPath.c_str(), &result->file) ||
         !S_ISREG(result->file.st_mode) || access(result->resolvedPath.c_str(), R_OK)) return {};
-    result->team = signingTeam(path);
+    if (includeTeam) result->team = signingTeam(path);
     return result;
 }
 
@@ -118,6 +118,12 @@ MFXSwitchProviderInfo *mfxruntime::defaultProvider() {
     @autoreleasepool {
         return inspect([registry() stringByAppendingPathComponent:@"default"]).release();
     }
+}
+
+// Modeless launcher. The provider owns initialization and hook installation.
+void mfxruntime::loadDefaultProvider() {
+    auto info = inspect([registry() stringByAppendingPathComponent:@"default"], nil, false);
+    if (info) dlopen(info->resolvedPath.c_str(), RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
 }
 
 MFXSwitchProviderList *MFXSwitchListProviders() {
@@ -179,15 +185,18 @@ static Candidate loadedProvider;
 
 const MFXSwitchProviderInfo *MFXSwitchGetLoadedProvider() { return loadedProvider.get(); }
 
-std::unique_ptr<mfxruntime::Provider> mfxruntime::openProvider(const MFXSwitchProviderInfo *info, ProviderReader read) {
+std::unique_ptr<mfxruntime::Provider> mfxruntime::openProvider(const MFXSwitchProviderInfo *info, ProviderReader read,
+                                                               bool delegateHooks, const char *choice) {
     Candidate fresh(MFXSwitchInspectProvider(info->directory.c_str()));
     if (!fresh || !unchanged(*info, *fresh)) return nullptr;
     void *handle = dlopen(info->resolvedPath.c_str(), RTLD_FIRST | RTLD_LOCAL | RTLD_NOW);
     if (!handle) return nullptr;
     auto entry = reinterpret_cast<MFXSwitchProviderEntry>(dlsym(handle, "mfxswitch_get_provider"));
-    auto api = entry ? entry(MFXSWITCH_PROVIDER_ABI, info->directory.c_str()) : nullptr;
+    auto start = delegateHooks ? reinterpret_cast<StartProvider>(dlsym(handle, "mfxswitch_start_provider_v1")) : nullptr;
+    auto api = entry && (!delegateHooks || start) ? entry(MFXSWITCH_PROVIDER_ABI, info->directory.c_str()) : nullptr;
     auto provider = read(api);
-    if (!provider) {
+    if (provider && start) provider->selectModel = start(api, choice);
+    if (!provider || (delegateHooks && !provider->selectModel)) {
         dlclose(handle);
         return nullptr;
     }

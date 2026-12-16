@@ -83,6 +83,7 @@ def core(stage, out):
         copy(ROOT / "src/common" / header, provider / "include" / header)
     copy(ROOT / "docs/mfxswitch_weights.json", provider / "mfxswitch_weights.json")
     copy(RUNTIME / "lib/libMFXSwitchRuntime.a", provider / "lib/libMFXSwitchRuntime.a")
+    copy(RUNTIME / "lib/libMFXSwitchProviderRuntime.a", provider / "lib/libMFXSwitchProviderRuntime.a")
     pack(provider, out)
 
 

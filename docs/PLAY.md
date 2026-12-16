@@ -48,12 +48,13 @@ to see what the game requires.
    NotProton follows the selected provider when you launch the game.
 2. Click **Setup** next to the game. If prompted, install, update or remove the
    plugin, then **restart Steam** for the changes to take effect.
-   Updating an existing shared plugin keeps its Steam switch.
+   You can enable the plugin without a default provider. Games use system
+   MetalFX until a compatible provider is available at launch.
 3. In Steam, open **Properties → Compatibility** for the game.
    On runners with built-in MFXSwitch v2 support, leave **Use the default MFXSwitch provider**
    enabled and disable separate provider plugins. On older [NotProton 1.3 or later](https://github.com/NotProtonNot/NotProton/releases)
-   runners, enable **MFXSwitch (FSR4) → Use default provider**. The old FSR 4 switch
-   does not carry over.
+   runners, enable **MFXSwitch (FSR4) → Use default provider**. Check this
+   switch again after updating because Steam may have saved the old library path.
 4. Launch from Steam and select **DLSS Super Resolution** in the game.
 
 ## CrossOver

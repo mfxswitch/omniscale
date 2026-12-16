@@ -375,7 +375,9 @@ do {
 // MARK: NotProton plugin lifecycle
 do {
     let home = scratch.appendingPathComponent("Fake Home")
-    let full = NotProtonPlugin(home: home)
+    let source = scratch.appendingPathComponent("Manager.app/Contents/Frameworks/libMFXSwitchRuntime.dylib")
+    write("runtime", source)
+    let full = NotProtonPlugin(home: home, source: source)
     let copy = home.appendingPathComponent("Library/Application Support/notproton/libMFXSwitchRuntime.dylib")
     let registered = home.appendingPathComponent("Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib")
     check(!NotProtonPlugin.supportsPlugins("1.0.0") && NotProtonPlugin.supportsPlugins("1.3.0"), "plugin version gate")
@@ -383,18 +385,35 @@ do {
     try full.install()
     let config = try String(contentsOf: full.config, encoding: .utf8)
     let paths = config.components(separatedBy: "\n").filter { $0.hasPrefix("requires = ") }
-    check(paths == ["requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib"] &&
-          !exists(copy) && !exists(registered) && full.state == .installed, "descriptor only, even before registration")
-    check(config.contains("inject = 1") && config.contains("plugin v5") && !config.contains("env = FSR4") &&
+    check(paths == ["requires = Library/Application Support/notproton/libMFXSwitchRuntime.dylib"] &&
+          (try? Data(contentsOf: copy)) == Data("runtime".utf8) && !exists(registered) &&
+          full.state == .installed, "Steam can enable the launcher before registration")
+    check(config.contains("inject = 1") && config.contains("plugin v6") && !config.contains("env = FSR4") &&
           config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]") &&
-          !config.contains(".app") && !exists(full.root), "shared config without a private runtime")
-    write("provider runtime", registered)
-    write("unrelated", copy)
-    try full.remove()
-    check(exists(registered) && exists(copy), "leave registry and unclaimed files alone")
+          !config.contains(".app") && !exists(full.root), "shared launcher config")
     try FileManager.default.removeItem(at: copy)
+    check(full.state == .repair, "missing launcher")
+    try full.install()
+    write("modified", copy)
+    check(full.state == .conflict && (try? full.remove()) == nil, "protect modified launcher")
+    write("runtime", copy)
+    try full.remove()
+    check(!exists(copy), "remove managed launcher")
+    let v5 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
+        .replacingOccurrences(of: "plugin v6", with: "plugin v5")
+        .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib")
+    write(v5, full.config)
+    write("unrelated", copy)
+    check(full.state == .conflict && (try? full.install()) == nil, "v5 cannot claim an unrelated launcher")
+    try FileManager.default.removeItem(at: copy)
+    check(full.state == .repair, "v5 upgrade without registration")
+    try full.install()
+    check(full.state == .installed && exists(copy) && !exists(registered), "v5 migration installs its own launcher")
+    write("provider runtime", registered)
+    try full.remove()
+    check(exists(registered) && !exists(copy), "leave registered runtime alone")
     let v2 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
-        .replacingOccurrences(of: "plugin v5", with: "plugin v2")
+        .replacingOccurrences(of: "plugin v6", with: "plugin v2")
         .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib\nrequires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib")
     let v1 = v2.replacingOccurrences(of: "plugin v2", with: "plugin v1")
         .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
@@ -404,13 +423,13 @@ do {
         write(descriptor, full.config)
         check(full.state == .repair && !full.needsLegacyRemoval && full.replacement == nil, "upgrade released descriptor")
         try full.install()
-        check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to registry runtime")
+        check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to plugin launcher")
         try full.remove()
     }
     for version in 2...4 {
         for name in ["libMFXSwitchHost.dylib", "libMFXSwitchRuntime.dylib"] {
             let file = copy.deletingLastPathComponent().appendingPathComponent(name)
-            let preview = config.replacingOccurrences(of: "plugin v5", with: "plugin v\(version)\n# SHA256 d92c6a81b2ff50096bcda80885427d1f59a25b5f483f7055523504925d16ab23")
+            let preview = config.replacingOccurrences(of: "plugin v6", with: "plugin v\(version)")
                 .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/notproton/\(name)")
                 .replacingOccurrences(of: "MFXSwitch (FSR4)", with: version == 2 ? "MFXSwitch" : "MFXSwitch (FSR4)")
             write(preview, full.config)
@@ -421,7 +440,7 @@ do {
             write("runtime", file)
             check(full.state == .repair && full.replacement == nil, "recognize verified preview")
             try full.install()
-            check(!exists(file) && full.state == .installed && exists(registered), "retire verified copy")
+            check(exists(copy) && (file == copy || !exists(file)) && full.state == .installed && exists(registered), "upgrade verified copy")
             try full.remove()
         }
     }
@@ -454,7 +473,7 @@ do {
     check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
-    let newer = config.replacingOccurrences(of: "plugin v5", with: "plugin v6")
+    let newer = config.replacingOccurrences(of: "plugin v6", with: "plugin v7")
     write(newer, full.config)
     try full.install()
     check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,
@@ -469,7 +488,7 @@ do {
     guard let files = full.replacement else { throw CocoaError(.fileReadUnknown) }
     let backups = try full.replace(files)
     let originals = try backups.map { try String(contentsOf: $0, encoding: .utf8) }
-    check(full.state == .installed && Set(originals) == ["modified", "custom legacy"] &&
+    check(full.state == .installed && Set(originals) == ["modified", "custom legacy", "runtime"] &&
           backups.allSatisfy { $0.pathExtension == "bak" }, "confirmed replacement keeps originals out of plugin discovery")
     try full.remove()
     check(full.state == .absent && FileManager.default.fileExists(atPath: sibling.path), "remove only managed files")

@@ -8,11 +8,11 @@ HEADERS = $(SDK)/include/MFXSwitchRuntime.h $(SDK)/include/MFXSwitchProvider.h
 .PHONY: all test
 all: $(LIB) build/Provider/manifest.json
 
-$(LIB): Provider.m $(HEADERS) Makefile
+$(LIB): Provider.m $(HEADERS) $(SDK)/lib/libMFXSwitchProviderRuntime.a Makefile
 	mkdir -p $(@D)
 	xcrun clang $(FLAGS) -arch arm64 -arch x86_64 -dynamiclib -fvisibility=hidden \
-	    -Wl,-exported_symbol,_mfxswitch_get_provider -install_name @rpath/$(@F) \
-	    $< $(FRAMEWORKS) -framework MetalPerformanceShaders -o $@
+	    -Wl,-exported_symbol,_mfxswitch_get_provider -Wl,-exported_symbol,_mfxswitch_start_provider_v1 -install_name @rpath/$(@F) \
+	    $< -Wl,-force_load,"$(SDK)/lib/libMFXSwitchProviderRuntime.a" -lc++ $(FRAMEWORKS) -framework MetalPerformanceShaders -o $@
 	codesign --force --sign - --timestamp=none $@
 	codesign --verify --strict --all-architectures $@
 

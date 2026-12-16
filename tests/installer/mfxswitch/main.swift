@@ -59,9 +59,10 @@ let original = method_getImplementation(factory)
 let providerLibrary = provider.selection.appendingPathComponent("lib/libMFXSwitchProvider.dylib")
 guard let handle = dlopen(providerLibrary.path, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST) else { fatalError(String(cString: dlerror())) }
 precondition(dlsym(handle, "mfxswitch_get_provider") != nil && dlsym(handle, "mfxswitch_get_api") == nil)
-precondition(original == method_getImplementation(factory))
+let standalone = method_getImplementation(factory)
+precondition(original != standalone, "standalone provider must own hooks")
 guard dlopen(lib.path, RTLD_NOW | RTLD_LOCAL) != nil else { fatalError(String(cString: dlerror())) }
-precondition(original != method_getImplementation(factory), "system mode must permit switching later")
+precondition(standalone == method_getImplementation(factory), "loader must preserve provider hooks")
 precondition(getenv("FSR4_ROOT") == nil && getenv("FSR4_PROFILE") == nil)
 try provider.unregister()
 print("MFXSwitch: \(mode.rawValue) passed")

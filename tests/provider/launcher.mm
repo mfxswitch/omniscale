@@ -17,7 +17,9 @@ static void checkLaunch(int argc, char **argv) {
         provider |= [name isEqualToString:@"libMFXSwitchProvider.dylib"];
         require(![name isEqualToString:@"libMFXSwitch.dylib"], "legacy injection");
     }
-    require(runtime && provider && !getenv("FSR4_PROFILE") && !getenv("FSR4_ROOT"), "launcher routing");
+    const bool expectProvider = strcmp(argv[1], "notproton-missing") != 0;
+    const bool expectRuntime = strcmp(argv[1], "provider") != 0;
+    require(runtime == expectRuntime && provider == expectProvider && !getenv("FSR4_PROFILE") && !getenv("FSR4_ROOT"), "launcher routing");
     require(getenv("SteamAppId") && !strcmp(getenv("SteamAppId"), "123"), "Steam ID");
     require(bool(getenv("FSR4_STEAM_NATIVE")) == !strcmp(argv[1], "steam"), "Steam route");
 }

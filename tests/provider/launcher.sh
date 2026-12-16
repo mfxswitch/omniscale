@@ -35,6 +35,13 @@ draw first "$plain:$bundle" "mfx.amd.fsr.4.1.1"
 cmp "$home/first" "$home/system"
 draw second "$bundle:$plain" "mfx.amd.fsr.4.1.1"
 cmp "$home/second" "$home/full"
+# No default registration. A directly injected provider must leave the
+# bundled Runtime's explicit fallback in control, in either image order.
+provider="$app/Contents/Frameworks/libMFXSwitchProvider.dylib"
+draw providerFirst "$provider:$bundle" "mfx.amd.fsr.4.1.1"
+draw bundleFirst "$bundle:$provider" "mfx.amd.fsr.4.1.1"
+cmp "$home/providerFirst" "$home/full"
+cmp "$home/bundleFirst" "$home/full"
 echo 'Launcher GPU precedence and bundled preference passed'
 ln -s "$app/Contents/Resources/MFXSwitch" "$registry/default"
 printf lite >"$support/override-mode"

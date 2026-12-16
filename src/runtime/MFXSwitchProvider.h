@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// macOS provider ABI. Providers never install hooks.
+// macOS provider ABI. Bundled runtimes own hooks. Modeless clients delegate them to the provider.
 #pragma once
 #include "MFXSwitchRuntime.h"
 
@@ -115,7 +115,7 @@ typedef struct MFXSwitchProviderAPI {
 } MFXSwitchProviderAPI;
 
 typedef const MFXSwitchProviderAPI * _Nullable (*MFXSwitchProviderEntry)(uint32_t abi, const char * _Nullable directory);
-// Export only this entry point from the provider dylib. Copy directory if needed.
+// Implement this entry point. The provider runtime exports activation separately.
 __attribute__((visibility("default")))
 const MFXSwitchProviderAPI * _Nullable mfxswitch_get_provider(uint32_t abi, const char * _Nullable directory);
 
