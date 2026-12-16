@@ -633,6 +633,22 @@ do {
     precondition(pwrite(fd, &gpu, 8, 32) == 8)
     check(host(1).metrics?.contains("2.57") == true && host(1).metrics?.contains("61 FPS") == true, "GPU cost beside FPS")
     check(host(30_000_000_000).metrics == host(1).metrics && host(30_000_000_000).indicator == .loaded, "keep readings after the ring expires")
+    var profile: UInt64 = 7
+    precondition(pwrite(fd, &profile, 8, 72) == 8)
+    check(!host(1).message.contains("Lite RG"), "fallback hides plugin name")
+    fallback = 0
+    precondition(pwrite(fd, &fallback, 8, 24) == 8)
+    check(host(1).message.contains("Lite RG") && !host(2_000_000_000).message.contains("Lite RG"), "built-in Lite RG")
+    profile = 4
+    precondition(pwrite(fd, &profile, 8, 72) == 8)
+    check(host(1).message.contains("Full RG") && !host(1).message.contains("(plugin)"), "built-in Full RG")
+    profile = 1004
+    precondition(pwrite(fd, &profile, 8, 72) == 8)
+    check(host(1).message.contains("Full RG (plugin)"), "plugin replaces Full RG")
+    profile = 1000
+    precondition(pwrite(fd, &profile, 8, 72) == 8)
+    check(host(1).message.contains("Plugin · "), "additional plugin activity")
+    precondition(ftruncate(fd, 40) == 0)
     let suite = "FSR4Mac-test-" + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -803,13 +819,19 @@ do {
     try fsr.register()
     check(fsr.registration == .ours && fsr.current == .missing, "register without claiming default")
     check(fsr.mode == .lite, "initial provider mode")
+    try fsr.setMode(.plugin("org.example.upscale-v2"))
+    check(fsr.mode == .plugin("org.example.upscale-v2"), "plugin preference round trip")
+    check(NativeMode(rawValue: "plugin:fsr.4.1.1.rg") == .fullRG, "plugin for a built-in keeps existing mode")
+    for invalid in ["plugin:", "plugin:system", "plugin:../other", "plugin:a..b", "plugin:" + String(repeating: "x", count: 256)] {
+        check(NativeMode(rawValue: invalid) == nil, "reject malformed plugin mode")
+    }
     for mode in NativeMode.allCases {
         try fsr.setMode(mode)
         check(fsr.mode == mode, "persist mode " + mode.rawValue)
     }
     for mode in NativeMode.allCases {
         switch mode {
-        case .system:
+        case .system, .plugin:
             check(mode.performance == nil && mode.quality == nil, "unknown system scaler has no ratings")
         case .v3, .v4:
             check(mode.performance == .high && mode.quality == .low, "MetalFX temporal ratings")

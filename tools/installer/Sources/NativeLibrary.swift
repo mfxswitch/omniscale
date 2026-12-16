@@ -10,6 +10,7 @@ final class NativeLibrary {
     var scanning = false
     var showAll = false
     var mode: NativeMode = .saved()
+    let upscalers = UpscalerPlugins()
     private(set) var variants: Set<NativeMode> = []
     private(set) var systemVariant: NativeMode?
     private(set) var probing = true

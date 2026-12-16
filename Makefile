@@ -34,7 +34,7 @@ endef
 
 all: $(BINDIR)/fsr4mac $(BINDIR)/gen_testcase $(BINDIR)/compare $(BINDIR)/bilin $(BINDIR)/bin2png
 
-test: test-mfxswitch-runtime test-input test-settings test-fsr411-math test-installer test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg test-fsr4-display-settings test-fsr4-display-hook test-netal-input test-anr-input build/tests/backend_policy_test
+test: test-upscaler-plugins test-mfxswitch-runtime test-input test-settings test-fsr411-math test-installer test-fsr411-layout test-fsr411-cache test-fsr411-mpp-policy test-fsr412-options test-fsr412-neural-tiles test-fsr41x-rg test-fsr4-display-settings test-fsr4-display-hook test-netal-input test-anr-input build/tests/backend_policy_test
 	build/tests/backend_policy_test
 	python3 -m unittest discover -s tests -t . -p 'test_*.py'
 
@@ -427,7 +427,9 @@ clean:
 	rm -f build/obj/fsr411_cli.o build/obj/fsr412_cli.o
 
 # Installer app (tools/installer): SwiftUI launcher with the shared Swift bottle installer.
-INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
+# Swift 6.4 can omit Observation macros from its default search paths.
+INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
+INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
 INSTALLER_VERSION ?= v5.0-beta.2
 
 .PHONY: release
@@ -441,7 +443,7 @@ test-installer:
 	bash tests/installer/registry_setup.sh
 	python3 tests/installer/test_provider_id.py
 	mkdir -p build/tests
-	xcrun swiftc -swift-version 6 -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
+	xcrun swiftc -swift-version 6 $(INSTALLER_MACROS) -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
 	build/tests/installer_test
 	xcrun swiftc -swift-version 6 tools/installer/Sources/AppInstallation.swift tests/installer/AppInstallationTest.swift -o build/tests/app_installation_test
 	build/tests/app_installation_test
@@ -458,20 +460,23 @@ test-fsr411-chroma:
 # FSR4Mac provider with standalone MetalFX support.
 MFX_PROVIDER := build/MFXSwitchProvider
 MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/FSR4Temporal.m \
+    src/provider/FSR4Plugins.mm src/provider/PluginCatalog.mm \
     src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm \
     src/live/fsr4_live.mm src/fsr41x/fsr411_live.mm src/fsr41x/fsr412_live.mm
 MFX_PROVIDER_FLAGS := -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
     -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
 
-$(MFX_PROVIDER_LIB): $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
+$(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
+    $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/mfxswitch_registry.h \
+    $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(FSR41_RUNTIME_HEADERS) $(MFX_RUNTIME_HEADERS) \
     src/live/mfxswitch_models.h src/live/fsr4_live.h src/live/fsr4_live_common.h \
     src/live/fsr411_capture_io.h src/fsr41x/fsr412_runtime.h hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
     hook/fsr4_activity.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
 	mkdir -p $(@D)
 	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o
 	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \
-	    $(filter-out %.m,$(MFX_PROVIDER_SOURCES)) $(@D)/temporal.o -Wl,-force_load,$(MFX_PROVIDER_RUNTIME) $(FRAMEWORKS) -framework MetalFX \
+	    $(filter-out %.m,$(MFX_PROVIDER_SOURCES)) $(@D)/temporal.o -Wl,-force_load,$(MFX_PROVIDER_RUNTIME) $(FRAMEWORKS) -framework MetalFX -framework Security \
 	    -install_name @rpath/$(@F) -Wl,-exported_symbol,_mfxswitch_get_provider -Wl,-exported_symbol,_mfxswitch_start_provider_v1 -o $@
 	codesign --force --sign - --timestamp=none $@
 	codesign --verify --strict --all-architectures $@
@@ -490,3 +495,11 @@ mfxswitch-sdks: mfxswitch-runtime mfxswitch-launcher
 
 test-mfxswitch-sdks: mfxswitch-sdks
 	bash tests/runtime/sdks.sh $(if $(MFX_RUNTIME),--bundled)
+
+.PHONY: test-upscaler-plugins test-upscaler-plugins-gpu
+test-upscaler-plugins:
+	python3 tests/plugins/test.py
+
+PLUGIN_TEST_APP ?= dist/local/FSR4Mac Local.app
+test-upscaler-plugins-gpu:
+	bash tests/plugins/gpu.sh "$(PLUGIN_TEST_APP)"

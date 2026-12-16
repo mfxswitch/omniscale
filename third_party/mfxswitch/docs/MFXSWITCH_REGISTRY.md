@@ -149,6 +149,8 @@ Check for `iOS/MFXSwitchRuntime.framework` as well as the ABI. Earlier packages 
 
 Each `upscalerModels` entry needs a stable, case-sensitive `id` and a display `name`. IDs must be unique within the catalog. Store the provider ID and model ID together when saving a provider-specific choice. Display names may change or be translated.
 
+A provider that supports [upscaler plugins](MFXSWITCH_PLUGINS.md) can advertise its built-in models in the manifest. Use the loaded provider’s model table for the models available in this process.
+
 ### Well-known IDs
 
 The `mfx.` prefix is reserved for models that applications can recognize across providers.

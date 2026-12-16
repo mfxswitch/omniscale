@@ -3,6 +3,8 @@
 For the prebuilt manager, see [game setup](PLAY.md). For a launcher, game
 engine or IPA builder, see the [integration guide](INTEGRATION.md).
 
+See [Testing upscaler plugins](UPSCALER_PLUGINS.md) for the Local preview, weight import and Metal comparison tests.
+
 ## Build from source
 
 Follow the [manager build instructions](NATIVE_RUNTIME.md#manager-build)

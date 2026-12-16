@@ -51,7 +51,7 @@ extern void fsr4_live_select_global_profile(int profile);
 
 @implementation Fsr4OwnerLifetime
 - (void)dealloc {
-    if (fsr4_release_live_owner)
+    if (_owner && fsr4_release_live_owner)
         fsr4_release_live_owner((__bridge void *)_device, _owner);
 }
 @end
@@ -99,6 +99,9 @@ typedef struct {
     uint64_t timestamp, dimensions, fps, fallback, gpuNs;
     uint32_t steamID, steamRoute; // Static metadata, populated once at load.
     uint64_t fgTimestamp, fgGpuNs, fgSource;
+#ifdef FSR4_PLUGIN_ACTIVITY
+    uint64_t encodedProfile;
+#endif
 } HookActivityRecord;
 
 static void identify_steam_game(HookActivityRecord *record) {
@@ -228,6 +231,12 @@ static dispatch_source_t modeWatcher;
 static _Atomic(int) requestedMode;
 
 static UpscalerMode parse_mode(NSString *name) {
+#ifdef FSR4_PROVIDER_PLUGINS
+    if ([name hasPrefix:@"plugin:"]) {
+        extern int fsr4_plugin_mode(const char *);
+        return (UpscalerMode)fsr4_plugin_mode([name substringFromIndex:7].UTF8String);
+    }
+#endif
     if ([name isEqualToString:@"system"]) return ModeSystem;
     if ([name isEqualToString:@"V3"]) return ModeV3;
     if ([name isEqualToString:@"V4"]) return ModeV4;

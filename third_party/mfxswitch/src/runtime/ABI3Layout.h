@@ -4,7 +4,7 @@
 // Update the exact size and member count only after checking the first new
 // field starts at or beyond the previous size. Freeze its type and offset too.
 #pragma once
-#include "MFXSwitchProvider.h"
+#include "MFXSwitchPlugin.h"
 
 #ifdef __cplusplus
 #define ABI_ASSERT static_assert
@@ -99,6 +99,19 @@ ABI_FIELD(MFXSwitchProviderAPI, encode, 32, bool (*)(uint32_t, const MFXSwitchTe
 ABI_FIELD(MFXSwitchProviderAPI, releaseState, 40, void (*)(void *));
 ABI_FIELD(MFXSwitchProviderAPI, interpolation, 48, const MFXSwitchInterpolationAPI *);
 ABI_FIELD(MFXSwitchProviderAPI, denoising, 56, const MFXSwitchDenoisingAPI *);
+
+ABI_ASSERT(MFXSWITCH_UPSCALER_ABI == 1, "Review upscaler plugin ABI");
+ABI_RECORD(MFXSwitchPluginContext, 32, resourceDirectory, context, weight);
+ABI_FIELD(MFXSwitchPluginContext, resourceDirectory, 8, const char *);
+ABI_FIELD(MFXSwitchPluginContext, context, 16, void *);
+ABI_FIELD(MFXSwitchPluginContext, weight, 24, const void *(*)(void *, const char *, size_t *));
+
+ABI_RECORD(MFXSwitchUpscalerAPI, 40, abiVersion, pluginID, modelID, encode, releaseState);
+ABI_FIELD(MFXSwitchUpscalerAPI, abiVersion, 4, uint32_t);
+ABI_FIELD(MFXSwitchUpscalerAPI, pluginID, 8, const char *);
+ABI_FIELD(MFXSwitchUpscalerAPI, modelID, 16, const char *);
+ABI_FIELD(MFXSwitchUpscalerAPI, encode, 24, bool (*)(const MFXSwitchTemporalFrame *, void **));
+ABI_FIELD(MFXSwitchUpscalerAPI, releaseState, 32, void (*)(void *));
 
 #undef ABI_RECORD
 #undef ABI_FIELD

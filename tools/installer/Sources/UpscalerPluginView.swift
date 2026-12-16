@@ -1,0 +1,114 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct UpscalerPluginView: View {
+    @Bindable var plugins: UpscalerPlugins
+    @Environment(\.dismiss) private var dismiss
+    @State private var removing: UpscalerPlugin?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Upscaler Plugins").font(.title2.bold())
+                Spacer()
+                if plugins.busy { ProgressView().controlSize(.small) }
+                Button("Install Plugin…") { choose() }.disabled(plugins.busy)
+            }
+            Text("Changes apply to all accounts. Restart games to pick up new or removed plugins.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let failure = plugins.failure {
+                Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            List {
+                ForEach(plugins.installed) { item in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: item.name).font(.headline)
+                            Text(verbatim: item.id + (item.version.map { " · v" + $0 } ?? ""))
+                                .foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(verbatim: item.modelID)
+                                .foregroundStyle(.secondary).textSelection(.enabled)
+                            Label(item.status, systemImage: item.available ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(item.available ? Color.green : Color.orange)
+                            if let weights = item.weights, !weights.isEmpty {
+                                DisclosureGroup("Required weights") {
+                                    ForEach(weights, id: \.sha256) { weight in
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Label(weight.name ?? weight.modelID, systemImage:
+                                                item.missing?.contains(weight.sha256) == true ? "exclamationmark.triangle" : "checkmark")
+                                            Text(verbatim: weight.modelID + " · " + weight.bytes.formatted(.byteCount(style: .file, includesActualByteCount: true)))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                            Text(verbatim: weight.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.vertical, 3)
+                                    }
+                                    if item.missing?.isEmpty == false {
+                                        Button("Import Weights…") { chooseWeights(for: item) }
+                                            .buttonStyle(.bordered).disabled(plugins.busy)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button("Remove…") { removing = item }.buttonStyle(.bordered).disabled(plugins.busy)
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+            .overlay {
+                if plugins.installed.isEmpty && !plugins.busy && plugins.failure == nil {
+                    ContentUnavailableView("No upscaler plugins installed", systemImage: "puzzlepiece.extension")
+                }
+            }
+            HStack {
+                Button("Refresh") { plugins.refresh() }.disabled(plugins.busy)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 600, height: 450)
+        .onAppear { plugins.refresh() }
+        .alert("Install upscaler plugin?", isPresented: Binding(
+            get: { plugins.pending != nil }, set: { if !$0 { plugins.pending = nil } }),
+            presenting: plugins.pending) { item in
+                Button("Cancel", role: .cancel) {}
+                Button("Install") { plugins.install(item) }
+            } message: { item in
+                let plugin = item.plugin
+                let identity = plugin.id + " · v" + (plugin.version ?? "?") + "\n" + plugin.modelID
+                Text("\(plugin.name) · \(identity)\n\(plugin.signer)\n\nThis plugin can run code in games for all accounts. Install only if you trust the source. It will replace any installed version with the same ID.")
+            }
+        .alert("Remove upscaler plugin?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            presenting: removing) { item in
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { plugins.remove(item) }
+            } message: { item in
+                Text("Disable \(item.name) for future launches? Running games keep their current files. Shared weights stay installed.")
+            }
+    }
+
+    private func chooseWeights(for plugin: UpscalerPlugin) {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Import Weights…")
+        panel.message = String(localized: "Choose a weight file or a ZIP weight set. Matching weights will be shared with all accounts.")
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            plugins.importWeights(for: plugin, from: url)
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Install Plugin…")
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        if let type = UTType(filenameExtension: "mfxplugin") { panel.allowedContentTypes = [type] }
+        if panel.runModal() == .OK, let url = panel.url { plugins.inspect(url) }
+    }
+}

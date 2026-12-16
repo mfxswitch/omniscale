@@ -29,3 +29,4 @@ On macOS, games and launchers can bundle models so players can use them without 
 | [Architecture](MFXSWITCH_ARCHITECTURE.md) | Diagrams showing how games and launchers use the runtime, bundled models and providers |
 | [Registry](MFXSWITCH_REGISTRY.md) | Provider registration, manifest fields and well-known model IDs |
 | [Weights](MFXSWITCH_WEIGHTS.md) | Shared weight storage and file verification |
+| [Upscaler plugins (draft)](MFXSWITCH_PLUGINS.md) | Optional macOS bundle format and provider interface for individual models |

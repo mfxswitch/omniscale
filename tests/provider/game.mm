@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
                 require(draw() == system, "manager system selection");
                 auto path = [cache stringByAppendingPathComponent:records().firstObject];
                 NSData *record = [NSData dataWithContentsOfFile:path];
-                uint64_t fields[9] = {};
+                uint64_t fields[10] = {};
                 require(record.length == sizeof(fields), "activity record");
                 [record getBytes:fields length:sizeof(fields)];
                 require(fields[0] && fields[1] && !fields[3], "missing activity or fallback");

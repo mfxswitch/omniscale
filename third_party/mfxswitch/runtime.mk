@@ -2,7 +2,7 @@
 MFX_ROOT := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 MFX_MIN_MACOS ?= 26.0
 MFX_RUNTIME_SDK := build/MFXSwitchRuntime
-MFX_RUNTIME_HEADERS := $(MFX_ROOT)/src/runtime/MFXSwitchRuntime.h $(MFX_ROOT)/src/runtime/MFXSwitchProvider.h $(MFX_ROOT)/src/runtime/MFXSwitchMarker.h
+MFX_RUNTIME_HEADERS := $(MFX_ROOT)/src/runtime/MFXSwitchRuntime.h $(MFX_ROOT)/src/runtime/MFXSwitchProvider.h $(MFX_ROOT)/src/runtime/MFXSwitchPlugin.h $(MFX_ROOT)/src/runtime/MFXSwitchMarker.h
 MFX_RUNTIME_FLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden \
     -mmacosx-version-min=$(MFX_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_RUNTIME_OBJECTS := $(addprefix $(MFX_RUNTIME_SDK)/obj/,Runtime.o Discovery.o Ownership.o Temporal.o Interpolation.o)

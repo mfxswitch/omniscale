@@ -1,7 +1,47 @@
 import Foundation
 
-enum NativeMode: String, Sendable, CaseIterable {
-    case full, fullRG, lite, liteRG, system, v3 = "V3", v4 = "V4", bbr = "BBR"
+enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
+    case full, fullRG, lite, liteRG, system, v3, v4, bbr
+    case plugin(String)
+
+    // Only built-ins are enumerable without a particular provider's snapshot.
+    static let allCases: [NativeMode] = [.full, .fullRG, .lite, .liteRG, .system, .v3, .v4, .bbr]
+
+    var rawValue: String {
+        switch self {
+        case .full: "full"
+        case .fullRG: "fullRG"
+        case .lite: "lite"
+        case .liteRG: "liteRG"
+        case .system: "system"
+        case .v3: "V3"
+        case .v4: "V4"
+        case .bbr: "BBR"
+        case .plugin(let model): "plugin:" + model
+        }
+    }
+
+    init?(rawValue: String) {
+        if let mode = Self.allCases.first(where: { $0.rawValue == rawValue }) {
+            self = mode
+            return
+        }
+        guard rawValue.hasPrefix("plugin:") else { return nil }
+        let id = String(rawValue.dropFirst(7))
+        guard id.utf8.count <= 255, id != "system",
+              id.wholeMatch(of: /[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*/) != nil else { return nil }
+        self = Self.model(id)
+    }
+
+    static func model(_ id: String) -> NativeMode {
+        switch id {
+        case "mfx.amd.fsr.4.1.1": .full
+        case "mfx.amd.fsr.4.1.2": .lite
+        case "fsr.4.1.1.rg": .fullRG
+        case "fsr.4.1.2.rg": .liteRG
+        default: .plugin(id)
+        }
+    }
 
     var name: String {
         switch self {
@@ -11,6 +51,7 @@ enum NativeMode: String, Sendable, CaseIterable {
         case .liteRG: "FSR 4 Lite RG"
         case .system: "MetalFX"
         case .v3, .v4, .bbr: "MetalFX " + rawValue
+        case .plugin(let id): id
         }
     }
 
@@ -24,7 +65,7 @@ enum NativeMode: String, Sendable, CaseIterable {
         case .v3: 0.659
         case .v4: 0.663
         case .bbr: 2.712
-        case .system: nil
+        case .system, .plugin: nil
         }
     }
 
@@ -43,7 +84,7 @@ enum NativeMode: String, Sendable, CaseIterable {
         case .v3, .v4: .low
         case .bbr, .lite, .liteRG, .fullRG: .medium
         case .full: .high
-        case .system: nil
+        case .system, .plugin: nil
         }
     }
 

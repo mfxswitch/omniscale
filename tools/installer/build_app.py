@@ -77,6 +77,14 @@ def info_plist(version: str, name: str = APP_NAME) -> str:
   <key>CFBundleExecutable</key><string>{APP_NAME}</string>
   <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>UTImportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>org.mfxswitch.upscaler-plugin</string>
+    <key>UTTypeDescription</key><string>MFXSwitch Upscaler Plugin</string>
+    <key>UTTypeConformsTo</key><array><string>com.apple.bundle</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>mfxplugin</string></array>
+    </dict>
+  </dict></array>
   <key>FSR4Runtime</key><dict>
     <key>SchemaVersion</key><integer>2</integer>
     <key>iOS</key><dict>
@@ -275,6 +283,10 @@ def build_native(contents: Path, version: str):
     from itertools import product
     helper = contents / "Helpers" / "FSR4Steam"
     helper.parent.mkdir()
+    run(["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", "arm64",
+         f"-mmacosx-version-min={MIN_MACOS}", "-framework", "Foundation", "-framework", "Metal",
+         "-framework", "Security", ROOT / "src/provider/PluginCatalog.mm", HERE / "UpscalerTool.mm",
+         "-o", helper.parent / "UpscalerTool"])
     run(["xcrun", "clang", "-O2", "-fobjc-arc", "-arch", "arm64", f"-mmacosx-version-min={MIN_MACOS}",
          "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
          HERE / "TemporalProbe.m", "-o", helper.parent / "TemporalProbe"])

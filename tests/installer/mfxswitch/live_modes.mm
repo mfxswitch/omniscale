@@ -106,7 +106,7 @@ int main(int argc, char **argv) {
                 auto clean = readback(queue,output,8,true);
                 require(first == clean, "switch failed to reset: " + std::string(mode.UTF8String));
                 NSData *record = [NSData dataWithContentsOfFile:[cache stringByAppendingPathComponent:file]];
-                uint64_t fields[9] = {}; // Upscaling, Steam identity and frame generation.
+                uint64_t fields[10] = {}; // Upscaling, Steam identity and frame generation.
                 require(record.length == sizeof(fields), "unexpected activity record");
                 [record getBytes:fields length:sizeof(fields)];
                 require(fields[0] && fields[1], "missing activity");
@@ -180,7 +180,7 @@ int main(int argc, char **argv) {
                         }
                         usleep(16000);
                     }}
-                    uint64_t fields[9] = {};
+                    uint64_t fields[10] = {};
                     NSData *record = [NSData dataWithContentsOfFile:[cache stringByAppendingPathComponent:file]];
                     [record getBytes:fields length:sizeof(fields)];
                     printf("Metal 4 %s: %llu FPS, sampled GPU %.3f ms\n", model, fields[2], fields[4]/1e6);

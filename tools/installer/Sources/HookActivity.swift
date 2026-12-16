@@ -168,7 +168,7 @@ struct HookActivity: Identifiable, Equatable, Sendable {
         defer { close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else { return nil }
-        if sandboxed && (info.st_size != 72 || info.st_nlink != 1) { return nil }
+        if sandboxed && ((info.st_size != 72 && info.st_size != 80) || info.st_nlink != 1) { return nil }
         // Only the hook holds this lock. An unlocked record survived a crash.
         if flock(fd, LOCK_EX | LOCK_NB) == 0 {
             unlinkat(directoryFD, session, 0)
@@ -178,10 +178,10 @@ struct HookActivity: Identifiable, Equatable, Sendable {
         guard errno == EWOULDBLOCK else { return nil }
         // Legacy hooks publish only the first word, the last successful encode.
         var record = (UInt64(0), UInt64(0), UInt64(0), UInt64(0), UInt64(0), UInt32(0), UInt32(0),
-                      UInt64(0), UInt64(0), UInt64(0))
+                      UInt64(0), UInt64(0), UInt64(0), UInt64(0))
         let count = withUnsafeMutableBytes(of: &record) { read(fd, $0.baseAddress, $0.count) }
-        guard count == 8 || count == 24 || count == 32 || count == 40 || count == 48 || count == 72 else { return nil }
-        let (last, dimensions, fps, fallback, gpuNs, steamID, route, fgLast, fgGpuNs, fgSource) = record
+        guard count == 8 || count == 24 || count == 32 || count == 40 || count == 48 || count == 72 || count == 80 else { return nil }
+        let (last, dimensions, fps, fallback, gpuNs, steamID, route, fgLast, fgGpuNs, fgSource, encodedProfile) = record
         var bytes = [CChar](repeating: 0, count: 256)
         guard proc_name(pid, &bytes, UInt32(bytes.count)) > 0 else { return nil }
         let name = String(decoding: bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
@@ -196,6 +196,20 @@ struct HookActivity: Identifiable, Equatable, Sendable {
             let sizes = [0, 16, 32, 48].map { UInt16(truncatingIfNeeded: dimensions >> $0) }
             let resolution = "\(sizes[0])×\(sizes[1]) → \(sizes[2])×\(sizes[3])"
             var text = resolution
+            if fallback == 0 && age == 0 {
+                switch encodedProfile {
+                case 2: text = "Full · " + text
+                case 4: text = "Full RG · " + text
+                case 5: text = "Lite · " + text
+                case 1002: text = "Full (plugin) · " + text
+                case 1004: text = "Full RG (plugin) · " + text
+                case 1005: text = "Lite (plugin) · " + text
+                case 1007: text = "Lite RG (plugin) · " + text
+                case 1000: text = "Plugin · " + text
+                case 7: text = "Lite RG · " + text
+                default: break
+                }
+            }
             if fps > 0 { text += " · \(fps) FPS" }
             if gpuNs > 0 {
                 let ms = (Double(gpuNs) / 1_000_000).formatted(.number.precision(.fractionLength(2)))

@@ -45,7 +45,7 @@ static const MFXSwitchInterpolationAPI testInterpolation = {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        assert(argc == 4 || argc == 5);
+        assert(argc >= 4 && argc <= 6);
         bool lastFrame = !strcmp(argv[3], "last-frame");
         bool modern = lastFrame || !strcmp(argv[3], "metal4");
         if (lastFrame) {
@@ -64,17 +64,18 @@ int main(int argc, char **argv) {
         d.depthTextureFormat = MTLPixelFormatR32Float;
         d.motionTextureFormat = MTLPixelFormatRG16Float;
         id<MTLFXFrameInterpolatorBase> fg;
-        auto texture = [&](MTLPixelFormat format, bool output = false) {
-            auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:NO];
+        auto texture = [&](MTLPixelFormat format, bool output = false, bool halfSize = false) {
+            unsigned width = halfSize ? w / 2 : w, height = halfSize ? h / 2 : h;
+            auto desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
             desc.storageMode = output ? MTLStorageModePrivate : MTLStorageModeShared;
             desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
             auto tex = [device newTextureWithDescriptor:desc];
             assert(tex);
             if (!output) {
-                std::vector<uint32_t> pixels(w*h, format == MTLPixelFormatR32Float ? 0x3f000000u : 0);
+                std::vector<uint32_t> pixels(width*height, format == MTLPixelFormatR32Float ? 0x3f000000u : 0);
                 if (format == d.colorTextureFormat)
-                    for (unsigned i = 0; i < pixels.size(); ++i) pixels[i] = 0xff000000u | (i % 256) | ((i/w % 256) << 8);
-                [tex replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:pixels.data() bytesPerRow:w*4];
+                    for (unsigned i = 0; i < pixels.size(); ++i) pixels[i] = 0xff000000u | (i % 256) | ((i/width % 256) << 8);
+                [tex replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:pixels.data() bytesPerRow:width*4];
             }
             return tex;
         };
@@ -108,7 +109,15 @@ int main(int argc, char **argv) {
         auto q4 = [device newMTL4CommandQueue];
         auto event = [device newSharedEvent];
         uint64_t token = 0;
+        id<MTLFXTemporalScaler> pluginScaler = nil;
         auto draw = [&] {
+            if (pluginScaler) {
+                auto cb = [q commandBuffer];
+                [pluginScaler encodeToCommandBuffer:cb];
+                [cb commit];
+                [cb waitUntilCompleted];
+                assert(cb.status == MTLCommandBufferStatusCompleted);
+            }
             if (modern) {
                 auto allocator = [device newCommandAllocator];
                 auto cb = [device newCommandBuffer];
@@ -164,6 +173,31 @@ int main(int argc, char **argv) {
         MFXSwitchReleaseProviderInfo(info);
         draw(); // The pre-load interpolator still uses system MetalFX.
         createInterpolator();
+        if (argc == 6) {
+            // Feed actual plugin output to the frame generator as its current frame.
+            assert(MFXSwitchSelectModel(argv[5]));
+            auto sd = [MTLFXTemporalScalerDescriptor new];
+            sd.inputWidth = w / 2; sd.inputHeight = h / 2;
+            sd.outputWidth = w; sd.outputHeight = h;
+            sd.colorTextureFormat = sd.outputTextureFormat = d.colorTextureFormat;
+            sd.depthTextureFormat = d.depthTextureFormat;
+            sd.motionTextureFormat = d.motionTextureFormat;
+            pluginScaler = [sd newTemporalScalerWithDevice:device];
+            assert(pluginScaler);
+            pluginScaler.inputContentWidth = w / 2;
+            pluginScaler.inputContentHeight = h / 2;
+            pluginScaler.preExposure = 1;
+            pluginScaler.motionVectorScaleX = pluginScaler.motionVectorScaleY = 1;
+            pluginScaler.colorTexture = texture(sd.colorTextureFormat, false, true);
+            pluginScaler.depthTexture = texture(sd.depthTextureFormat, false, true);
+            pluginScaler.motionTexture = texture(sd.motionTextureFormat, false, true);
+            pluginScaler.outputTexture = texture(sd.outputTextureFormat, true);
+            fg.colorTexture = pluginScaler.outputTexture;
+            if (modern) {
+                [residency addAllocation:fg.colorTexture];
+                [residency commit];
+            }
+        }
         void *handle = dlopen(argv[2], RTLD_NOLOAD | RTLD_NOW | RTLD_FIRST);
         assert(handle);
         auto entry = (MFXSwitchProviderEntry)dlsym(handle, "mfxswitch_get_provider");
@@ -188,8 +222,9 @@ int main(int argc, char **argv) {
             for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:nil]) {
                 if (![name hasPrefix:[NSString stringWithFormat:@"%d-", getpid()]]) continue;
                 NSData *record = [NSData dataWithContentsOfFile:[cache stringByAppendingPathComponent:name]];
-                uint64_t fields[9] = {};
-                [record getBytes:fields length:sizeof(fields)];
+                uint64_t fields[10] = {};
+                [record getBytes:fields length:MIN(record.length, sizeof(fields))];
+                if (pluginScaler) assert(fields[0] && !fields[3] && fields[9] >= 1000);
                 if (fields[8] != source) fprintf(stderr,"expected %u, got %llu\n", source, fields[8]);
                 assert(fields[6] && fields[8] == source);
                 return;

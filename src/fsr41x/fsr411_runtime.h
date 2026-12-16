@@ -1805,11 +1805,17 @@ private:
                 error="FSR 4.1.1 POST CNB layout metadata mismatch";return nullptr;
             }
         }
-        NSString *initializer=ns(root_+initializerPath+
-            (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"));
         const auto &resources=MFXSwitchFSR411;
         const char *digest=o.ultraPerformance?resources.ultraPerformance:resources.common;
+#if defined(FSR4_UPSCALER_PLUGIN)
+        // Use the provider's verified snapshot even after the shared store changes.
+        extern NSData *pluginInitializer(const char *);
+        NSData *init=pluginInitializer(digest);
+#else
+        NSString *initializer=ns(root_+initializerPath+
+            (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"));
         NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,digest);
+#endif
         if (!init) { error=std::string("missing or invalid FSR 4.1.1 initializer ")+digest; return nullptr; }
         if (!s->scratchBytes) { error="missing FSR 4.1.1 scratch size"; return nullptr; }
         s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];

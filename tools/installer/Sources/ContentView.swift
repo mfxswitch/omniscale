@@ -68,6 +68,10 @@ struct ContentView: View {
         } message: { path in
             Text("Replace the current default (\(path)) for compatible apps? The previous provider will stay installed.")
         }
+        .sheet(isPresented: Binding(get: { library.upscalers.showing },
+                                     set: { library.upscalers.showing = $0 })) {
+            UpscalerPluginView(plugins: library.upscalers)
+        }
         .sheet(item: $launchGuide) { game in
             setupSheet(.notProton(game), launching: game)
         }
@@ -86,9 +90,10 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             library.mode = .saved()
+            if !library.upscalers.showing { library.upscalers.refresh() }
             if !plugin.busy { plugin.refresh() }
         }
-        .task { plugin.refresh(); library.refresh(); model.refresh(); await library.probeModes() }
+        .task { library.upscalers.refresh(); plugin.refresh(); library.refresh(); model.refresh(); await library.probeModes() }
     }
 
     // MARK: Header
@@ -795,33 +800,47 @@ private struct UpscalerPicker: View {
     @State private var highlighted: NativeMode?
     @FocusState private var keyboardActive: Bool
 
-    private let groups: [[NativeMode]] = [[.lite, .full, .system], [.liteRG, .fullRG], [.v3, .v4, .bbr]]
+    private var groups: [[NativeMode]] {
+        var result: [[NativeMode]] = [[.lite, .full, .system], [.liteRG, .fullRG], [.v3, .v4, .bbr]]
+        let additional = library.upscalers.installed.map(\.mode).filter { !NativeMode.allCases.contains($0) }
+        if !additional.isEmpty { result.append(additional) }
+        return result
+    }
 
     private func available(_ mode: NativeMode) -> Bool {
-        mode.profile != nil || mode == .system || library.variants.contains(mode)
+        if case .plugin = mode { return library.upscalers.plugin(for: mode)?.available == true }
+        return mode.profile != nil || mode == .system || library.variants.contains(mode)
     }
 
     private func title(_ mode: NativeMode) -> Text {
         if mode == .system { return Text("Use system default") }
+        if let plugin = library.upscalers.plugin(for: mode),
+           plugin.available || !NativeMode.allCases.contains(mode) {
+            return Text(verbatim: plugin.name)
+        }
         return Text(verbatim: mode.name)
     }
 
     private func detail(_ mode: NativeMode) -> Text {
+        if let plugin = library.upscalers.plugin(for: mode), plugin.available {
+            return Text(verbatim: plugin.id)
+        }
         switch mode {
-        case .full: Text("Full neural model")
-        case .lite: Text("Compact neural model")
-        case .fullRG: Text("Full model on a smaller grid")
-        case .liteRG: Text("Compact model on a smaller grid")
+        case .plugin: return Text("Unavailable")
+        case .full: return Text("Full neural model")
+        case .lite: return Text("Compact neural model")
+        case .fullRG: return Text("Full model on a smaller grid")
+        case .liteRG: return Text("Compact model on a smaller grid")
         case .system:
             if let system = library.systemVariant {
-                Text(verbatim: system.name)
+                return Text(verbatim: system.name)
             } else {
-                Text("Let macOS choose the upscaler")
+                return Text("Let macOS choose the upscaler")
             }
         case .v3, .v4, .bbr:
-            if mode == library.systemVariant { Text("Current system default") }
-            else if mode == .bbr { Text("Neural reconstruction") }
-            else { Text("Temporal reconstruction · \(mode.rawValue)") }
+            if mode == library.systemVariant { return Text("Current system default") }
+            else if mode == .bbr { return Text("Neural reconstruction") }
+            else { return Text("Temporal reconstruction · \(mode.rawValue)") }
         }
     }
 
@@ -900,7 +919,8 @@ private struct UpscalerPicker: View {
                     Divider().padding(.vertical, 4)
                     Group {
                         if index == 1 { Text("Reduced Grid") }
-                        else { Text("Experimental MetalFX") }
+                        else if index == 2 { Text("Experimental MetalFX") }
+                        else { Text("Upscaler Plugins") }
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -910,6 +930,12 @@ private struct UpscalerPicker: View {
                     row(mode)
                 }
             }
+            Divider()
+            Button("Manage Upscaler Plugins…") {
+                expanded = false
+                library.upscalers.showing = true
+            }
+            .buttonStyle(.link).padding(.leading, 30).padding(.vertical, 4)
         }
         .padding(8)
         .frame(width: 408)
@@ -958,11 +984,13 @@ private struct UpscalerPicker: View {
                     .fontWeight(selected ? .semibold : .medium)
                     if enabled {
                         detail(mode).font(.caption).foregroundStyle(.secondary)
+                    } else if let item = library.upscalers.plugin(for: mode) {
+                        Text(item.status).font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(library.probing ? "Checking GPU…" : "Unavailable").font(.caption)
                     }
                 }
-                if enabled { ratings(mode) }
+                if enabled && library.upscalers.plugin(for: mode)?.available != true { ratings(mode) }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(highlighted == mode ? Color.accentColor.opacity(0.14) : .clear,

@@ -46,6 +46,10 @@ struct FSR4MacApp: App {
                     set: { delegate.login.setEnabled($0) }
                 ))
                 Divider()
+                Button("Upscaler Plugins…") {
+                    delegate.openLauncher?(id: "main")
+                    plugin.library.upscalers.showing = true
+                }
                 Button("Copy Steam Launch Option") { plugin.library.copySteamOption() }
                     .disabled(!plugin.library.launch.ready)
                 Button("Uninstall NotProton Plugin…") {

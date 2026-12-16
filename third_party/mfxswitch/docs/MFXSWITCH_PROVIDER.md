@@ -2,6 +2,8 @@
 
 Build a provider to make your upscaler or frame generator available to macOS games that use MFXSwitch. You implement the model once and ship a dylib with a manifest. The provider installs the MetalFX hooks unless the game or launcher uses a [Runtime with bundled models](MFXSWITCH_RUNTIME.md).
 
+You can also load [upscaler plugins](MFXSWITCH_PLUGINS.md) and expose their models through the same provider table. The game needs no extra API.
+
 ## Build the example provider
 
 On macOS 26 or later with Xcode 27, run `make mfxswitch-sdks` from the MFXSwitch source checkout. Extract `build/MFXSwitchSDKs/MFXSwitchProvider.zip` and run `make test` in the folder containing `Provider.m`. The test loads your local build without changing the player’s registry.
