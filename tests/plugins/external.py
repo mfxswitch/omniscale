@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Opt-in App Sandbox test using the machine-wide plugin store and existing shared weights."""
 import json
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,7 +45,9 @@ def verify(fixture, contents, packaged=None):
             assert "issue" not in review, review
             invoke("install", provider, bundle, review["sha256"])
         assert len(json.loads(invoke("list", provider))) == 2
-        result = subprocess.check_output([game, provider, "packaged" if packaged else "production"])
+        info = plistlib.loads((source / "Full.mfxplugin/Contents/Info.plist").read_bytes())
+        mode = "production" if info["CFBundleIdentifier"] == "org.fsr4mac.test.full" else "packaged"
+        result = subprocess.check_output([game, provider, mode])
         assert result == (fixture / "builtin.sha256").read_bytes()
     print("Sandboxed game loaded both external plugins with machine-wide weights and matched built-ins")
 

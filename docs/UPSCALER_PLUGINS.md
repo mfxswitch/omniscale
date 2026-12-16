@@ -35,26 +35,29 @@ Local and release provider IDs have separate indexes. The store is machine-wide.
 
 ## Build and test
 
-Build the [manager](NATIVE_RUNTIME.md#manager-build) first. From the repository root, choose fresh output paths for the reference bundles.
+The [FSR4 plugin repository](https://github.com/pikandchute/fsr4-mfxswitch) builds Full and Full RG independently. With both repositories checked out side by side, run the following from the manager directory after building the [Local app](NATIVE_RUNTIME.md#manager-build).
+
+```sh
+make -C ../fsr4-mfxswitch plugins
+make test-upscaler-plugins
+make test-upscaler-plugins-gpu
+```
+
+Set `FSR4_PLUGIN_DIR` to use prebuilt bundles from a different directory. The GPU test accepts both the standard pair and the optional fixture pair built with `--fixture`. It uses an isolated store and compares the plugins with the built-in renderers.
+
+The GPU suite prints its fixture directory. To test an unfamiliar model ID, build a separate fixture pair and rerun the suite.
+
+```sh
+python3 ../fsr4-mfxswitch/tools/plugins/build.py --fixture --output build/test-plugins
+FSR4_PLUGIN_DIR=build/test-plugins make test-upscaler-plugins-gpu
+```
+
+Use the printed fixture directory for these optional checks.
 
 ```sh
 app='dist/local/FSR4Mac Local.app'
-runtime="$app/Contents/Resources/NativeRuntime"
-python3 tools/native/build_upscaler_plugin.py "$runtime" build/FullRG.mfxplugin --model full-rg
-python3 tools/native/build_upscaler_plugin.py "$runtime" build/Full.mfxplugin --model full
-make test-upscaler-plugins
-make test-upscaler-plugins-gpu PLUGIN_TEST_APP="$app"
-```
-
-The two reference builds use the same [FSR 4.1.1 implementation](../src/plugins/FSR411Plugin.mm). Both contain shader graphs and packed model resources. They obtain the two original initializer files from the provider. These local test bundles are separate from release artifacts.
-
-The GPU suite prints its fixture directory. It compares both plugins against built-in output, checks resets and live switching, and repeats the comparison in App Sandbox. It assigns Full a test-only ID to exercise adding an unfamiliar model. Use these optional checks with the fixture directory printed by the test.
-
-```sh
 bash tests/plugins/framegen.sh "$fixture" "$HOME/Library/Application Support/fsr4-native-macos/ANR/current"
 python3 tests/plugins/external.py "$fixture" "$app"
 ```
 
-The first check passes plugin output into ANR and requires an existing ANR import. The second uses the app’s production provider and manager helper. It requires the installed machine-wide plugin directory, write access and the two shared Full weights. It creates a temporary provider-specific directory, removes it on exit and leaves the provider registry unchanged.
-
-To exercise the actual two reference bundles instead of the test-only model ID, pass a third argument to the external check. Use the directory containing `Full.mfxplugin` and `FullRG.mfxplugin`. This also verifies the activity labels and that both existing model IDs remain unique.
+The first check passes plugin output into ANR and requires an existing ANR import. The second uses the app’s production provider and manager helper. It requires the installed machine-wide plugin directory, write access and the two shared Full weights. It creates a temporary provider-specific directory, removes it on exit and leaves the provider registry unchanged. Pass a third argument to test bundles from a different directory.

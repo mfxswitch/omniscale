@@ -28,13 +28,14 @@ root="-DFSR4_PLUGIN_TEST_ROOT=\"$resources/store\""
 clang++ "${flags[@]}" "$root" "-DFSR4_PLUGIN_TEST_REGISTRY=\"$resources\"" tools/installer/UpscalerTool.mm src/provider/PluginCatalog.mm -o "$out/tool"
 make mfxswitch-provider MFX_PROVIDER="$provider/lib" CXX="clang++ -DFSR4_PLUGIN_TEST_ROOT=\\\"$resources/store\\\" -DFSR4_PLUGIN_TEST_REGISTRY=\\\"$resources\\\""
 clang++ "${flags[@]}" tests/plugins/Game.mm "$sdk/lib/libMFXSwitchRuntime.a" -o "$out/game"
-python3 tools/native/build_upscaler_plugin.py "$resources/NativeRuntime" "$out/FullRG.mfxplugin"
-PYTHONPATH=tools/native python3 - "$resources/NativeRuntime" "$out/Full.mfxplugin" <<'PYTEST'
-from pathlib import Path
-import sys
-from build_upscaler_plugin import build
-build(Path(sys.argv[1]), Path(sys.argv[2]), reduced=False, fixture=True)
-PYTEST
+plugins=${FSR4_PLUGIN_DIR:-../fsr4-mfxswitch/build/plugins}
+for name in Full FullRG; do
+    cp -R "$plugins/$name.mfxplugin" "$out/"
+done
+mode=packaged
+if [[ $(plutil -extract CFBundleIdentifier raw "$out/Full.mfxplugin/Contents/Info.plist") == org.fsr4mac.test.full ]]; then
+    mode=production
+fi
 for arch in x86_64 arm64; do
     test "$(nm -arch "$arch" -gjU "$out/Full.mfxplugin/Contents/MacOS/Full")" = _mfxswitch_get_upscaler
     test "$(nm -arch "$arch" -gjU "$out/FullRG.mfxplugin/Contents/MacOS/FullRG")" = _mfxswitch_get_upscaler
@@ -48,14 +49,14 @@ for bundle in "$out/FullRG.mfxplugin" "$out/Full.mfxplugin"; do
     "$out/tool" install "$provider" "$bundle" "$digest"
 done
 "$out/tool" list "$provider" | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows)==2 and all("issue" not in r for r in rows), rows'
-game production > "$out/plugin.sha256"
+game "$mode" > "$out/plugin.sha256"
 diff -u "$out/builtin.sha256" "$out/plugin.sha256"
 echo "Full and Full RG plugins matched built-in output and history"
 cp "$out/game" "$fixture/Contents/MacOS/Game"
 echo '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.fsr4mac.pluginfixture</string><key>CFBundleExecutable</key><string>Game</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > "$fixture/Contents/Info.plist"
 echo '<plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>' > "$out/sandbox.plist"
 codesign -fs - --entitlements "$out/sandbox.plist" "$fixture"
-"$fixture/Contents/MacOS/Game" "$provider" production > "$out/sandbox.sha256"
+"$fixture/Contents/MacOS/Game" "$provider" "$mode" > "$out/sandbox.sha256"
 diff -u "$out/builtin.sha256" "$out/sandbox.sha256"
 echo "App Sandbox fixture matched built-in output and history"
 
