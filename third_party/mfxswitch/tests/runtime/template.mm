@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #import <MetalFX/MetalFX.h>
 #import <MetalPerformanceShaders/MetalPerformanceShaders.h>
-#include "MFXSwitchRuntime.h"
+#include <MFXSwitchRuntime/MFXSwitchRuntime.h>
 #include "MetalFixtures.h"
 
 using namespace bench;
