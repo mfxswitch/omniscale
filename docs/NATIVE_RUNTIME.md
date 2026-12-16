@@ -12,13 +12,14 @@ Metal compiles device-specific pipelines at runtime without external developer t
 
 Direct launches and the native Steam helper inject the model-free
 [injected runtime](MFXSWITCH_LAUNCHER.md) from `Contents/Frameworks/libMFXSwitchRuntime.dylib`.
-The runtime resolves the default provider inside the game, using the current
-account’s MFXSwitch registry. A game with a static runtime takes priority.
+The loader resolves the default provider inside the game using the current
+account’s MFXSwitch registry. The provider installs the hooks. A game with a
+static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 FSR4Mac packages a [v2 provider](MFXSWITCH_PROVIDER.md) and its model data.
 
 Run `python3 tools/installer/build_app.py 5.0-beta.1 --out build/launcher` in a prepared checkout.
-The app packages the current working tree. It includes Full and Lite for the 1080 and 2160 tiers, both normal
+The development app is named `FSR4Mac Local.app` and packages the current working tree. It includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
 offers a per-game Steam helper under `Contents/Helpers/FSR4Steam`. The helper
@@ -117,7 +118,7 @@ the following from the repository root. Set `app` to the extracted candidate.
 The live test changes modes on a single scaler in an isolated home directory.
 
 ```sh
-app="$PWD/build/launcher/FSR4Mac.app"
+app="$PWD/build/launcher/FSR4Mac Local.app"
 bash tests/installer/mfxswitch/test.sh "$app"
 bash tests/installer/mfxswitch/launch.sh "$app"
 bash tests/installer/mfxswitch/live_modes.sh "$app"
@@ -372,12 +373,14 @@ a Metal-capable Mac to check live transitions on a single classic scaler.
 - **NotProton** runners with built-in MFXSwitch v2 support need no plugin.
   For older plugin-capable runners, all providers can share
   `~/Library/Application Support/notproton/plugins/60-mfxswitch.conf`
-  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v5 plugin
-  points directly to the default provider’s runtime at
-  `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib`.
-  Changing the default provider takes effect on the next launch.
-  **Update Plugin** upgrades v1 through v4 descriptors and removes a
-  preview runtime copy only if its SHA-256 matches the descriptor.
+  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v6 plugin installs
+  the modeless launcher at
+  `~/Library/Application Support/notproton/libMFXSwitchRuntime.dylib`.
+  Steam can enable the switch even without a registered provider. The
+  launcher resolves the default provider each time the game starts and
+  leaves system MetalFX in place if no compatible provider is available.
+  **Update Plugin** upgrades v1 through v5 descriptors and only replaces
+  a managed launcher when its SHA-256 matches the descriptor.
   It also retires the recognized `60-fsr4-mac.conf` and its marked
   private runtime. Steam preferences
   remain unchanged. The launch test runs a MetalFX client with the

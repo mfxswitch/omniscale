@@ -3,6 +3,11 @@ import Foundation
 
 /// Stage a complete bundle on the destination volume before changing the installed app.
 struct AppInstallation {
+    static func name(of bundle: Bundle?) -> String {
+        bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String == "FSR4Mac Local" ? "FSR4Mac Local" : "FSR4Mac"
+    }
+
+    static let appName = name(of: .main)
     let source: URL
     let destination: URL
     private let previous: ino_t?
@@ -26,7 +31,7 @@ struct AppInstallation {
               let id = try Self.directoryID(source) else { return nil }
         self.source = source
         original = id
-        destination = applications.appendingPathComponent("FSR4Mac.app")
+        destination = applications.appendingPathComponent(Self.name(of: Bundle(url: source)) + ".app")
         previous = try Self.directoryID(destination)
         if previous != nil && Bundle(url: destination)?.bundleIdentifier != "org.fsr4mac.installer" {
             throw CocoaError(.fileWriteFileExists)

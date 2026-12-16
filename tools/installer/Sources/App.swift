@@ -14,7 +14,7 @@ struct FSR4MacApp: App {
 
     var body: some Scene {
         let _ = delegate.openLauncher = openWindow
-        Window("FSR4Mac", id: "main") {
+        Window(AppInstallation.appName, id: "main") {
             ContentView(model: model, activity: delegate.activity, overrides: overrides, showANRSetup: $showANRSetup, plugin: plugin)
                 .onChange(of: delegate.activity.hosts.map(\.session), initial: true) {
                     plugin.library.refreshConfirmations()
@@ -56,7 +56,7 @@ struct FSR4MacApp: App {
                 Divider()
                 Menu("MFXSwitch") {
                     if overrides.isDefault {
-                        Text("FSR4Mac Is the Default")
+                        Text("\(AppInstallation.appName) Is the Default")
                     } else {
                         Button("Make Default") {
                             if case .other = overrides.provider.current {
@@ -181,8 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return [host.displayName(titles: activity.titles), upscaling, host.frameGeneration?.message]
                 .compactMap { $0 }.joined(separator: " · ")
         }.joined(separator: "\n")
-        button.toolTip = summary.isEmpty ? "FSR4Mac" : summary
-        button.setAccessibilityLabel(summary.isEmpty ? "FSR4Mac" : "FSR4Mac. " + summary)
+        button.toolTip = summary.isEmpty ? AppInstallation.appName : summary
+        button.setAccessibilityLabel(summary.isEmpty ? AppInstallation.appName : AppInstallation.appName + ". " + summary)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -277,10 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             guard let install = try AppInstallation(source: Bundle.main.bundleURL) else { return false }
             let alert = NSAlert()
-            alert.messageText = String(localized: "Move FSR4Mac to Applications?")
-            alert.informativeText = String(localized: "Some sandboxed games can only load FSR4Mac from /Applications. FSR4Mac will reopen there.")
+            alert.messageText = String(localized: "Move \(AppInstallation.appName) to Applications?")
+            alert.informativeText = String(localized: "Some sandboxed games can only load \(AppInstallation.appName) from /Applications. \(AppInstallation.appName) will reopen there.")
             if install.replacesApp {
-                alert.informativeText += "\n\n" + String(localized: "This will replace the existing copy of FSR4Mac in Applications.")
+                alert.informativeText += "\n\n" + String(localized: "This will replace the existing copy of \(AppInstallation.appName) in Applications.")
                 alert.addButton(withTitle: String(localized: "Move and Replace"))
             } else {
                 alert.addButton(withTitle: String(localized: "Move to Applications"))
@@ -290,7 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard alert.runModal() == .alertFirstButtonReturn else { return false }
             if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.path == install.destination.path }) {
                 let warning = NSAlert()
-                warning.messageText = String(localized: "Quit the copy of FSR4Mac in Applications before replacing it.")
+                warning.messageText = String(localized: "Quit the copy of \(AppInstallation.appName) in Applications before replacing it.")
                 warning.runModal()
                 return false
             }
@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         } catch {
             let warning = NSAlert(error: error)
-            warning.messageText = String(localized: "Couldn’t move FSR4Mac to Applications. You can keep using it here.")
+            warning.messageText = String(localized: "Couldn’t move \(AppInstallation.appName) to Applications. You can keep using it here.")
             warning.runModal()
             return false
         }

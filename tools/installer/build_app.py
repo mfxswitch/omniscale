@@ -65,14 +65,14 @@ def write_icon(iconset: Path, output: Path):
     output.write_bytes(chunk(b"icns", b"".join(images)))
 
 
-def info_plist(version: str) -> str:
+def info_plist(version: str, name: str = APP_NAME) -> str:
     release = version.lstrip("v")
     short = release.partition("-beta.")[0]
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>{APP_NAME}</string>
-  <key>CFBundleDisplayName</key><string>{APP_NAME}</string>
+  <key>CFBundleName</key><string>{name}</string>
+  <key>CFBundleDisplayName</key><string>{name}</string>
   <key>CFBundleExecutable</key><string>{APP_NAME}</string>
   <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -228,7 +228,7 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
     return {
         "schemaVersion": 2,
         "id": provider_id(release=release),
-        "name": APP_NAME,
+        "name": APP_NAME if release else f"{APP_NAME} Local",
         "version": version.lstrip("v"),
         "kind": "manager",
         "overrides": ["temporal-upscaling", "frame-generation"],
@@ -293,7 +293,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
         raise ValueError("Check out the requested revision before building the manager")
     manifest = mfxswitch_manifest(version, release=release)
     print("MFXSwitch provider:", manifest["id"])
-    app = out / f"{APP_NAME}.app"
+    app = out / (manifest["name"] + ".app")
     if app.exists():
         shutil.rmtree(app)
     macos = app / "Contents" / "MacOS"
@@ -302,7 +302,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
     resources.mkdir(parents=True)
     run(["xcrun", "swiftc", "-O", "-parse-as-library", "-swift-version", "6",
          *macro_plugin_args(), "-target", f"arm64-apple-macos{MIN_MACOS}", *SOURCES, "-o", macos / APP_NAME])
-    (app / "Contents" / "Info.plist").write_text(info_plist(version))
+    (app / "Contents" / "Info.plist").write_text(info_plist(version, manifest["name"]))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
     build_native(app / "Contents", version)
@@ -319,15 +319,16 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
 
 
 def build_dmg(app: Path, version: str, out: Path) -> Path:
-    dmg = out / f"FSR4-Installer-{version}.dmg"
+    suffix = "" if app.stem == APP_NAME else "-Local"
+    dmg = out / f"FSR4-Installer-{version}{suffix}.dmg"
     if dmg.exists():
         dmg.unlink()
     with tempfile.TemporaryDirectory() as scratch:
-        stage = Path(scratch) / APP_NAME
+        stage = Path(scratch) / app.stem
         stage.mkdir()
         run(["ditto", app, stage / app.name])
         os.symlink("/Applications", stage / "Applications")
-        run(["hdiutil", "create", "-volname", APP_NAME, "-srcfolder", stage,
+        run(["hdiutil", "create", "-volname", app.stem, "-srcfolder", stage,
              "-fs", "HFS+", "-format", "ULFO", "-ov", dmg])
     print(f"{dmg}: {dmg.stat().st_size / 1e6:.1f} MB")
     return dmg
@@ -337,8 +338,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("version")
     p.add_argument("--rev", default="HEAD")
-    p.add_argument("--out", default=str(ROOT / "dist" / "release"))
-    p.add_argument("--dmg", action="store_true", help="also build FSR4-Installer-<version>.dmg")
+    p.add_argument("--out", default=str(ROOT / "dist" / "local"))
+    p.add_argument("--dmg", action="store_true", help="also build FSR4-Installer-<version>-Local.dmg")
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)

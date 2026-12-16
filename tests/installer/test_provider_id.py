@@ -116,6 +116,15 @@ class ProviderIDTests(unittest.TestCase):
         for model in manifest["ios"]["upscalerModels"]:
             self.assertIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
 
+    def test_build_names(self):
+        os.environ["GH_REPO"] = "Original/Project"
+        for release_build, name in [(True, "FSR4Mac"), (False, "FSR4Mac Local")]:
+            manifest = build_app.mfxswitch_manifest("v5.0-beta.1", release=release_build)
+            self.assertEqual(manifest["name"], name)
+            info = plistlib.loads(build_app.info_plist("v5.0-beta.1", manifest["name"]).encode())
+            self.assertEqual(info["CFBundleName"], name)
+            self.assertEqual(info["CFBundleDisplayName"], name)
+
     def test_beta_version(self):
         info = plistlib.loads(build_app.info_plist("v5.0-beta.1").encode())
         self.assertEqual(info["CFBundleShortVersionString"], "5.0")

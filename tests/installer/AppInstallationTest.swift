@@ -9,10 +9,10 @@ import Foundation
         let source = root.appendingPathComponent("Downloads/FSR4Mac.app")
         let target = apps.appendingPathComponent("FSR4Mac.app")
         try fm.createDirectory(at: apps, withIntermediateDirectories: true)
-        func create(_ url: URL, _ version: String) throws {
+        func create(_ url: URL, _ version: String, name: String = "FSR4Mac") throws {
             let contents = url.appendingPathComponent("Contents")
             try fm.createDirectory(at: contents, withIntermediateDirectories: true)
-            let plist = ["CFBundleIdentifier": "org.fsr4mac.installer", "CFBundleVersion": version,
+            let plist = ["CFBundleName": name, "CFBundleIdentifier": "org.fsr4mac.installer", "CFBundleVersion": version,
                          "CFBundlePackageType": "APPL", "CFBundleExecutable": "FSR4Mac"]
             try PropertyListEncoder().encode(plist).write(to: contents.appendingPathComponent("Info.plist"))
             try Data(version.utf8).write(to: contents.appendingPathComponent("payload"))
@@ -32,6 +32,13 @@ import Foundation
         precondition(version(target) == "1" && !fm.fileExists(atPath: source.path))
         let installed = try AppInstallation(source: target, applications: apps)
         precondition(installed == nil)
+        let local = root.appendingPathComponent("Downloads/Renamed.app")
+        try create(local, "local", name: "FSR4Mac Local")
+        let localInstall = try AppInstallation(source: local, applications: apps)!
+        precondition(!localInstall.replacesApp && localInstall.destination.lastPathComponent == "FSR4Mac Local.app")
+        try await localInstall.installAndOpen(recycle: recycle) { url in
+            precondition(version(url) == "local" && version(target) == "1")
+        }
         try create(source, "2")
         let update = try AppInstallation(source: source, applications: apps)!
         precondition(update.replacesApp)

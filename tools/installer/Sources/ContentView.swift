@@ -42,7 +42,7 @@ struct ContentView: View {
                 if overrides.canMakeDefault {
                     Section("MFXSwitch") {
                         HStack(spacing: 12) {
-                            Text("Make FSR4Mac your default MFXSwitch provider?")
+                            Text("Make \(AppInstallation.appName) your default MFXSwitch provider?")
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             Button("Make Default") { overrides.makeDefault() }
@@ -62,7 +62,7 @@ struct ContentView: View {
             }
             .formStyle(.grouped)
         }
-        .alert("Make FSR4Mac your default MFXSwitch provider?", isPresented: Binding(get: { overrides.pending != nil }, set: { if !$0 { overrides.pending = nil } }), presenting: overrides.pending) { path in
+        .alert("Make \(AppInstallation.appName) your default MFXSwitch provider?", isPresented: Binding(get: { overrides.pending != nil }, set: { if !$0 { overrides.pending = nil } }), presenting: overrides.pending) { path in
             Button("Make Default") { overrides.makeDefault(replacing: path) }
             Button("Cancel", role: .cancel) {}
         } message: { path in
@@ -100,7 +100,7 @@ struct ContentView: View {
                 .frame(width: 56, height: 56)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("FSR4Mac")
+                Text(verbatim: AppInstallation.appName)
                     .font(.title2.bold())
                 Text("AMD FSR 4 upscaling on Apple Silicon")
                     .foregroundStyle(.secondary)

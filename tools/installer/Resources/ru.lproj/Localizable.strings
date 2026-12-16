@@ -60,7 +60,6 @@
 "Copy Steam Launch Option" = "Скопировать параметр запуска Steam";
 "Copy Launch Option" = "Скопировать параметр запуска";
 "Could not open Steam." = "Не удалось открыть Steam.";
-"FSR4Mac" = "FSR4Mac";
 "Launch" = "Запустить";
 "MetalFX Temporal detected" = "Обнаружен MetalFX Temporal";
 "MetalFX Temporal unconfirmed" = "Поддержка MetalFX Temporal не подтверждена";
@@ -84,7 +83,7 @@
 "Uninstall" = "Удалить";
 "Update Plugin" = "Обновить плагин";
 "Another entry uses the FSR4Mac provider ID. Check the registration in Finder." = "Идентификатор FSR4Mac уже занят. Проверьте регистрацию в Finder.";
-"FSR4Mac Is the Default" = "FSR4Mac используется по умолчанию";
+"%@ Is the Default" = "%@ используется по умолчанию";
 "Make Default" = "По умолчанию";
 "MFXSwitch" = "MFXSwitch";
 "Replace the current default (%@) for compatible apps? The previous provider will stay installed." = "Изменить выбор по умолчанию (%@) для совместимых приложений? Предыдущий модуль останется установленным.";
@@ -163,7 +162,7 @@
 "Loaded, but upscaling is not active. Make sure MetalFX is selected as the upscaler." = "Библиотека загружена, но масштабирование не активно. Убедитесь, что для масштабирования выбран MetalFX.";
 "Loaded, active %@." = "Библиотека загружена. Последняя активность — %@.";
 "Upscaler %@ ms" = "Масштабирование %@ мс";
-"Make FSR4Mac your default MFXSwitch provider?" = "Сделать FSR4Mac поставщиком по умолчанию в MFXSwitch?";
+"Make %@ your default MFXSwitch provider?" = "Сделать %@ поставщиком по умолчанию в MFXSwitch?";
 "In your Steam Library, right-click %@ and choose **Properties**." = "В библиотеке Steam нажмите правой кнопкой на %@ и выберите **Свойства**.";
 "Select **Compatibility** and scroll all the way to the bottom." = "Выберите **Совместимость** и прокрутите страницу до самого конца.";
 "Uninstall NotProton Plugin…" = "Удалить плагин NotProton…";
@@ -195,11 +194,11 @@
 "MFXSwitch installed" = "MFXSwitch установлен";
 "Legacy FSR 4 installation · Upgrade available" = "Старая версия FSR 4 · Доступно обновление";
 "Games use the default MFXSwitch provider when available. Otherwise, they use system MetalFX." = "Игры используют провайдер MFXSwitch по умолчанию, если он доступен. В противном случае используется системный MetalFX.";
-"Move FSR4Mac to Applications?" = "Переместить FSR4Mac в папку «Программы»?";
-"Some sandboxed games can only load FSR4Mac from /Applications. FSR4Mac will reopen there." = "Некоторые игры в песочнице могут загрузить FSR4Mac только из папки /Applications. После перемещения FSR4Mac откроется снова.";
-"This will replace the existing copy of FSR4Mac in Applications." = "Существующая копия FSR4Mac в папке «Программы» будет заменена.";
+"Move %@ to Applications?" = "Переместить %@ в папку «Программы»?";
+"Some sandboxed games can only load %@ from /Applications. %@ will reopen there." = "Некоторые игры в песочнице могут загрузить %@ только из папки /Applications. После перемещения %@ откроется снова.";
+"This will replace the existing copy of %@ in Applications." = "Существующая копия %@ в папке «Программы» будет заменена.";
 "Move and Replace" = "Переместить и заменить";
 "Move to Applications" = "Переместить в «Программы»";
 "Continue Here" = "Продолжить здесь";
-"Quit the copy of FSR4Mac in Applications before replacing it." = "Перед заменой завершите работу копии FSR4Mac из папки «Программы».";
-"Couldn’t move FSR4Mac to Applications. You can keep using it here." = "Не удалось переместить FSR4Mac в папку «Программы». Можно продолжить работу здесь.";
+"Quit the copy of %@ in Applications before replacing it." = "Перед заменой завершите работу копии %@ из папки «Программы».";
+"Couldn’t move %@ to Applications. You can keep using it here." = "Не удалось переместить %@ в папку «Программы». Можно продолжить работу здесь.";
