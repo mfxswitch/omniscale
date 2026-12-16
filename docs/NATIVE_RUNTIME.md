@@ -401,12 +401,11 @@ before creating temporal scalers. The game continues to use MetalFX normally.
 #### Model selection
 
 Use the [runtime model picker](MFXSWITCH_RUNTIME.md#offer-a-model-picker) to choose
-a bundled model or system MetalFX. The iOS SDK supplied by FSR4Mac includes Full and Full RG and defaults to Full RG.
+a bundled model or system MetalFX. FSR4Mac’s registered iOS library includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
 Use the [MFXSwitch model ID](MFXSWITCH_REGISTRY.md#well-known-ids)
 for both the macOS and iOS C APIs. FSR4Mac maps each ID to an internal
 profile. CLI arguments and `FSR4_PROFILE` still use the profile column.
-Lite and Lite RG are available only through FSR4Mac’s installed macOS provider.
 
 | MFXSwitch ID | Display name | Runtime profile |
 | --- | --- | --- |
@@ -419,7 +418,7 @@ The two RG entries report their corresponding base ID in `derivedFrom`.
 Pass the RG entry's own identifier to select that variant.
 
 To build only the archive and headers, run `python3 tools/native/build_ios.py build/ios-sdk`
-with a new output directory and the iPhoneOS SDK installed. The build links a device executable and checks that it contains the Full encoder and excludes the Lite encoder. For a complete SDK add `--runtime <NativeRuntime>`
+with a new output directory and the iPhoneOS SDK installed. The standalone SDK build checks that the linked device executable includes only the Full encoder. The app build adds `--include-lite` to include both encoders. To package resources add `--runtime <NativeRuntime>`
 pointing to a prepared installer runtime from the same revision.
 
 ## GPU parity check

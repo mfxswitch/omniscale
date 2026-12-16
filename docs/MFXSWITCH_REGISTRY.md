@@ -201,12 +201,12 @@ A variant can identify its base model with `derivedFrom`. Select the variant by 
 
 Document each model shipped in the Runtime Bundled SDK here unless it already has a well-known ID. Use a stable ID outside `mfx.` that identifies the model family, base revision and variant. Keep the ID independent of the app name and internal profile.
 
-The reduced-grid (RG) variants trade image quality for performance. Both use private IDs. Full RG ships in the SDK. Lite RG is listed for reference because the macOS provider offers it alongside Full RG.
+The reduced-grid (RG) variants trade image quality for performance. Both use private IDs. Full RG ships in the Runtime Bundled SDK. FSR4Mac supplies both variants through its macOS provider and registered iOS library.
 
 | Model | ID | `derivedFrom` | Available in |
 | --- | --- | --- | --- |
-| FSR 4 Full RG | `fsr.4.1.1.rg` | `mfx.amd.fsr.4.1.1` | Runtime Bundled SDK and macOS provider |
-| FSR 4 Lite RG | `fsr.4.1.2.rg` | `mfx.amd.fsr.4.1.2` | macOS provider only |
+| FSR 4 Full RG | `fsr.4.1.1.rg` | `mfx.amd.fsr.4.1.1` | Runtime Bundled SDK and FSR4Mac (macOS and iOS) |
+| FSR 4 Lite RG | `fsr.4.1.2.rg` | `mfx.amd.fsr.4.1.2` | FSR4Mac (macOS and iOS) |
 
 ### Matching models across providers
 

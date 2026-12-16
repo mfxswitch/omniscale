@@ -113,7 +113,11 @@ class ProviderIDTests(unittest.TestCase):
             identifier = model["id"]
             if identifier not in build_app.WELL_KNOWN_UPSCALERS:
                 self.assertIn(f'| {model["name"]} | `{identifier}` |', private)
-        for model in manifest["ios"]["upscalerModels"]:
+        self.assertEqual(manifest["ios"]["upscalerModels"], manifest["upscalerModels"])
+        for model in manifest["upscalerModels"]:
+            if model.get("derivedFrom", model["id"]) == build_app.FSR_LITE:
+                self.assertNotIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
+                continue
             self.assertIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
 
     def test_build_names(self):

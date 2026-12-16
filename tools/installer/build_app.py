@@ -217,7 +217,7 @@ def provider_id(*, release: bool):
 
 
 def mfxswitch_manifest(version: str, *, release: bool = False):
-    # Only the installed macOS provider includes Lite and Lite RG.
+    # The app supplies all four models on macOS and in its registered iOS package.
     models = [
         {"id": FSR_LITE, "name": "FSR 4 Lite"},
         {"id": FSR_FULL, "name": "FSR 4 Full"},
@@ -237,7 +237,7 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
             "minimumOSVersion": "26.0",
             "runtimeABI": 4,
             "overrides": ["temporal-upscaling"],
-            "upscalerModels": [model.copy() for model in models if model.get("derivedFrom", model["id"]) == FSR_FULL],
+            "upscalerModels": [model.copy() for model in models],
         },
     }
 
@@ -256,7 +256,7 @@ def package_mfxswitch(runtime: Path, manifest: dict):
         (provider / "lib" / name).symlink_to(Path("../../../Frameworks") / name)
     write_notices(provider / "Notices", include_lite=True)
     # Keep the original initializer files available to the manager independently
-    # of the generated GPU graph layout and the Full-only iOS SDK.
+    # of the generated GPU graph layout and the iOS package.
     weights = resources / "SharedWeights"
     weights.mkdir()
     catalog = json.loads((provider / "Notices/mfxswitch_weights.json").read_text())
@@ -309,7 +309,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
     with tempfile.TemporaryDirectory() as scratch:
         build_crossover(resources, Path(scratch))
     run([sys.executable, ROOT / "tools/native/build_ios.py", resources / "NativeRuntime/iOS",
-         "--runtime", resources / "NativeRuntime"])
+         "--runtime", resources / "NativeRuntime", "--include-lite"])
     package_mfxswitch(resources / "NativeRuntime", manifest)
     package_anr(resources)
     # Ad-hoc signature: required to run on Apple Silicon. Not notarized.

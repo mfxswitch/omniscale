@@ -47,7 +47,7 @@ If your game needs to choose a provider or ask for approval before loading one, 
 
 ## iOS integration and model selection
 
-On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. The iOS SDK supplied by FSR4Mac includes Full and Full RG and defaults to Full RG.
+On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. FSR4Mac’s registered iOS library includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
 ### Build with a registered provider
 

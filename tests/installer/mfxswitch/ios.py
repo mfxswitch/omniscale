@@ -9,7 +9,7 @@ import tempfile
 
 
 def query_models(scratch, *, bundled=False):
-    flags = ["-DMFXSWITCH_BUNDLED_FSR4=1"] if bundled else []
+    flags = ["-DMFXSWITCH_BUNDLED_FSR4=1", "-DMFXSWITCH_IOS_LITE=1"] if bundled else []
     src = Path(__file__).resolve().parents[3] / "src"
     exe = scratch / "catalog"
     subprocess.run(["xcrun", "clang++", "-std=c++17", *flags, "-I", src, "-x", "c++", "-", "-o", exe],
@@ -51,9 +51,17 @@ def check(app, scratch):
     assert manifest["upscalerModels"] == models
     assert sdk["upscalerModels"] == query_models(scratch, bundled=True)
     assert [m["id"] for m in models] == ["mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1", "fsr.4.1.2.rg", "fsr.4.1.1.rg"]
-    assert sdk["upscalerModels"] == [models[1], models[3]]
+    assert sdk["upscalerModels"] == models
     assert [m.get("derivedFrom") for m in models] == [None, None, "mfx.amd.fsr.4.1.2", "mfx.amd.fsr.4.1.1"]
-    assert not any("fsr412" in p.name or "lite" in p.name.lower() for p in root.rglob("*"))
+    for preset in ("normal", "ultraperformance"):
+        assert (root / f"Models/rg_heads_lite_{preset}.bin").stat().st_size
+    for tier in (1080, 2160):
+        for suffix in ("", "_ultraperformance"):
+            native = root / f"Models/fsr412_native_{tier}{suffix}"
+            assert (native / "fsr411_native_weights.bin").stat().st_size
+        graphs = list((root / "Graphs").glob(f"fsr412_{tier}_*"))
+        assert graphs and all((g / "initializer.bin").stat().st_size for g in graphs)
+        assert not any(g.name.endswith("_px2") for g in graphs)
     ios = provider / "iOS"
     runtime = ios / "lib/libMFXSwitchRuntime.a"
     headers = ios / "include"
@@ -83,7 +91,7 @@ int main(void) {
 }
 """)
     symbols = subprocess.check_output(["xcrun", "nm", probe], text=True)
-    assert "_fsr411_encode_live_frame" in symbols and "_fsr412_encode_live_frame" not in symbols
+    assert "_fsr411_encode_live_frame" in symbols and "_fsr412_encode_live_frame" in symbols
     assert not any(name in symbols for name in ("_dlopen", "_MFXSwitchLoadProvider",
                                                  "_SecStaticCode", "_mfxswitch_get_provider"))
 

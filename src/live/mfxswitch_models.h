@@ -9,11 +9,11 @@ struct Entry {
 };
 // Public IDs are independent of the runtime profile names.
 constexpr Entry models[] = {
-#ifndef MFXSWITCH_BUNDLED_FSR4
+#if !defined(MFXSWITCH_BUNDLED_FSR4) || defined(MFXSWITCH_IOS_LITE)
     {5, {sizeof(MFXSwitchProviderModel), "mfx.amd.fsr.4.1.2", "FSR 4 Lite", nullptr}},
 #endif
     {2, {sizeof(MFXSwitchProviderModel), "mfx.amd.fsr.4.1.1", "FSR 4 Full", nullptr}},
-#ifndef MFXSWITCH_BUNDLED_FSR4
+#if !defined(MFXSWITCH_BUNDLED_FSR4) || defined(MFXSWITCH_IOS_LITE)
     {7, {sizeof(MFXSwitchProviderModel), "fsr.4.1.2.rg", "FSR 4 Lite RG", "mfx.amd.fsr.4.1.2"}},
 #endif
     {4, {sizeof(MFXSwitchProviderModel), "fsr.4.1.1.rg", "FSR 4 Full RG", "mfx.amd.fsr.4.1.1"}},

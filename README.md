@@ -43,7 +43,7 @@ For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4
 [MFXSwitch v2](docs/MFXSWITCH.md) lets games and launchers use FSR4Mac or another
 provider through MetalFX. See the [architecture diagrams](docs/MFXSWITCH_ARCHITECTURE.md)
 to compare integration options. The Runtime Bundled SDK includes Full and Full RG
-for games and launchers. It defaults to Full RG without a provider. Lite and Lite RG are available through FSR4Mac’s macOS provider.
+for games and launchers. It defaults to Full RG without a provider. Lite and Lite RG are available through FSR4Mac’s macOS provider and the iOS library included in the app.
 
 - **Games and recompilations** — Link the [Runtime SDK](docs/MFXSWITCH_RUNTIME.md) and
   call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime

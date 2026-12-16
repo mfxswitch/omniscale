@@ -10,11 +10,15 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False):
+def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False, include_lite=False):
+    if include_lite and (not ios or not bundled or launcher or swiftpm):
+        raise ValueError("Lite is only supported in FSR4Mac's embedded iOS runtime")
     sources = ["runtime/Runtime.cpp", "runtime/Ownership.mm", "runtime/Temporal.mm"]
     if bundled:
         sources.extend(["bundled/FSR4.mm", "live/fsr4_live.mm",
                         "fsr41x/fsr411_live.mm"])
+    if include_lite:
+        sources.append("fsr41x/fsr412_live.mm")
     if ios:
         compiler = ["xcrun", "--sdk", "iphoneos", "clang++", "-target", "arm64-apple-ios26.0"]
     else:
@@ -25,6 +29,8 @@ def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False
              "-Isrc", "-Isrc/common", "-Isrc/live", "-Isrc/fsr402", "-Isrc/fsr41x"]
     if bundled:
         flags.extend(["-DMFXSWITCH_BUNDLED_FSR4=1", "-DFSR4_MFXSWITCH_PROVIDER=1"])
+    if include_lite:
+        flags.append("-DMFXSWITCH_IOS_LITE=1")
     if swiftpm:
         flags.append("-DMFXSWITCH_SWIFTPM=1")
     if launcher:
@@ -67,7 +73,7 @@ def build_runtime(out, ios=False, *, launcher=False, bundled=True, swiftpm=False
                         *extra, "-Wl,-dead_strip", "-o", probe], check=True)
         symbols = subprocess.check_output(["xcrun", "nm", "-arch", "arm64", probe], text=True)
         for model in ("fsr411", "fsr412"):
-            if (f"_{model}_encode_live_frame" in symbols) != (bundled and model == "fsr411"):
+            if (f"_{model}_encode_live_frame" in symbols) != (bundled and (model == "fsr411" or include_lite)):
                 raise RuntimeError(f"Unexpected {model} linkage (bundled={bundled})")
         if ios and any(s in symbols for s in ("_dlopen", "_MFXSwitchLoadProvider", "_SecStaticCode")):
             raise RuntimeError("External provider loading linked into iOS game")

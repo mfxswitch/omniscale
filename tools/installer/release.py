@@ -107,7 +107,12 @@ def check_dmg(dmg, expected, extract_to=None):
 
 
 def check_sdk_payloads(stage, resources):
-    # The SDK must ship the same launcher and model data tested inside the app.
+    # The SDK shares the launcher and Full assets with the app but excludes Lite.
+    for filename in ("MFXSwitchRuntime.zip", "MFXSwitchRuntimeBundled.zip"):
+        with zipfile.ZipFile(stage / filename) as archive:
+            for path in archive.namelist():
+                if "fsr412" in path.lower() or "rg_heads_lite" in path.lower():
+                    raise ValueError(f"Unexpected Lite resource in {filename}: {path}")
     with zipfile.ZipFile(stage / "MFXSwitchRuntime.zip") as archive:
         runtime = "libMFXSwitchRuntime.dylib"
         if archive.read(f"MFXSwitchRuntime/Launcher/lib/{runtime}") != (resources / "MFXSwitch/lib" / runtime).read_bytes():
@@ -118,7 +123,12 @@ def check_sdk_payloads(stage, resources):
         for root, folder in ((resources / "MFXSwitch/iOS/Resources", "Launcher/Resources"),
                              (notices, "Notices")):
             prefix = f"MFXSwitchRuntimeBundled/{folder}/"
-            files = {prefix + str(p.relative_to(root)): p for p in root.rglob("*") if p.is_file()}
+            files = {}
+            for p in root.rglob("*"):
+                relative = str(p.relative_to(root))
+                if not p.is_file() or relative.startswith(("Graphs/fsr412_", "Models/fsr412_", "Models/rg_heads_lite_")):
+                    continue
+                files[prefix + relative] = p
             packaged = {n for n in archive.namelist() if n.startswith(prefix) and not n.endswith("/")}
             if not files or packaged != files.keys():
                 raise ValueError(f"Unexpected SDK files in {folder}")
