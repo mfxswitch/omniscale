@@ -1,6 +1,6 @@
 # MFXSwitch Runtime SDK v2
 
-Choose the directory for your platform. The static archives contain no model weights. Target macOS 26 or iOS 26 and later.
+Choose the directory for your platform. The static libraries contain no model weights. Target macOS 26 or iOS 26 and later.
 
 SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. The modeless macOS SDK requires a provider built with activation support (`mfxswitch_start_provider_v1`). The SDK forwards the game’s selections to the provider, which installs the MetalFX hooks.
 
@@ -16,7 +16,7 @@ and pass `MFXSwitchLauncher.runtimeURL` to your launch code. The URL points to t
 dylib inside the package resource bundle. Keep the bundle intact.
 `MFXSwitchLauncher.bundledModels` returns an empty array in this package.
 
-## Manual linking on macOS or iOS
+## Manual linking on macOS
 
 1. Add the platform's `include` directory to the header search path and link `lib/libMFXSwitchRuntime.a` into the game executable.
 2. Link libc++, Foundation, Metal and MetalFX. On macOS also link Security.
@@ -32,7 +32,11 @@ void startRenderer(void) {
 
 On macOS the runtime follows the user's default provider and falls back to system MetalFX. To offer a picker, enumerate `MFXSwitchGetModelCount()` and `MFXSwitchGetModel(i)`. Pass a model identifier to `MFXSwitchSelectModel`, NULL to follow the default, or "system" for MetalFX.
 
-On iOS the runtime supports temporal upscaling only. Register your own implementation with `MFXSwitchRegisterBundledModels` from `MFXSwitchProvider.h` before initialization. Without a bundled implementation the game uses MetalFX. For built-in FSR 4 use the Runtime Bundled SDK.
+## iOS 26 and later
+
+Link `iOS/MFXSwitchRuntime.framework` directly into the arm64 device executable. Choose **Do Not Embed**. The modeless framework contains no model resources. Import `MFXSwitchRuntime` in Swift or include `<MFXSwitchRuntime/MFXSwitchRuntime.h>` in C. For manual builds use `-F iOS -framework MFXSwitchRuntime -framework Foundation -framework Metal -framework MetalFX -lc++`.
+
+On iOS the runtime supports temporal upscaling only. Register your own implementation with `MFXSwitchRegisterBundledModels` from `<MFXSwitchRuntime/MFXSwitchProvider.h>` before initialization. Without a bundled implementation the game uses MetalFX. For built-in FSR 4 use the Runtime Bundled SDK.
 
 ## Mac launchers
 

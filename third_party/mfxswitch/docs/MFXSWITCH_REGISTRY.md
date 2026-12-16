@@ -22,7 +22,7 @@ The example above makes `com.example.upscaler` the default. If the app moves, th
 | `manifest.json` | Provider identity, capabilities and model catalog |
 | `lib/libMFXSwitchProvider.dylib` | macOS provider for Runtime SDK use or direct injection |
 | `lib/libMFXSwitchRuntime.dylib` | Optional modeless loader for [game launchers](MFXSWITCH_LAUNCHER.md) |
-| `iOS/` | Optional static runtime, headers and resources for IPA builders |
+| `iOS/MFXSwitchRuntime.framework` | Optional static iOS framework for IPA builders, including headers and model resources |
 
 ## Provider discovery
 
@@ -154,11 +154,11 @@ IPA builders read the `ios` object at build time. Use its capabilities and model
 | Field | Meaning |
 | --- | --- |
 | `ios.minimumOSVersion` | Minimum supported iOS version, for example `"26.0"`. |
-| `ios.overrides` | Features the static library can replace. |
+| `ios.overrides` | Features the static framework can replace. |
 | `ios.runtimeABI` | Required for an iOS SDK. Set to `4` for the static runtime with bundled models. |
 | `ios.upscalerModels` | Optional catalog of upscaler models available on iOS. |
 
-See the [Runtime SDK](MFXSWITCH_RUNTIME.md) for iOS linking, resource layout and model selection.
+Check for `iOS/MFXSwitchRuntime.framework` as well as the ABI. Earlier packages used the same ABI with a loose archive. The framework contains the static binary, public headers, module map and, for bundled models, `MFXSwitch.bundle`. Copy that resource bundle to the root of the game app when building the IPA. See the [Runtime SDK](MFXSWITCH_RUNTIME.md#ios-integration-and-model-selection) for linking and model selection.
 
 ## Upscaler models
 
