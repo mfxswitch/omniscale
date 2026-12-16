@@ -4,7 +4,7 @@
 #include "RuntimeInternal.h"
 #include <dlfcn.h>
 #include <sys/stat.h>
-#include "../common/mfxswitch_home.h"
+#include "../common/mfxswitch_registry.h"
 #include <unistd.h>
 #include <cerrno>
 #include <memory>
@@ -24,26 +24,11 @@ struct MFXSwitchProviderList {
 };
 
 namespace {
-NSString *accountHome() {
-    // App Sandbox redirects both NSHomeDirectory and CFFIXED_USER_HOME.
-    SecTaskRef task = SecTaskCreateFromSelf(nullptr);
-    if (task) {
-        id sandbox = CFBridgingRelease(SecTaskCopyValueForEntitlement(
-            task, CFSTR("com.apple.security.app-sandbox"), nullptr));
-        CFRelease(task);
-        if (![sandbox boolValue]) return NSHomeDirectory();
-    }
-    return mfxswitch::accountHomeDirectory();
-}
-
 NSString *registry() {
-    NSString *home = accountHome();
-    if (!home.isAbsolutePath) return nil;
-    NSString *support = [home stringByAppendingPathComponent:@"Library/Application Support"];
 #ifdef MFXSWITCH_TEST_REGISTRY
-    return [support stringByAppendingPathComponent:@MFXSWITCH_TEST_REGISTRY];
+    return @MFXSWITCH_TEST_REGISTRY;
 #else
-    return [support stringByAppendingPathComponent:@"MFXSwitch"];
+    return mfxswitch::registryDirectory();
 #endif
 }
 

@@ -12,8 +12,8 @@ Metal compiles device-specific pipelines at runtime without external developer t
 
 Direct launches and the native Steam helper inject the model-free
 [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) from `Contents/Frameworks/libMFXSwitchRuntime.dylib`.
-The loader resolves the default provider inside the game using the current
-account’s MFXSwitch registry. The provider installs the hooks. A game with a
+The loader resolves the default provider inside the game using the machine-wide
+MFXSwitch registry. The provider installs the hooks. A game with a
 static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 FSR4Mac packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
@@ -45,7 +45,7 @@ python3 tools/installer/release.py v5.0-beta.2 --check-repo OWNER/REPO
 ```
 
 Replace `OWNER/REPO` with the GitHub destination. The release ID is
-`io.github.owner.repo` in lowercase. The DMG check compares the provider ID in the
+`io.github.owner.repo` in lowercase. The package check compares the provider ID in the
 bundled manifest with the destination before upload.
 
 For a fork, point `origin` at the fork and `upstream` at the original project.
@@ -68,24 +68,24 @@ MFXSWITCH_PROVIDER_ID=io.github.owner.repo
 Development builds append `.local` automatically. An exported
 `MFXSWITCH_PROVIDER_ID` takes precedence over the file. GitHub Actions builds
 with `GITHUB_REPOSITORY` ignore the file. An explicit `GH_REPO` rejects
-conflicting IDs. The DMG check always uses the destination passed to
+conflicting IDs. The package check always uses the destination passed to
 `--check-repo`.
 
 The version is an example. The release target runs the installer tests and
-builds from the current commit. It mounts the DMG read-only and checks the
-`/Applications` shortcut, provider manifest and library links. It copies the app
-from the image to verify its signature, universal libraries, Mac override modes,
+builds from the current commit. It expands the package without installing it and checks the
+destination, setup script, provider manifest and library links. It copies the app
+from the payload to verify its signature, universal libraries, Mac override modes,
 iOS linking and resources. It also compares the embedded CrossOver files with
 a temporary test package and tests the SDKs.
 
 The release writes four files under `dist/release/` for the example version.
 
-- `FSR4-Installer-v5.0-beta.2.dmg`
+- `FSR4-Installer-v5.0-beta.2.pkg`
 - `MFXSwitchRuntime-v5.0-beta.2.zip`
 - `MFXSwitchRuntimeBundled-v5.0-beta.2.zip`
 - `SHA256SUMS`
 
-The app in the DMG includes the iOS SDK. ANR assets are imported
+The app in the package includes the iOS SDK. ANR assets are imported
 separately. Signing is ad hoc. The command does not notarize, tag or publish.
 
 ### Updating MFXSwitch
@@ -275,8 +275,7 @@ hook consumes the in-memory mode, resets temporal history for each scaler
 that switches and starts a fresh FPS sample. No per-frame file polling is
 needed for this selection.
 
-The launcher looks up the account home using `getpwuid_r` in sandboxed games.
-It follows the registry’s `default` symlink directly. This can work even when
+The launcher follows the registry’s `default` symlink directly. This can work even when
 the game cannot enumerate providers. The resolved provider and its resources
 still need to be accessible to the game.
 Once loaded, the FSR4Mac provider defaults to Lite until the manager connects
@@ -383,35 +382,17 @@ HLSL or SPIR-V variant on the player's machine.
 
 On launch, FSR4Mac verifies the common and Ultra Performance initializer files for
 Full and Lite against the [MFXSwitch weight catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json).
-It installs four symbolic links in the current account’s
-[shared weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md).
-Each link has the lowercase SHA-256 digest as its name and points directly into
-`FSR4Mac.app/Contents/Resources/SharedWeights/`. Changing the default provider
-does not retarget those links. The iOS framework includes its own resources.
+The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename is the lowercase SHA-256 digest. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
 
-The installer replaces matching regular files from the first beta with links,
-keeps valid links from other managers and repairs dangling links. It reports
-conflicting contents without changing the file or link target. A manager that
-can read an existing link cannot guarantee a sandboxed game can read it.
-If the target has moved, reopen the app from Applications. If an older copy
-still exists elsewhere, check the link destination when diagnosing sandbox failures.
+The installer prepares `/Library/Application Support/MFXSwitch/` and `/Library/Application Support/FSR4Mac/Plugins/` for administrators. The registry, weights and plugin directory are shared. Model preferences, game settings and ANR imports remain per user. Installation leaves the old home registry untouched. Rebuild static clients and replace old launcher copies to use the new location.
 
-A game can read a link to an accessible app resource even when it cannot list
-the shared directory. The reader tries local weights first, then opens the full
-digest path and verifies the size and SHA-256 of the bytes it reads. A blocked
-or invalid entry is unavailable. A successful provider load alone does not
-establish access to the weights.
-
-Run `bash tests/installer/mfxswitch/launch.sh "$app"` to check upgrades,
-conflicts and repairs. The signed fixture in `tests/installer/mfxswitch/sandbox.sh`
-checks all four links from an isolated store under Application Support without
-changing the player’s actual weights.
+Run `bash tests/installer/mfxswitch/launch.sh "$app"` for weight and registration tests. The signed fixture in `tests/installer/mfxswitch/sandbox.sh` checks all four files in an isolated test store.
 
 ## Discovery for other launchers
 
 Use the [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md). FSR4Mac registers
-`Contents/Resources/MFXSwitch` in the current account’s
-`~/Library/Application Support/MFXSwitch/` registry. One manifest advertises
+`Contents/Resources/MFXSwitch` in the machine-wide
+`/Library/Application Support/MFXSwitch/` registry. One manifest advertises
 both temporal upscaling and frame generation. Importing ANR changes runtime
 availability without changing the registration or the selected default.
 Unregistering follows the [MFXSwitch replacement rules](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#removing-a-registration).
@@ -428,7 +409,7 @@ a Metal-capable Mac to check live transitions on a single classic scaler.
 - **NotProton** runners with built-in MFXSwitch v2 support need no plugin.
   For older plugin-capable runners, all providers can share
   `~/Library/Application Support/notproton/plugins/60-mfxswitch.conf`
-  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v6 plugin installs
+  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v7 plugin installs
   the modeless launcher at
   `~/Library/Application Support/notproton/libMFXSwitchRuntime.dylib`.
   Steam can enable the switch even without a registered provider. The

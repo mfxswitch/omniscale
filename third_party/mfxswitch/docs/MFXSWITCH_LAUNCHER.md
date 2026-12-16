@@ -8,7 +8,7 @@ Inject one library at launch. If the game already links the Runtime SDK, the gam
 
 | Library | Launcher integration |
 | --- | --- |
-| Default provider | At each launch, check `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchProvider.dylib`. Inject it if present. The provider installs its own MetalFX hooks. |
+| Default provider | At each launch, check `/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchProvider.dylib`. Inject it if present. The provider installs its own MetalFX hooks. |
 | Modeless launcher | Ship `Launcher/lib/libMFXSwitchRuntime.dylib` from the Runtime SDK for a stable injection path. It finds and loads the default provider inside the game. The provider handles all MetalFX calls. |
 | Bundled FSR 4 | Use the `MFXSwitchRuntimeBundled` package to offer Full and Full RG without a provider. |
 

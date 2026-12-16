@@ -137,20 +137,19 @@ class ProviderIDTests(unittest.TestCase):
         self.assertEqual(build_app.mfxswitch_manifest("v5.0-beta.1")["version"], "5.0-beta.1")
 
     def test_release_checksums_include_only_runtime_sdks(self):
-        dmg = self.root / "test.dmg"
+        pkg = self.root / "test.pkg"
         sdks = ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchRuntimeBundled")
-        for path in [dmg, *(self.root / f"{name}.zip" for name in sdks)]:
+        for path in [pkg, *(self.root / f"{name}.zip" for name in sdks)]:
             path.write_bytes(path.name.encode())
-        files = release.stage_artifacts("v1.2", self.root, dmg)
+        files = release.stage_artifacts("v1.2", self.root, pkg)
         self.assertEqual([p.name for p in files], [
-            "test.dmg", "MFXSwitchRuntime-v1.2.zip",
+            "test.pkg", "MFXSwitchRuntime-v1.2.zip",
             "MFXSwitchRuntimeBundled-v1.2.zip", "SHA256SUMS"])
         self.assertEqual(files[-1].read_text().splitlines(), [
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in files[:-1]])
 
     def make_volume(self, identifier, *, omit=None, redirect=None):
         volume = Path(tempfile.mkdtemp(dir=self.root))
-        (volume / "Applications").symlink_to("/Applications")
         contents = volume / "FSR4Mac.app/Contents"
         provider = contents / "Resources/MFXSwitch"
         (provider / "lib").mkdir(parents=True)
@@ -164,32 +163,31 @@ class ProviderIDTests(unittest.TestCase):
             (contents / "Frameworks" / name).write_bytes(b"binary")
         return volume
 
-    def test_dmg_requires_applications_link(self):
-        volume = self.make_volume("io.github.fork.project")
-        link = volume / "Applications"
-        link.unlink()
-        with self.assertRaisesRegex(ValueError, "Applications link"):
-            release.check_dmg_layout(volume, "io.github.fork.project")
-        link.symlink_to("/Users/Shared")
-        with self.assertRaisesRegex(ValueError, "Applications link"):
-            release.check_dmg_layout(volume, "io.github.fork.project")
+    def test_pkg_rejects_owner_only_resources(self):
+        expected = "io.github.fork.project"
+        volume = self.make_volume(expected)
+        model = volume / "FSR4Mac.app/Contents/Resources/weights.bin"
+        model.write_bytes(b"test")
+        model.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "inaccessible"):
+            release.check_pkg_layout(volume, expected)
 
-    def test_dmg_requires_both_registered_libraries(self):
+    def test_pkg_requires_both_registered_libraries(self):
         expected = "io.github.fork.project"
         for name in ("libMFXSwitchRuntime.dylib", "libMFXSwitchProvider.dylib"):
             for change in ({"omit": name}, {"redirect": name}):
                 with self.assertRaisesRegex(ValueError, "Incorrect MFXSwitch link"):
-                    release.check_dmg_layout(self.make_volume(expected, **change), expected)
+                    release.check_pkg_layout(self.make_volume(expected, **change), expected)
 
-    def test_dmg_checks_provider(self):
+    def test_pkg_checks_provider(self):
         expected = "io.github.fork.project"
         for identifier in (expected, expected + ".local", "io.github.original.project"):
             volume = self.make_volume(identifier)
             if identifier == expected:
-                release.check_dmg_layout(volume, expected)
+                release.check_pkg_layout(volume, expected)
             else:
                 with self.assertRaisesRegex(ValueError, r"MFXSwitch.*git remote rename.*\.env\.local"):
-                    release.check_dmg_layout(volume, expected)
+                    release.check_pkg_layout(volume, expected)
 
 
 if __name__ == "__main__":

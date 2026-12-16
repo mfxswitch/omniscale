@@ -4,7 +4,7 @@ The MFXSwitch registry records which providers a player has installed and which 
 
 ## Registry layout
 
-Each macOS account has its own registry at `~/Library/Application Support/MFXSwitch/`. A registration is a symbolic link to the provider directory. The `default` link points to one of those registrations.
+All accounts on the Mac share the registry at `/Library/Application Support/MFXSwitch/`. A registration is a symbolic link to the provider directory. The `default` link points to one of those registrations.
 
 ```text
 MFXSwitch/
@@ -32,32 +32,17 @@ The example above makes `com.example.upscaler` the default. If the app moves, th
 
 **Other providers.** Use `providers/<id>` for a known provider. For a picker, `MFXSwitchListProviders()` returns the default first, followed by other visible providers in ID order. It skips duplicate IDs and library paths. Entries remain valid until you release the list with `MFXSwitchReleaseProviderList()`.
 
-### Account home directory
+### Machine-wide access
+
+Use the absolute path on macOS, including in sandboxed games. Earlier previews looked under the player’s home folder. Rebuild clients and refresh installed launcher copies when upgrading from those previews.
 
 ```swift
-import Darwin
-import Foundation
-
-func registryURL() -> URL? {
-    // In a sandbox, NSHomeDirectory() can point to the app container.
-    // The registry lives in the player's account home directory.
-    var entry = passwd()
-    var result: UnsafeMutablePointer<passwd>?
-    var size = 4096
-    while true {
-        let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: size)
-        defer { buffer.deallocate() }
-        let status = getpwuid_r(getuid(), &entry, buffer, size, &result)
-        if status == ERANGE {
-            size *= 2
-            continue
-        }
-        guard status == 0, result != nil, let home = entry.pw_dir else { return nil }
-        return URL(fileURLWithPath: String(cString: home), isDirectory: true)
-            .appendingPathComponent("Library/Application Support/MFXSwitch")
-    }
-}
+let registry = URL(fileURLWithPath: "/Library/Application Support/MFXSwitch", isDirectory: true)
 ```
+
+The first manager’s installer creates the registry, `providers/` and `weights/sha256/` with owner `root`, group `admin` and mode `0775`. Subsequent managers running as an administrator can register providers and update the default without a privileged helper. Preserve existing registrations, weights and the default during installation. Standard accounts can read the registry and use the selected provider.
+
+Changing the default affects every account. Publish providers from locations that standard accounts cannot modify. A game still needs permission to read the resources and load the selected library.
 
 ### Provider approval
 

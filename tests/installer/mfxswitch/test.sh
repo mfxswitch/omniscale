@@ -6,6 +6,12 @@ python3 tests/installer/mfxswitch/ios.py "$app"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
+source third_party/mfxswitch/tests/runtime/isolated.sh
+isolated_registry "$home/Library/Application Support/MFXSwitch" "$home"
+ditto "$app" "$home/$(basename "$app")"
+app="$home/$(basename "$app")"
+cp "$home/libMFXSwitchRuntime.dylib" "$app/Contents/Frameworks/"
+codesign -fs - "$app"
 xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/main.swift -o "$home/check"
 for route in plugin builtin native; do

@@ -5,6 +5,12 @@ cd "$(dirname "$0")/../../.."
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
+source third_party/mfxswitch/tests/runtime/isolated.sh
+isolated_registry "$home/Library/Application Support/MFXSwitch" "$home"
+ditto "$app" "$home/$(basename "$app")"
+app="$home/$(basename "$app")"
+cp "$home/libMFXSwitchRuntime.dylib" "$app/Contents/Frameworks/"
+codesign -fs - "$app"
 xcrun clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=26.0 \
     -Itools/bench -Isrc/fsr41x -Isrc/common -framework Foundation -framework Metal -framework MetalFX \
     tests/installer/mfxswitch/live_modes.mm -o "$home/check"

@@ -10,11 +10,8 @@ import Foundation
         let provider = MFXSwitch(support: support, runtime: app.appendingPathComponent("Resources/MFXSwitch"))
         precondition(HookActivity.directory.path.hasPrefix(home + "/"))
         let exe = URL(fileURLWithPath: CommandLine.arguments[3])
-        // Use a separate store under the real Application Support directory,
-        // with links into the signed fixture's embedded app.
         let weightHome = URL(fileURLWithPath: CommandLine.arguments[4])
-        try MFXSwitch(support: weightHome.appendingPathComponent("Library/Application Support"),
-                      runtime: provider.runtime).installSharedWeights()
+        try MFXSwitch(support: support, runtime: provider.runtime, directory: weightHome).installSharedWeights()
         let launch = NativeLaunch(contents: app)
         let modes: [NativeMode] = [.system, .full, .system, .lite, .system]
         for route in ["direct", "steam", "dlopen"] {

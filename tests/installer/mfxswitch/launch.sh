@@ -5,6 +5,12 @@ cd "$(dirname "$0")/../../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
+source third_party/mfxswitch/tests/runtime/isolated.sh
+isolated_registry "$home/Library/Application Support/MFXSwitch" "$home"
+ditto "$app" "$home/$(basename "$app")"
+app="$home/$(basename "$app")"
+cp "$home/libMFXSwitchRuntime.dylib" "$app/Contents/Frameworks/"
+codesign -fs - "$app"
 game="$home/Fixture Game.app"
 mkdir -p "$game/Contents/MacOS"
 cat >"$game/Contents/Info.plist" <<'PLIST'

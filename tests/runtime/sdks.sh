@@ -29,16 +29,20 @@ ditto "$mac/MFXSwitchRuntime.framework/Resources/MFXSwitch.bundle" "$scratch/MFX
 "$scratch/check" bundled
 codesign --verify --strict --all-architectures "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"
 echo "Bundled catalog and launcher signature passed"
-clang++ "${flags[@]}" tests/provider/launcher.mm -o "$scratch/renderer"
-env -i HOME="$scratch" CFFIXED_USER_HOME="$scratch" "$scratch/renderer" >"$scratch/system"
-env -i HOME="$scratch" CFFIXED_USER_HOME="$scratch" \
-    DYLD_INSERT_LIBRARIES="$bundle/Launcher/lib/libMFXSwitchRuntime.dylib" \
-    "$scratch/renderer" >"$scratch/bundled"
-if cmp -s "$scratch/system" "$scratch/bundled"; then
-    echo "Bundled launcher produced system output" >&2
-    exit 1
+# Only exercise the archive's no-provider fallback when the machine really
+# has no default. The launcher suite below always uses a private registry.
+if [[ ! -e "/Library/Application Support/MFXSwitch/default" ]]; then
+    clang++ "${flags[@]}" tests/provider/launcher.mm -o "$scratch/renderer"
+    env -i HOME="$scratch" CFFIXED_USER_HOME="$scratch" "$scratch/renderer" >"$scratch/system"
+    env -i HOME="$scratch" CFFIXED_USER_HOME="$scratch" \
+        DYLD_INSERT_LIBRARIES="$bundle/Launcher/lib/libMFXSwitchRuntime.dylib" \
+        "$scratch/renderer" >"$scratch/bundled"
+    if cmp -s "$scratch/system" "$scratch/bundled"; then
+        echo "Bundled launcher produced system output" >&2
+        exit 1
+    fi
+    echo "Bundled launcher GPU output passed"
 fi
-echo "Bundled launcher GPU output passed"
 if [[ -n ${3:-} ]]; then
     bash tests/provider/bundled.sh "$3" "$mac"
     bash tests/provider/launcher.sh "$3" "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"

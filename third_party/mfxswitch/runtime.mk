@@ -6,7 +6,7 @@ MFX_RUNTIME_HEADERS := $(MFX_ROOT)/src/runtime/MFXSwitchRuntime.h $(MFX_ROOT)/sr
 MFX_RUNTIME_FLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden \
     -mmacosx-version-min=$(MFX_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_RUNTIME_OBJECTS := $(addprefix $(MFX_RUNTIME_SDK)/obj/,Runtime.o Discovery.o Ownership.o Temporal.o Interpolation.o)
-$(MFX_RUNTIME_SDK)/obj/Discovery.o: $(MFX_ROOT)/src/common/mfxswitch_home.h
+$(MFX_RUNTIME_SDK)/obj/Discovery.o: $(MFX_ROOT)/src/common/mfxswitch_registry.h
 $(MFX_RUNTIME_SDK)/obj/Interpolation.o: $(MFX_ROOT)/hook/extra_presentation.h
 $(MFX_RUNTIME_SDK)/obj/%.o: $(MFX_ROOT)/src/runtime/%.mm $(MFX_ROOT)/src/runtime/Attach.h $(MFX_ROOT)/src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) $(MFX_ROOT)/runtime.mk Makefile
 	mkdir -p $(@D)

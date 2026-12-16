@@ -4,11 +4,13 @@ sdk=$1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 registry="$tmp/Library/Application Support/MFXSwitch"
+source tests/runtime/isolated.sh
+isolated_registry "$registry" "$tmp"
 clang -I"$sdk/include" -dynamiclib tests/runtime/marker.c -o "$tmp/marker.dylib"
 support=(-Wl,-force_load,"$sdk/lib/libMFXSwitchProviderRuntime.a" -lc++ -framework Foundation -framework Metal -framework MetalFX)
 clang -Wall -Wextra -Werror -dynamiclib -I"$sdk/include" tests/runtime/provider.m "${support[@]}" -o "$tmp/provider.dylib"
 clang++ -std=c++17 -Wall -Wextra -Werror -fobjc-arc -Wl,-dead_strip -I"$sdk/include" \
-    tests/runtime/game.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework MetalFX -framework Foundation \
+    tests/runtime/game.mm "$tmp/discovery.o" "$sdk/lib/libMFXSwitchRuntime.a" -framework MetalFX -framework Foundation \
     -framework Metal -framework Security -o "$tmp/game"
 for id in org.test.z org.test.a org.test.v1 org.test.legacy; do
     dir="$registry/providers/$id"
@@ -27,7 +29,7 @@ for id in org.test.z org.test.a org.test.v1 org.test.legacy; do
 done
 ln -s providers/org.test.z "$registry/default"
 clang -I"$sdk/include" -c tests/runtime/launcher.c -o "$tmp/launcher.o"
-clang++ "$tmp/launcher.o" "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework Security -o "$tmp/launcher"
+clang++ "$tmp/launcher.o" "$tmp/discovery.o" "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework Security -o "$tmp/launcher"
 env -i HOME="$tmp" CFFIXED_USER_HOME="$tmp" DYLD_INSERT_LIBRARIES="$tmp/marker.dylib" "$tmp/launcher"
 for mode in default interpolation selector reject selection hybrid deferred invalid denoising denoising-hybrid abi3 legacy legacy-bundled stale; do
     if [ "$mode" = abi3 ]; then

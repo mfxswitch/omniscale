@@ -8,22 +8,20 @@ trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
 game="$home/Fixture.app"
 mkdir -p "$game/Contents/MacOS" "$game/Contents/Resources"
-# Use a unique sibling of the real user registry. Never change its default.
-registry=$(mktemp -d "$HOME/Library/Application Support/MFXSwitchTest.XXXXXX")
-trap 'rm -rf "$registry" "$scratch"' EXIT
 ditto "$app" "$game/Contents/Resources/FSR4Mac.app"
 app="$game/Contents/Resources/FSR4Mac.app"
+registry="$game/Contents/Resources/Registry"
 provider="$app/Contents/Resources/MFXSwitch"
 id=$(plutil -extract id raw "$provider/manifest.json")
-mkdir "$registry/providers"
+mkdir -p "$registry/providers"
 ln -s "$provider" "$registry/providers/$id"
 ln -s "providers/$id" "$registry/default"
 
 # Compile only the fixture launcher with a different registry name. It still
-# has to discover the account home and follow both links from the sandbox.
+# has to discover the default and follow both links from the sandbox.
 runtime="$app/Contents/Frameworks/libMFXSwitchRuntime.dylib"
 xcrun clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=26.0 -dynamiclib \
-    -DMFXSWITCH_LAUNCHER=1 -DMFXSWITCH_TEST_REGISTRY=\""${registry##*/}"\" \
+    -DMFXSWITCH_LAUNCHER=1 -DMFXSWITCH_TEST_REGISTRY=\""$registry"\" \
     third_party/mfxswitch/src/runtime/{Discovery.mm,Launcher.mm} \
     -framework Foundation -framework Security \
     -Wl,-dead_strip,-no_exported_symbols -install_name @rpath/libMFXSwitchRuntime.dylib -o "$runtime"

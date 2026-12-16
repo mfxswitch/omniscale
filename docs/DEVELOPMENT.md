@@ -57,9 +57,9 @@ make test-fsr-pre-m5        # forced SIMD and exact Winograd
 ```
 
 See the [test environment and release checks](NATIVE_RUNTIME.md#release-checks).
-Build `FSR4Mac Local.app` and its development DMG under `dist/local/` with `make installer INSTALLER_VERSION=v5.0-beta.1`. Use `make release` for the release DMG in `dist/release/`.
+Build `FSR4Mac Local.app` and its development package under `dist/local/` with `make installer INSTALLER_VERSION=v5.0-beta.1`. Use `make release` for the release package in `dist/release/`.
 For the [verified release package](NATIVE_RUNTIME.md#release-build), including
-the app DMG, three MFXSwitch SDK archives and checksums, run
+the app package, two MFXSwitch SDK archives and checksums, run
 `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.1` from a clean, prepared checkout.
 
 ---

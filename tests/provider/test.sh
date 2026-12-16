@@ -7,10 +7,12 @@ trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
 sdk=build/MFXSwitchRuntime
 make mfxswitch-runtime
-clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/game.mm \
+registry="$home/Library/Application Support/MFXSwitch"
+source third_party/mfxswitch/tests/runtime/isolated.sh
+isolated_registry "$registry" "$home"
+clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/game.mm "$home/discovery.o" \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -o "$home/game"
-registry="$home/Library/Application Support/MFXSwitch"
 mkdir -p "$registry/providers" "$home/Library/Application Support/fsr4-native-macos"
 frameworks="$app/Contents/Frameworks"
 for choice in default full; do
@@ -30,7 +32,7 @@ done
 
 support="$home/Library/Application Support/fsr4-native-macos"
 mkdir -p "$support/ANR" "$support/dist/crossover"
-clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm \
+clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm "$home/discovery.o" \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -framework QuartzCore -o "$home/interpolation"
 check_fg() {

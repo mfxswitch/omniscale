@@ -1,12 +1,12 @@
 # Integrate FSR 4 into a launcher or game
 
-[MFXSwitch](../third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use the player’s chosen MetalFX provider.
+[MFXSwitch](../third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use the Mac’s default MetalFX provider.
 On macOS, a separately installed provider lets developers support models whose weights they
 can’t redistribute. FSR4Mac registers as a provider when opened.
 
 ## Mac launchers
 
-For direct injection, look for `~/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchProvider.dylib`
+For direct injection, look for `/Library/Application Support/MFXSwitch/default/lib/libMFXSwitchProvider.dylib`
 at each launch. The standalone provider installs the MetalFX hooks. For a fixed path,
 ship the modeless `Launcher/lib/libMFXSwitchRuntime.dylib` from the Runtime SDK instead.
 
@@ -29,7 +29,7 @@ func launch(_ game: Process, runtime: URL?) throws {
 }
 ```
 
-The modeless loader resolves the player's default provider inside the game. See [launcher integration](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) for launch options.
+The modeless loader resolves the Mac's default provider inside the game. See [launcher integration](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) for launch options.
 For a shared loader such as CrossOver’s D3DMetal framework, install the runtime as
 `libMFXSwitchRuntimeOptIn.dylib` and set `MFXSWITCH_ENABLED=1` only in participating bottles.
 Review [provider trust](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#provider-approval) before enabling external code.

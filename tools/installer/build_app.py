@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import plistlib
 import os
 import re
 import shutil
@@ -317,20 +318,36 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False) -> Pa
     return app
 
 
-def build_dmg(app: Path, version: str, out: Path) -> Path:
+def build_pkg(app: Path, version: str, out: Path) -> Path:
     suffix = "" if app.stem == APP_NAME else "-Local"
-    dmg = out / f"FSR4-Installer-{version}{suffix}.dmg"
-    if dmg.exists():
-        dmg.unlink()
-    with tempfile.TemporaryDirectory() as scratch:
-        stage = Path(scratch) / app.stem
-        stage.mkdir()
-        run(["ditto", app, stage / app.name])
-        os.symlink("/Applications", stage / "Applications")
-        run(["hdiutil", "create", "-volname", app.stem, "-srcfolder", stage,
-             "-fs", "HFS+", "-format", "ULFO", "-ov", dmg])
-    print(f"{dmg}: {dmg.stat().st_size / 1e6:.1f} MB")
-    return dmg
+    package = out / f"FSR4-Installer-{version}{suffix}.pkg"
+    identifier = "org.fsr4mac.installer.pkg" + (".local" if suffix else "")
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        payload = stage / "payload"
+        scripts = stage / "scripts"
+        payload.mkdir()
+        scripts.mkdir()
+        shutil.copy2(HERE / "preinstall", scripts / "preinstall")
+        run(["ditto", app, payload / app.name])
+        # pkgbuild maps payload ownership to root. Generated model files can
+        # arrive as 0600, so set read/traverse access on the staged copy only.
+        run(["chmod", "-R", "-P", "a+rX,go-w", payload / app.name])
+        run(["codesign", "--verify", "--deep", "--strict", payload / app.name])
+        # Both editions have the same app bundle ID. Pin the destination by
+        # name so Installer never relocates Local onto the release app.
+        components = stage / "components.plist"
+        components.write_bytes(plistlib.dumps([{
+            "RootRelativeBundlePath": app.name,
+            "BundleIsRelocatable": False,
+            "BundleIsVersionChecked": False,
+            "BundleHasStrictIdentifier": True,
+            "BundleOverwriteAction": "upgrade",
+        }]))
+        run(["pkgbuild", "--root", payload, "--install-location", "/Applications",
+             "--identifier", identifier, "--version", version.lstrip("v"),
+             "--component-plist", components, "--scripts", scripts, package])
+    return package
 
 
 def main():
@@ -338,14 +355,14 @@ def main():
     p.add_argument("version")
     p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", default=str(ROOT / "dist" / "local"))
-    p.add_argument("--dmg", action="store_true", help="also build FSR4-Installer-<version>-Local.dmg")
+    p.add_argument("--pkg", action="store_true", help="also build FSR4-Installer-<version>-Local.pkg")
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     app = build_app(args.version, args.rev, out)
     print(app)
-    if args.dmg:
-        build_dmg(app, args.version, out)
+    if args.pkg:
+        build_pkg(app, args.version, out)
 
 
 if __name__ == "__main__":

@@ -43,7 +43,8 @@ int main(int argc, char **argv) {
             auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
             auto records = [&] { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:NULL]; };
             require(records().count == 0, "early activity");
-            MFXSwitchInitialize();
+            if (bundled) MFXSwitchInitializeWithoutProvider();
+            else MFXSwitchInitialize();
             require(MFXSwitchGetModelCount() == (bundled ? 2 : 4) && records().count == (bundled ? 0 : 1), "registration");
             require(MFXSwitchGetModelSource(0) == (bundled ? MFXSwitchSourceBundled : MFXSwitchSourceProvider),
                     "wrong initial implementation");

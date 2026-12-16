@@ -39,7 +39,7 @@ struct NotProtonPlugin: Sendable {
     }
 
     private static let prefix = "# MFXSwitch NotProton plugin v"
-    private static let version = 6
+    private static let version = 7
     private static func header(group: String) -> String {
         """
         [NOTPROTON_MFXSWITCH_DEFAULT]

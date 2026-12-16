@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# On upgrades leave all provider choices, model data and plugins untouched.
+set -eu
+[ "$3" = / ] || exit 1
+umask 022
+cd '/Library/Application Support'
+
+# Bootstrap in a root-owned parent. Never recursively change ownership or
+# follow an existing registration, plugin or symlink as root.
+shared() {
+    path=$1
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+        /bin/mkdir -m 755 "$path"
+    fi
+    [ -d "$path" ] && [ ! -L "$path" ] || exit 1
+    case "$(/usr/bin/stat -f '%u:%Lp' "$path")" in
+        0:755|0:775) ;;
+        *) echo "Unexpected owner or mode on $path" >&2; exit 1 ;;
+    esac
+    /usr/bin/chgrp -h admin "$path"
+    /bin/chmod -h 775 "$path"
+}
+
+# Create all registry subdirectories before granting group write on the root.
+# Existing shared trees are maintained by managers without root privileges.
+if [ ! -e MFXSwitch ] && [ ! -L MFXSwitch ]; then
+    stage=$(/usr/bin/mktemp -d .MFXSwitch.XXXXXX)
+    trap '/bin/rm -rf "$stage"' EXIT
+    shared "$stage/providers"
+    /bin/mkdir "$stage/weights"
+    /bin/mkdir "$stage/weights/sha256"
+    shared "$stage/weights/sha256/mfx.amd.fsr.4.1.1"
+    shared "$stage/weights/sha256/mfx.amd.fsr.4.1.2"
+    shared "$stage/weights/sha256"
+    shared "$stage/weights"
+    /bin/mv "$stage" MFXSwitch
+    trap - EXIT
+    /bin/chmod 755 MFXSwitch
+fi
+shared MFXSwitch
+if [ ! -e FSR4Mac ] && [ ! -L FSR4Mac ]; then
+    /bin/mkdir -m 755 FSR4Mac
+fi
+[ ! -L FSR4Mac ] && [ -d FSR4Mac ] && [ "$(/usr/bin/stat -f '%u:%Lp' FSR4Mac)" = '0:755' ] || exit 1
+shared FSR4Mac/Plugins

@@ -69,7 +69,7 @@ struct FSR4MacApp: App {
                     Button("Unregister from MFXSwitch") {
                         overrides.perform { try overrides.provider.unregister() }
                     }
-                    .disabled(overrides.registration != .ours)
+                    .disabled(overrides.registration != .ours || !overrides.canManageRegistry)
                 }
                 Button("Set Up ANR…") {
                     delegate.openLauncher?(id: "main")
@@ -358,14 +358,21 @@ final class MFXSwitchController {
         }
     }
     var isDefault: Bool { current == .ours && registration == .ours }
+    var canManageRegistry: Bool {
+        FileManager.default.isWritableFile(atPath: provider.directory.path)
+    }
     var canMakeDefault: Bool {
-        started && !conflict && current != .blocked && !isDefault
+        started && canManageRegistry && !conflict && current != .blocked && !isDefault
     }
 
     func start() {
         guard !started else { return }
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
+        guard canManageRegistry else {
+            refresh()
+            return
+        }
         perform {
             try provider.registerAtLaunch()
             try provider.installSharedWeights()
@@ -373,7 +380,7 @@ final class MFXSwitchController {
     }
 
     func syncRegistration() {
-        guard started, !CommandLine.arguments.contains("--snapshot"), provider.registration == .ours
+        guard started, canManageRegistry, !CommandLine.arguments.contains("--snapshot"), provider.registration == .ours
         else { refresh(); return }
         perform { try provider.register() }
     }

@@ -15,7 +15,7 @@ import Foundation
         let registry = support.appendingPathComponent("MFXSwitch")
         let provider = contents.appendingPathComponent("Resources/MFXSwitch")
         let fm = FileManager.default
-        let manager = MFXSwitch(support: support, runtime: provider)
+        let manager = MFXSwitch(support: support, runtime: provider, directory: registry)
         precondition(!fm.fileExists(atPath: registry.path))
         try manager.registerAtLaunch()
         precondition(manager.registration == .ours && manager.current == .ours)
@@ -29,21 +29,17 @@ import Foundation
             try fm.destinationOfSymbolicLink(atPath: file.path)
         }
         let sources = contents.appendingPathComponent("Resources/SharedWeights")
-        let links = try files.map(target)
         let expected = try fm.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
-        precondition(Set(links) == Set(expected.map(\.path)))
+        let actualData = try files.map { try Data(contentsOf: $0) }
+        let expectedData = try expected.map { try Data(contentsOf: $0) }
+        precondition(Set(actualData) == Set(expectedData))
+        precondition(files.allSatisfy { (try? target($0)) == nil })
         let file = files[0]
         let inode = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
         try manager.installSharedWeights()
         let reused = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
         precondition(inode == reused)
         let original = try Data(contentsOf: file)
-        try fm.removeItem(at: file)
-        try original.write(to: file, options: .withoutOverwriting)
-        try manager.installSharedWeights()
-        let migrated = try target(file)
-        precondition(migrated == links[0])
-
         let alternate = home.appendingPathComponent("Another manager.bin")
         try original.write(to: alternate)
         try fm.removeItem(at: file)
@@ -62,9 +58,12 @@ import Foundation
         let retained = try target(file)
         precondition(untouched == corrupt && retained == alternate.path)
         try fm.removeItem(at: alternate)
-        try manager.installSharedWeights()
-        let repaired = try target(file)
-        precondition(repaired == links[0] && !fm.fileExists(atPath: alternate.path))
+        do {
+            try manager.installSharedWeights()
+            fatalError("Replaced dangling link")
+        } catch CocoaError.fileReadCorruptFile {}
+        let dangling = try target(file)
+        precondition(dangling == alternate.path && !fm.fileExists(atPath: alternate.path))
 
         try fm.removeItem(at: file)
         try corrupt.write(to: file, options: .withoutOverwriting)
@@ -76,7 +75,7 @@ import Foundation
         precondition(preserved == corrupt)
         try fm.removeItem(at: file)
         try manager.installSharedWeights()
-        print("Weight links installed, migrated, reused, repaired and protected against conflicts")
+        print("Weight files installed, reused and protected against conflicts")
         let plugin = NotProtonPlugin(home: home, source: launch.runtime)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")

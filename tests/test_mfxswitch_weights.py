@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import pwd
 from pathlib import Path
 import subprocess
 import tempfile
@@ -42,10 +41,10 @@ class WeightStoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1 if expected is None else 0, result.stderr)
         self.assertEqual(result.stdout, expected or b"")
 
-    def test_account_home_ignores_redirected_home(self):
-        home = subprocess.check_output([self.reader, "--account-home"], text=True,
+    def test_machine_registry_ignores_redirected_home(self):
+        home = subprocess.check_output([self.reader, "--registry"], text=True,
                                        env=dict(os.environ, HOME=str(self.root), CFFIXED_USER_HOME=str(self.root)))
-        self.assertEqual(home.strip(), pwd.getpwuid(os.getuid()).pw_dir)
+        self.assertEqual(home.strip(), "/Library/Application Support/MFXSwitch")
 
     def test_local_and_missing(self):
         self.resolve(None)

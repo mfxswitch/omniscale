@@ -10,8 +10,8 @@ int main(int argc, char **argv) {
                 printf("%s %zu %s %s\n", model.modelID, model.bytes, model.common, model.ultraPerformance);
             return 0;
         }
-        if (argc == 2 && std::string(argv[1]) == "--account-home") {
-            NSString *home = mfxswitch::accountHomeDirectory();
+        if (argc == 2 && std::string(argv[1]) == "--registry") {
+            NSString *home = mfxswitch::registryDirectory();
             if (!home.isAbsolutePath) return 1;
             puts(home.fileSystemRepresentation);
             return 0;
@@ -19,7 +19,7 @@ int main(int argc, char **argv) {
         if (argc != 5) return 2;
         auto path = [](const char *s) { return [NSString stringWithUTF8String:s]; };
         NSData *bytes = mfxswitch_weights::resolve(path(argv[1]), argv[4],
-                                                   strtoull(argv[2], nullptr, 10), argv[3], NSHomeDirectory);
+                                                   strtoull(argv[2], nullptr, 10), argv[3], [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/MFXSwitch"]);
         if (!bytes) return 1;
         return fwrite(bytes.bytes, 1, bytes.length, stdout) == bytes.length ? 0 : 2;
     }

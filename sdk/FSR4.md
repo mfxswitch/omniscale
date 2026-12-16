@@ -4,6 +4,14 @@ The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite R
 
 SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. Provider ABI 3 binaries remain compatible.
 
+## Before building
+
+To test with a provider on macOS, install and run [FSR4Mac](https://github.com/pikandchute/fsr4-native-macos) (v5 or later) or another compatible MFXSwitch provider before building your game or launcher.
+
+For FSR4Mac, run the macOS installer and open the app from **Applications** once as an administrator to register the provider. Choose **MFXSwitch → Make Default** if prompted. You can then quit FSR4Mac.
+
+You can skip this step for bundled-only builds and iOS.
+
 ## Swift Package Manager
 
 Add the extracted `MFXSwitchRuntimeBundled` folder as a local package in Xcode. Choose one SDK package per project. Both packages define the same modules and launcher product.

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 import subprocess
 import sys
 import tempfile
@@ -67,13 +68,16 @@ def check_payload(app, crossover, version):
                 raise ValueError(f"CrossOver file differs at {name}")
 
 
-def check_dmg_layout(volume, expected):
-    applications = volume / "Applications"
-    if not applications.is_symlink() or applications.readlink() != Path("/Applications"):
-        raise ValueError("Expected Applications link to /Applications in the DMG")
+def check_pkg_layout(volume, expected):
     app = volume / f"{installer.APP_NAME}.app"
     if app.is_symlink() or not app.is_dir():
-        raise ValueError("Expected an app bundle in the DMG")
+        raise ValueError("Expected an app bundle in the package")
+    for path in app.rglob("*"):
+        if path.is_symlink():
+            continue
+        required = 0o005 if path.is_dir() else 0o004
+        if path.stat().st_mode & required != required:
+            raise ValueError(f"Package resource inaccessible after root installation: {path}")
     contents = app / "Contents"
     provider = contents / "Resources/MFXSwitch"
     manifest = json.loads((provider / "manifest.json").read_text())
@@ -92,18 +96,19 @@ def check_dmg_layout(volume, expected):
     return app
 
 
-def check_dmg(dmg, expected, extract_to=None):
-    run("hdiutil", "verify", dmg)
+def check_pkg(pkg, expected, extract_to=None):
     with tempfile.TemporaryDirectory() as tmp:
-        volume = Path(tmp) / "volume"
-        volume.mkdir()
-        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", volume, dmg)
-        try:
-            app = check_dmg_layout(volume, expected)
-            if extract_to is not None:
-                run("ditto", app, extract_to)
-        finally:
-            run("hdiutil", "detach", volume)
+        expanded = Path(tmp) / "expanded"
+        run("pkgutil", "--expand-full", pkg, expanded)
+        metadata = ET.parse(expanded / "PackageInfo").getroot()
+        if (metadata.get("install-location") != "/Applications" or
+                metadata.get("identifier") != "org.fsr4mac.installer.pkg" or
+                metadata.find("scripts/preinstall") is None or
+                (expanded / "Scripts/preinstall").read_bytes() != (installer.HERE / "preinstall").read_bytes()):
+            raise ValueError("Invalid installer location, identifier or registry setup script")
+        app = check_pkg_layout(expanded / "Payload", expected)
+        if extract_to is not None:
+            run("ditto", app, extract_to)
 
 
 def check_sdk_payloads(stage, resources):
@@ -150,8 +155,8 @@ def build_sdks(stage, resources):
     run("bash", "tests/runtime/sdks.sh", "--bundled", stage, resources.parent.parent)
 
 
-def stage_artifacts(version, stage, dmg):
-    artifacts = [dmg]
+def stage_artifacts(version, stage, pkg):
+    artifacts = [pkg]
     for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
         artifacts.append((stage / f"{name}.zip").replace(stage / f"{name}-{version}.zip"))
     sums = stage / "SHA256SUMS"
@@ -176,9 +181,9 @@ def release(version, out):
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
         app = installer.build_app(version, commit, stage, release=True)
-        dmg = installer.build_dmg(app, version, stage)
+        pkg = installer.build_pkg(app, version, stage)
         extracted = stage / "extracted" / app.name
-        check_dmg(dmg, expected, extracted)
+        check_pkg(pkg, expected, extracted)
         run("codesign", "--verify", "--deep", "--strict", extracted)
         run(sys.executable, ROOT / "tools/crossover/package_release.py", version,
             "--out", stage, "--prebuilt", extracted / "Contents/Resources")
@@ -190,7 +195,7 @@ def release(version, out):
         build_sdks(stage, extracted / "Contents/Resources")
         if revision() != commit:
             raise SystemExit("Git revision changed during the build")
-        for path in stage_artifacts(version, stage, dmg):
+        for path in stage_artifacts(version, stage, pkg):
             path.replace(out / path.name)
     print(f"Verified {version} from {commit} in {out}")
 
@@ -200,16 +205,16 @@ if __name__ == "__main__":
     parser.add_argument("version", help="Release version such as v5.0 or v5.0-beta.1")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/release")
     parser.add_argument("--check-repo", metavar="OWNER/REPO",
-                        help="verify the existing DMG against the intended GitHub destination")
+                        help="verify the existing package against the intended GitHub destination")
     args = parser.parse_args()
     if not re.fullmatch(r"v?\d+\.\d+(?:\.\d+)?(?:-beta\.[1-9]\d*)?", args.version):
         parser.error("Use a version such as v5.0, v5.0.1 or v5.0-beta.1")
     try:
         if args.check_repo:
-            dmg = args.out / f"FSR4-Installer-{args.version}.dmg"
+            pkg = args.out / f"FSR4-Installer-{args.version}.pkg"
             expected = installer.repository_id(args.check_repo)
-            check_dmg(dmg, expected)
-            print(f"{dmg}: verified {expected}")
+            check_pkg(pkg, expected)
+            print(f"{pkg}: verified {expected}")
         else:
             release(args.version, args.out.resolve())
     except (ValueError, KeyError, zipfile.BadZipFile) as error:

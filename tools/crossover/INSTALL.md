@@ -40,7 +40,7 @@ To remove the integration, close all affected bottles and run
 The installer sets `MFXSWITCH_ENABLED=1` and `D3DM_ENABLE_METALFX=1` in the
 chosen bottle. D3DMetal loads `libMFXSwitchRuntimeOptIn.dylib`. The runtime stays
 inactive unless explicitly enabled. It follows the account’s
-`~/Library/Application Support/MFXSwitch/default` symlink inside the game.
+`/Library/Application Support/MFXSwitch/default` symlink inside the game.
 
 - CrossOver 24/25 normally supports `D3DMETAL_FRAMEWORK_PATH`. The installer
   redirects the bottle to a patched copy and leaves the app untouched.

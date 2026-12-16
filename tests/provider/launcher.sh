@@ -5,10 +5,15 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
-plain="$PWD/build/MFXSwitchLauncher/lib/libMFXSwitchRuntime.dylib"
+plain="$home/libMFXSwitchRuntime.dylib"
 bundle="${2:-$PWD/build/MFXSwitchLauncherBundled/lib/libMFXSwitchRuntime.dylib}"
 registry="$home/Library/Application Support/MFXSwitch"
+source third_party/mfxswitch/tests/runtime/isolated.sh
+isolated_registry "$registry" "$home"
 support="$home/Library/Application Support/fsr4-native-macos"
+python3 tools/native/build_bundled.py "$home/bundled" --launcher --test-registry "$registry"
+ln -s "$(cd "$(dirname "$bundle")/../Resources" && pwd -P)" "$home/bundled/Resources"
+bundle="$home/bundled/lib/libMFXSwitchRuntime.dylib"
 mkdir -p "$support" "$registry"
 clang++ -std=c++17 -O2 -fobjc-arc tests/provider/launcher.mm -framework Foundation \
     -framework Metal -framework MetalFX -o "$home/game"

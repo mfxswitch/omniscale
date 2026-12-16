@@ -51,7 +51,7 @@ On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX tempora
 
 ### Build with a registered provider
 
-Start with `~/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 4`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
+Start with `/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 4`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
 
 Use `iOS/MFXSwitchRuntime.framework` from that registration. Alternatively, the [Runtime Bundled SDK download](https://github.com/pikandchute/fsr4-native-macos/releases) includes the device framework under `MFXSwitchRuntime.xcframework/ios-arm64/`. For SwiftPM, select the game product and skip the manual linking and resource steps below.
 

@@ -12,6 +12,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
 registry="$home/Library/Application Support/MFXSwitch"
+source tests/runtime/isolated.sh
+isolated_registry "$registry" "$home"
 dir="$registry/providers/org.test.inject"
 mkdir -p "$dir/lib" "$home/a" "$home/b"
 echo '{"schemaVersion":2,"id":"org.test.inject","name":"Test","overrides":["temporal-upscaling"]}' > "$dir/manifest.json"
@@ -25,7 +27,7 @@ if otool -L "$runtime" | grep -q 'MetalFX.framework'; then
 fi
 flags=(-std=c++17 -fobjc-arc -Wl,-dead_strip -I"$headers" -framework Foundation -framework MetalFX -framework Metal)
 clang++ "${flags[@]}" tests/runtime/injection.mm -o "$home/game"
-clang++ "${flags[@]}" -DSTATIC_GAME tests/runtime/injection.mm "$archive" -framework Security -o "$home/static"
+clang++ "${flags[@]}" -DSTATIC_GAME tests/runtime/injection.mm "$home/discovery.o" "$archive" -framework Security -o "$home/static"
 if nm "$home/static" | grep -q 'mfxruntime.*installHooks'; then
     echo "Modeless static game linked MetalFX hook code" >&2
     exit 1
@@ -33,8 +35,11 @@ fi
 a="$home/a/libMFXSwitchRuntime.dylib"
 b="$home/b/libMFXSwitchRuntime.dylib"
 opt="$home/a/libMFXSwitchRuntimeOptIn.dylib"
+# Keep verifying the distributed binary above. Exercise discovery against
+# the same sources with the isolated registry for all injected copies.
+runtime="$home/libMFXSwitchRuntime.dylib"
 cp "$runtime" "$a"
-cp "${3:-$runtime}" "$b"
+cp "$runtime" "$b"
 cp "$runtime" "$opt"
 run() {
     env -i HOME="$home" CFFIXED_USER_HOME="$home" DYLD_INSERT_LIBRARIES="$1" MFX_TEST_PROVIDER="$provider" \
@@ -42,7 +47,7 @@ run() {
 }
 unset enabled
 engine="$home/Game.debug.dylib"
-clang++ "${flags[@]}" -dynamiclib tests/runtime/engine.mm "$archive" -framework Security -o "$engine"
+clang++ "${flags[@]}" -dynamiclib tests/runtime/engine.mm "$home/discovery.o" "$archive" -framework Security -o "$engine"
 clang++ "${flags[@]}" tests/runtime/injection.mm -Wl,-needed_library,"$engine" -o "$home/debug"
 run "$a:$b" debug "$a" "$engine" engine-startup
 run "$a" game "$a" "$engine" engine-late 2>"$home/conflict.log"

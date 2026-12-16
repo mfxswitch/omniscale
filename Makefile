@@ -13,7 +13,7 @@ BINDIR   := tools/bin
 MFX_MIN_MACOS := $(FSR4_MIN_MACOS)
 include third_party/mfxswitch/runtime.mk
 
-FSR41_RUNTIME_HEADERS := $(MFX_ROOT)/src/common/mfxswitch_home.h $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/mfxswitch_resources.h \
+FSR41_RUNTIME_HEADERS := $(MFX_ROOT)/src/common/mfxswitch_registry.h $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/mfxswitch_resources.h \
     src/fsr41x/fsr411_runtime.h src/fsr41x/fsr411_model.h src/fsr41x/fsr411_scratch_layout.h \
     src/common/fsr4_input.h src/common/fsr4_log.h src/fsr41x/fsr411_simd_weights.h src/fsr41x/fsr411_mpp_policy.h \
     src/fsr41x/fsr412_neural_tile.h src/fsr41x/fsr41x_reduced_grid.h src/fsr41x/fsr412_session.inc
@@ -435,9 +435,10 @@ release:
 	python3 tools/installer/release.py "$(INSTALLER_VERSION)"
 
 installer:
-	python3 tools/installer/build_app.py $(INSTALLER_VERSION) --dmg
+	python3 tools/installer/build_app.py $(INSTALLER_VERSION) --pkg
 
 test-installer:
+	bash tests/installer/registry_setup.sh
 	python3 tests/installer/test_provider_id.py
 	mkdir -p build/tests
 	xcrun swiftc -swift-version 6 -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test

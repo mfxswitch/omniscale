@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #if TARGET_OS_OSX
-#include "mfxswitch_home.h"
+#include "mfxswitch_registry.h"
 #endif
 
 namespace mfxswitch_weights {
@@ -59,7 +59,7 @@ static inline NSData *readAndClose(int fd, size_t size, const std::string &diges
 }
 
 static inline NSData *resolve(NSString *local, const std::string &modelID, size_t size,
-                              const std::string &digest, NSString *(*homeDirectory)() = nullptr) {
+                              const std::string &digest, NSString *testRegistry = nil) {
     if (digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != std::string::npos)
         return nil;
     if (local) {
@@ -72,10 +72,9 @@ static inline NSData *resolve(NSString *local, const std::string &modelID, size_
         return nil;
     NSString *model = [NSString stringWithUTF8String:modelID.c_str()];
     if (!model) return nil;
-    NSString *home = homeDirectory ? homeDirectory() : mfxswitch::accountHomeDirectory();
-    if (!home.isAbsolutePath) return nil;
-    NSString *root = [home stringByAppendingPathComponent:
-                      @"Library/Application Support/MFXSwitch/weights/sha256"];
+    NSString *registry = testRegistry ?: mfxswitch::registryDirectory();
+    if (!registry.isAbsolutePath) return nil;
+    NSString *root = [registry stringByAppendingPathComponent:@"weights/sha256"];
     NSString *folder = [root stringByAppendingPathComponent:model];
     // A sandbox can allow the final target without allowing access to the
     // model directory. Reject a visible directory link, but never require
@@ -86,7 +85,7 @@ static inline NSData *resolve(NSString *local, const std::string &modelID, size_
     int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
     return readAndClose(fd, size, digest);
 #else
-    (void)homeDirectory;
+    (void)testRegistry;
     (void)modelID;
     return nil;
 #endif

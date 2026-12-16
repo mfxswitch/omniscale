@@ -15,8 +15,10 @@ final class MFXSwitch {
     let runtime: URL
     let directory: URL
 
-    init(support: URL, runtime: URL) {
-        directory = support.appendingPathComponent("MFXSwitch")
+    static let machineDirectory = URL(fileURLWithPath: "/Library/Application Support/MFXSwitch", isDirectory: true)
+
+    init(support: URL, runtime: URL, directory: URL = MFXSwitch.machineDirectory) {
+        self.directory = directory
         self.support = support
         self.runtime = runtime
         // A provider ID is a single registry path component. Never infer a missing ID.
@@ -136,47 +138,41 @@ final class MFXSwitch {
                 guard data.count == weight.bytes,
                       SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == weight.sha256
                 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
-                try installWeightLink(input, data: data, digest: weight.sha256, folder: folder, dir: dir)
+                try installWeight(data, digest: weight.sha256, folder: folder, dir: dir)
             }
         }
     }
 
-    private func installWeightLink(_ input: URL, data: Data, digest: String, folder: URL, dir: Int32) throws {
-        // Creating the final link is atomic and never replaces an existing entry.
-        if symlinkat(input.path, dir, digest) == 0 { return }
-        guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-
+    // Publish complete files without following or overwriting existing entries.
+    private func installWeight(_ data: Data, digest: String, folder: URL, dir: Int32) throws {
         let path = folder.appendingPathComponent(digest).path
         let conflict = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
-        var original = stat()
-        guard fstatat(dir, digest, &original, AT_SYMLINK_NOFOLLOW) == 0 else { throw conflict }
-        let kind = original.st_mode & S_IFMT
-        guard kind == S_IFREG || kind == S_IFLNK else { throw conflict }
-
-        let fd = openat(dir, digest, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
-        if fd >= 0 {
+        func reuse() throws -> Bool {
+            let fd = openat(dir, digest, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
+            guard fd >= 0 else {
+                if errno == ENOENT { return false }
+                throw conflict
+            }
             let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             defer { try? file.close() }
             var target = stat()
             guard fstat(fd, &target) == 0, target.st_mode & S_IFMT == S_IFREG,
                   target.st_size == data.count, try file.read(upToCount: data.count + 1) == data
             else { throw conflict }
-            // A different manager may already supply this digest.
-            if kind == S_IFLNK { return }
-        } else if kind != S_IFLNK || errno != ENOENT {
-            throw conflict
+            return true
         }
-
-        // Replace a verified beta copy or a dangling link, never its target.
+        if try reuse() { return }
         let temp = "." + UUID().uuidString
-        guard symlinkat(input.path, dir, temp) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let fd = openat(dir, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { _ = unlinkat(dir, temp, 0) }
-        var current = stat()
-        guard fstatat(dir, digest, &current, AT_SYMLINK_NOFOLLOW) == 0,
-              current.st_dev == original.st_dev, current.st_ino == original.st_ino,
-              current.st_ctimespec.tv_sec == original.st_ctimespec.tv_sec,
-              current.st_ctimespec.tv_nsec == original.st_ctimespec.tv_nsec else { throw conflict }
-        if renameat(dir, temp, dir, digest) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try output.write(contentsOf: data)
+        try output.close()
+        if linkat(dir, temp, dir, digest, 0) != 0 {
+            guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard try reuse() else { throw conflict }
+        }
     }
 
     func register() throws {

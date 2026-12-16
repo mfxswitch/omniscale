@@ -388,7 +388,7 @@ do {
     check(paths == ["requires = Library/Application Support/notproton/libMFXSwitchRuntime.dylib"] &&
           (try? Data(contentsOf: copy)) == Data("runtime".utf8) && !exists(registered) &&
           full.state == .installed, "Steam can enable the launcher before registration")
-    check(config.contains("inject = 1") && config.contains("plugin v6") && !config.contains("env = FSR4") &&
+    check(config.contains("inject = 1") && config.contains("plugin v7") && !config.contains("env = FSR4") &&
           config.contains("group = MFXSwitch (FSR4)") && config.contains("[NOTPROTON_MFXSWITCH_DEFAULT]") &&
           !config.contains(".app") && !exists(full.root), "shared launcher config")
     try FileManager.default.removeItem(at: copy)
@@ -400,7 +400,7 @@ do {
     try full.remove()
     check(!exists(copy), "remove managed launcher")
     let v5 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
-        .replacingOccurrences(of: "plugin v6", with: "plugin v5")
+        .replacingOccurrences(of: "plugin v7", with: "plugin v5")
         .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib")
     write(v5, full.config)
     write("unrelated", copy)
@@ -413,7 +413,7 @@ do {
     try full.remove()
     check(exists(registered) && !exists(copy), "leave registered runtime alone")
     let v2 = config.components(separatedBy: "\n").filter { !$0.hasPrefix("# SHA256 ") }.joined(separator: "\n")
-        .replacingOccurrences(of: "plugin v6", with: "plugin v2")
+        .replacingOccurrences(of: "plugin v7", with: "plugin v2")
         .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib\nrequires = /Library/Application Support/MFXSwitch/default/lib/libMFXSwitch.dylib")
     let v1 = v2.replacingOccurrences(of: "plugin v2", with: "plugin v1")
         .replacingOccurrences(of: "MFXSwitch (FSR4)", with: "MFXSwitch")
@@ -426,10 +426,10 @@ do {
         check((try? String(contentsOf: full.config, encoding: .utf8)) == config, "migrate to plugin launcher")
         try full.remove()
     }
-    for version in 2...4 {
+    for version in [2, 3, 4, 6] {
         for name in ["libMFXSwitchHost.dylib", "libMFXSwitchRuntime.dylib"] {
             let file = copy.deletingLastPathComponent().appendingPathComponent(name)
-            let preview = config.replacingOccurrences(of: "plugin v6", with: "plugin v\(version)")
+            let preview = config.replacingOccurrences(of: "plugin v7", with: "plugin v\(version)")
                 .replacingOccurrences(of: paths[0], with: "requires = Library/Application Support/notproton/\(name)")
                 .replacingOccurrences(of: "MFXSwitch (FSR4)", with: version == 2 ? "MFXSwitch" : "MFXSwitch (FSR4)")
             write(preview, full.config)
@@ -473,7 +473,7 @@ do {
     check(full.state == .installed, "built-in migration preserves the shared plugin")
     let sibling = full.config.deletingLastPathComponent().appendingPathComponent("other.conf")
     write("other", sibling)
-    let newer = config.replacingOccurrences(of: "plugin v6", with: "plugin v7")
+    let newer = config.replacingOccurrences(of: "plugin v7", with: "plugin v8")
     write(newer, full.config)
     try full.install()
     check(full.state == .installed && (try? String(contentsOf: full.config, encoding: .utf8)) == newer,
@@ -681,7 +681,9 @@ do {
 do {
     let support = scratch.appendingPathComponent("Overrides Test/Application Support")
     let runtime = scratch.appendingPathComponent("Installed App/NativeRuntime")
-    let missing = MFXSwitch(support: support, runtime: runtime)
+    let registry = support.appendingPathComponent("MFXSwitch")
+    check(MFXSwitch(support: support, runtime: runtime).directory.path == "/Library/Application Support/MFXSwitch", "machine registry")
+    let missing = MFXSwitch(support: support, runtime: runtime, directory: registry)
     let fm = FileManager.default
     check(missing.directory.path == support.appendingPathComponent("MFXSwitch").path, "MFXSwitch registry path")
     check((try? missing.register()) == nil, "reject missing provider")
@@ -689,23 +691,20 @@ do {
     for badID in ["../escape", "a/b.c", "bad..id", "", String(repeating: "a", count: 256) + ".id"] {
         write(#"{"schemaVersion":2,"id":"\#(badID)","name":"FSR","overrides":["temporal-upscaling"]}"#,
               runtime.appendingPathComponent("manifest.json"))
-        let invalid = MFXSwitch(support: support, runtime: runtime)
+        let invalid = MFXSwitch(support: support, runtime: runtime, directory: registry)
         try invalid.registerAtLaunch()
         check(invalid.registration == .blocked && !exists(invalid.directory), "reject unsafe provider ID")
     }
     write(#"{"schemaVersion":2,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling"]}"#,
           runtime.appendingPathComponent("manifest.json"))
-    let fsr = MFXSwitch(support: support, runtime: runtime)
+    let fsr = MFXSwitch(support: support, runtime: runtime, directory: registry)
     check(fsr.provider.lastPathComponent == "io.github.example.fork", "register the bundled fork ID")
     write("", runtime.appendingPathComponent("build/runtime-msl-v1"))
     try fsr.registerAtLaunch()
     check(fsr.registeredProvider(fsr.provider.lastPathComponent) == fsr.provider, "lookup by ID")
-    let second = MFXSwitch(support: scratch.appendingPathComponent("Second account"), runtime: runtime)
-    check(second.current == .missing && second.registeredProvider(fsr.provider.lastPathComponent) == nil,
-          "a different account has its own registry")
-    try second.registerAtLaunch()
-    try second.unregister()
-    check(fsr.current == .ours && second.current == .missing, "account selections stay independent")
+    let second = MFXSwitch(support: scratch.appendingPathComponent("Second account"), runtime: runtime, directory: registry)
+    check(second.current == .ours && second.registration == .ours && second.support != fsr.support,
+          "accounts share a registry but retain separate preferences")
     let alternative = scratch.appendingPathComponent("User alternative")
     write(#"{"schemaVersion":2,"id":"example.user","name":"User","overrides":["temporal-upscaling"]}"#,
           alternative.appendingPathComponent("manifest.json"))
@@ -768,12 +767,12 @@ do {
     let updatePath = scratch.appendingPathComponent("Update/NativeRuntime")
     try fm.createDirectory(at: updatePath.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.copyItem(at: runtime, to: updatePath)
-    let updated = MFXSwitch(support: support, runtime: updatePath)
+    let updated = MFXSwitch(support: support, runtime: updatePath, directory: registry)
     let previousManifest = runtime.appendingPathComponent("manifest.json")
     let currentBytes = try Data(contentsOf: previousManifest)
     write(#"{"schemaVersion":1,"id":"io.github.example.fork","name":"FSR","overrides":["temporal-upscaling"]}"#,
           previousManifest)
-    check(MFXSwitch(support: support, runtime: runtime).registration == .blocked,
+    check(MFXSwitch(support: support, runtime: runtime, directory: registry).registration == .blocked,
           "do not register a v1 package")
     try updated.registerAtLaunch()
     try currentBytes.write(to: previousManifest)
@@ -787,7 +786,7 @@ do {
     try fm.copyItem(at: runtime, to: dev)
     write(#"{"schemaVersion":2,"id":"io.github.example.fork.local","name":"FSR","overrides":["temporal-upscaling"]}"#,
           dev.appendingPathComponent("manifest.json"))
-    let local = MFXSwitch(support: support, runtime: dev)
+    let local = MFXSwitch(support: support, runtime: dev, directory: registry)
     try local.registerAtLaunch()
     check(local.provider.path == fsr.provider.path + ".local" && local.registration == .ours &&
           fsr.registration == .ours && fsr.current == .ours, "local preserves the release default")

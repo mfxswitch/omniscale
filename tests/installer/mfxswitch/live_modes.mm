@@ -21,8 +21,8 @@ int main(int argc, char **argv) {
             };
             for (auto m : {MFXSwitchFSR411, MFXSwitchFSR412}) {
                 for (auto digest : {m.common, m.ultraPerformance}) {
-                    require(mfxswitch_weights::resolve(nil, m.modelID, m.bytes, digest, weightHome) != nil,
-                            "sandbox could not verify shared weight link");
+                    require(mfxswitch_weights::resolve(nil, m.modelID, m.bytes, digest, weightHome()) != nil,
+                            "sandbox could not verify shared weight file");
                 }
             }
             auto handle = argc > 1 ? dlopen(argv[1], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST) : RTLD_DEFAULT;
