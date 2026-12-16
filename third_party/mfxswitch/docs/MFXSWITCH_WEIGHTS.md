@@ -6,7 +6,7 @@ MFXSwitch Weights defines a standard for sharing model weights across implementa
 
 On macOS, store each model’s weights in a folder named after its well-known model ID. No registry entry or local manifest is required.
 
-Name each file using its SHA-256 digest in lowercase hexadecimal, without a prefix or extension.
+Use a real directory for each model. Name each entry with the SHA-256 digest of the weight bytes in lowercase hexadecimal, without a prefix or extension. An entry can be a regular file or a symbolic link to a regular file. The original filename appears here only as a comment.
 
 ```text
 ~/Library/Application Support/MFXSwitch/weights/sha256/
@@ -20,12 +20,22 @@ Name each file using its SHA-256 digest in lowercase hexadecimal, without a pref
 
 The [full JSON weight catalog](mfxswitch_weights.json) maps each model’s original filenames to file sizes and SHA-256 digests.
 
+## Reading weights
+
+Use the model ID, byte count and digest your implementation expects. Try a local resource first if you have one. For a shared resource, open the complete path to the digest in one operation, following the final symlink. Do not require directory enumeration, a successful parent directory open or a separate readability check. The [reference reader](../src/common/mfxswitch_weights.h) accepts both regular files and links.
+
+Check the open descriptor for a regular file and the expected size. Read at most that size and verify the SHA-256 of the bytes you will use. Keep those verified bytes rather than reopening the path. Treat missing, inaccessible, broken or mismatched entries as unavailable. Readers leave the store unchanged.
+
 ## Sandboxed apps
 
-Here, `~` is the player’s account home directory. In a sandboxed game, `NSHomeDirectory()` can point to the app’s container. Use `getpwuid_r(getuid(), …)` and read `pw_dir` to locate the account home. The sandbox may still prevent access. If the game can’t read a shared file, treat it as unavailable.
+Here, `~` is the player’s account home directory. In a sandboxed game, `NSHomeDirectory()` can point to the app’s container. Use `getpwuid_r(getuid(), …)` and read `pw_dir` to find the account home.
+
+On macOS 27, a sandboxed test app could open a known weight link into `/Applications/FSR4Mac.app` even though it could neither enumerate the shared folder nor read a regular file stored there. The symlink grants no additional permission. The game must be allowed to read the target. A link to an inaccessible file still fails. Provider discovery and weight access are independent.
 
 ## Installing shared weights
 
-At launch, FSR4Mac copies the common and Ultra Performance weights for Full and Lite into the shared folder. When a player imports weights, the provider typically verifies the file and saves it in the model’s folder. Stage the complete file there, then rename it atomically to its digest without replacing an existing entry.
+For weights shipped with a manager, link each digest to a verified resource in the installed app. For example, the Full common entry in the layout above can point to `/Applications/FSR4Mac.app/Contents/Resources/SharedWeights/initializers.bin`. For user imports, a verified regular file is also valid. Regular files in this store may only be usable by unsandboxed clients.
 
-If an identical file already exists, reuse it. Report a mismatch instead of overwriting the file. Leave shared weights in place when updating or removing a provider because other implementations may still use them.
+Publish entries atomically. Reuse valid links and leave unrelated entries alone. A manager can replace an identical regular file with a link to its bundled copy, or repair a dangling link with a verified target. Report conflicting contents and preserve them. Never write through a weight symlink. Recheck all bytes when changing a target.
+
+FSR4Mac installs the Full and Lite common and Ultra Performance links on launch. The first launch after upgrading from the copy-based beta migrates matching files. Moving or removing the app can break links. Open the app again from Applications to repair them. A different manager with the same verified weights can also repair a missing target. Older readers that reject symlinks need to update to use linked entries. iOS games use their own packaged resources and never consult this store.

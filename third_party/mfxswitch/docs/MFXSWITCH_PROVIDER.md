@@ -46,7 +46,7 @@ Start by changing the provider ID and name in `manifest.json`. For temporal upsc
 }
 ```
 
-List each supported feature in `overrides`, even when it requires weights that the player installs separately. Check resource availability when the feature runs. The [registry reference](MFXSWITCH_REGISTRY.md) covers provider IDs, well-known model IDs and manifest fields.
+List each supported feature in `overrides`, even when it requires weights that the player installs separately. Check resource availability when the feature runs. For [shared weights](MFXSWITCH_WEIGHTS.md), open the known digest path directly and verify the bytes even when the entry is a symlink. The [registry reference](MFXSWITCH_REGISTRY.md) covers provider IDs, well-known model IDs and manifest fields.
 
 ### Entry point
 

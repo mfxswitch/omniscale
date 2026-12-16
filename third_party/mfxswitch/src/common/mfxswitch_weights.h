@@ -77,10 +77,13 @@ static inline NSData *resolve(NSString *local, const std::string &modelID, size_
     NSString *root = [home stringByAppendingPathComponent:
                       @"Library/Application Support/MFXSwitch/weights/sha256"];
     NSString *folder = [root stringByAppendingPathComponent:model];
-    int directory = open(folder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (directory < 0) return nil;
-    int fd = openat(directory, digest.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
-    close(directory);
+    // A sandbox can allow the final target without allowing access to the
+    // model directory. Reject a visible directory link, but never require
+    // directory access to read a known digest.
+    struct stat st;
+    if (lstat(folder.fileSystemRepresentation, &st) == 0 && !S_ISDIR(st.st_mode)) return nil;
+    NSString *path = [folder stringByAppendingPathComponent:@(digest.c_str())];
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY);
     return readAndClose(fd, size, digest);
 #else
     (void)homeDirectory;
