@@ -11,12 +11,12 @@ Metal compiles device-specific pipelines at runtime without external developer t
 ## Manager build
 
 Direct launches and the native Steam helper inject the model-free
-[injected runtime](MFXSWITCH_LAUNCHER.md) from `Contents/Frameworks/libMFXSwitchRuntime.dylib`.
+[injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) from `Contents/Frameworks/libMFXSwitchRuntime.dylib`.
 The loader resolves the default provider inside the game using the current
 account’s MFXSwitch registry. The provider installs the hooks. A game with a
 static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
-FSR4Mac packages a [v2 provider](MFXSWITCH_PROVIDER.md) and its model data.
+FSR4Mac packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
 Run `python3 tools/installer/build_app.py 5.0-beta.1 --out build/launcher` in a prepared checkout.
 The development app is named `FSR4Mac Local.app` and packages the current working tree. It includes Full and Lite for the 1080 and 2160 tiers, both normal
@@ -87,6 +87,31 @@ The release writes four files under `dist/release/` for the example version.
 
 The app in the DMG includes the iOS SDK. ANR assets are imported
 separately. Signing is ad hoc. The command does not notarize, tag or publish.
+
+### Updating MFXSwitch
+
+The runtime, launcher, provider support library, template, tests and specification
+come from [MFXSwitch](https://github.com/pikandchute/mfxswitch). This repository
+pins a complete source snapshot under [third_party/mfxswitch](../third_party/mfxswitch).
+A normal clone includes it. Building FSR4Mac requires no second checkout or GitHub access.
+
+Make shared changes in MFXSwitch and run `make test` there. After committing,
+import the reviewed revision from a local clone or a remote branch. For example,
+with the MFXSwitch checkout next to FSR4Mac, run these commands in FSR4Mac.
+
+```sh
+git subtree pull --prefix=third_party/mfxswitch --squash ../mfxswitch main
+make test-mfxswitch-runtime test-mfxswitch-launcher test-installer
+```
+
+Review the imported files before publishing them in this public repository.
+The subtree squash commit records the source commit in `git-subtree-split`.
+
+FSR4Mac builds the modeless launcher and provider support archive from
+`runtime.mk`. It supplies the FSR 4 adapter in `src/bundled/FSR4.mm`,
+encoder sources, resources and notices to the runtime builder. The app enables
+Lite for its registered iOS archive. The Runtime Bundled SDK includes only
+Full and Full RG. Run the release checks below to test both configurations.
 
 ### Swift package builds
 
@@ -341,7 +366,7 @@ offline compiler flags are outside this builder's scope.
 
 ## Game integration
 
-The runtime builder exports resources. Use them with the [bundled runtime](MFXSWITCH_RUNTIME.md)
+The runtime builder exports resources. Use them with the [bundled runtime](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md)
 or as `Contents/Resources/NativeRuntime` in the manager app.
 
 The package includes generated MSL, bindings, tables, initializers and native
@@ -354,12 +379,12 @@ HLSL or SPIR-V variant on the player's machine.
 
 ## Discovery for other launchers
 
-Use the [injected runtime](MFXSWITCH_LAUNCHER.md). FSR4Mac registers
+Use the [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md). FSR4Mac registers
 `Contents/Resources/MFXSwitch` in the current account’s
 `~/Library/Application Support/MFXSwitch/` registry. One manifest advertises
 both temporal upscaling and frame generation. Importing ANR changes runtime
 availability without changing the registration or the selected default.
-Unregistering follows the [MFXSwitch replacement rules](MFXSWITCH_REGISTRY.md#removing-a-registration).
+Unregistering follows the [MFXSwitch replacement rules](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#removing-a-registration).
 
 The provider loads assets relative to its registration. Outside the sandbox it reads `~/Library/Application Support/fsr4-native-macos/override-mode`
 at startup, follows changes during play and defaults to Lite. The standalone builder omits the registration
@@ -391,7 +416,7 @@ a Metal-capable Mac to check live transitions on a single classic scaler.
 
 ### iOS static library
 
-FSR4Mac supplies one arm64 iOS 26+ [Runtime SDK](MFXSWITCH_RUNTIME.md).
+FSR4Mac supplies one arm64 iOS 26+ [Runtime SDK](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md).
 Resolve the provider at build time and check `ios.runtimeABI: 4` in its manifest.
 Link `iOS/lib/libMFXSwitchRuntime.a` with Foundation, Metal, MetalFX and libc++.
 Add `iOS/include` to the header search path and copy `iOS/Resources` into the main
@@ -400,10 +425,10 @@ before creating temporal scalers. The game continues to use MetalFX normally.
 
 #### Model selection
 
-Use the [runtime model picker](MFXSWITCH_RUNTIME.md#offer-a-model-picker) to choose
+Use the [runtime model picker](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker) to choose
 a bundled model or system MetalFX. FSR4Mac’s registered iOS library includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
-Use the [MFXSwitch model ID](MFXSWITCH_REGISTRY.md#well-known-ids)
+Use the [MFXSwitch model ID](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#well-known-ids)
 for both the macOS and iOS C APIs. FSR4Mac maps each ID to an internal
 profile. CLI arguments and `FSR4_PROFILE` still use the profile column.
 

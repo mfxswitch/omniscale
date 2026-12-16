@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#import "../runtime/MFXSwitchProvider.h"
+#import "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 // Private ObjC classes still occupy a process-wide namespace.
 #define Fsr4OwnerLifetime FSR4ProviderOwnerLifetime
 #define FSR4FGMonitor FSR4ProviderFGMonitor

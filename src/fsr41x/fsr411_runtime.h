@@ -5,8 +5,8 @@
 #pragma once
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
-#include "mfxswitch_weights.h"
-#include "mfxswitch_resources.h"
+#include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
+#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

@@ -109,7 +109,7 @@ def macro_plugin_args() -> list:
     return ["-plugin-path", str(plugins)] if plugins.is_dir() else []
 
 
-# Assigned in docs/MFXSWITCH_REGISTRY.md. A prefix alone does not establish an assignment.
+# Assigned in third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md. A prefix alone does not establish an assignment.
 FSR_FULL = "mfx.amd.fsr.4.1.1"
 FSR_LITE = "mfx.amd.fsr.4.1.2"
 WELL_KNOWN_UPSCALERS = frozenset({FSR_FULL, FSR_LITE})

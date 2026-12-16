@@ -67,7 +67,7 @@ class WeightStoreTests(unittest.TestCase):
             "mfx.amd.fsr.4.1.2": (import_model.LITE_INIT_SIZE, import_model.LITE_COMMON_SHA,
                                  import_model.LITE_UP_SHA),
         }
-        catalog = json.loads((ROOT / "docs/mfxswitch_weights.json").read_text())
+        catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
         self.assertEqual(catalog.keys(), expected.keys())
         rows = subprocess.check_output([self.reader], text=True).splitlines()
         self.assertEqual(len(rows), len(expected))
@@ -82,8 +82,8 @@ class WeightStoreTests(unittest.TestCase):
         self.assertFalse(expected)
 
     def test_layout_matches_catalog(self):
-        catalog = json.loads((ROOT / "docs/mfxswitch_weights.json").read_text())
-        layout = (ROOT / "docs/MFXSWITCH_WEIGHTS.md").read_text()
+        catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
+        layout = (ROOT / "third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md").read_text()
         for model, entries in catalog.items():
             folder = layout.split(model + "/", 1)[1].split("mfx.", 1)[0].split("```", 1)[0]
             for filename, entry in entries.items():

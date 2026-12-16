@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // FSR4Mac supplies the model table. The provider runtime supplies activation.
-#include "../runtime/ABI3Layout.h"
+#include "../../third_party/mfxswitch/src/runtime/ABI3Layout.h"
 #include "../live/mfxswitch_models.h"
 #include <cstring>
 #include <mutex>

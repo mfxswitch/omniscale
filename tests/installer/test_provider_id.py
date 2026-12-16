@@ -104,7 +104,7 @@ class ProviderIDTests(unittest.TestCase):
                 self.identifier()
 
     def test_documented_model_ids(self):
-        docs = Path(__file__).resolve().parents[2] / "docs"
+        docs = Path(__file__).resolve().parents[2] / "third_party/mfxswitch/docs"
         registry = (docs / "MFXSWITCH_REGISTRY.md").read_text()
         private = registry.split("### Bundled model IDs\n", 1)[1].split("\n### ", 1)[0]
         launcher = (docs / "MFXSWITCH_LAUNCHER.md").read_text()

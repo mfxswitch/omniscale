@@ -1,5 +1,5 @@
 #pragma once
-#include "../runtime/MFXSwitchProvider.h"
+#include "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 #include <iterator>
 
 namespace {

@@ -40,20 +40,20 @@ For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4
 
 ## For developers
 
-[MFXSwitch v2](docs/MFXSWITCH.md) lets games and launchers use FSR4Mac or another
-provider through MetalFX. See the [architecture diagrams](docs/MFXSWITCH_ARCHITECTURE.md)
+[MFXSwitch v2](third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use FSR4Mac or another
+provider through MetalFX. See the [architecture diagrams](third_party/mfxswitch/docs/MFXSWITCH_ARCHITECTURE.md)
 to compare integration options. The Runtime Bundled SDK includes Full and Full RG
 for games and launchers. It defaults to Full RG without a provider. Lite and Lite RG are available through FSR4Mac’s macOS provider and the iOS library included in the app.
 
-- **Games and recompilations** — Link the [Runtime SDK](docs/MFXSWITCH_RUNTIME.md) and
+- **Games and recompilations** — Link the [Runtime SDK](third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md) and
   call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime
   can load the player’s default provider. On iOS, the app uses its bundled models.
-- **Mac launchers** — [Inject the runtime](docs/MFXSWITCH_LAUNCHER.md) at launch.
+- **Mac launchers** — [Inject the runtime](third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) at launch.
   The runtime loads the provider inside the game process.
-- **Providers** — Use the [Provider SDK](docs/MFXSWITCH_PROVIDER.md) to implement
+- **Providers** — Use the [Provider SDK](third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) to implement
   upscaling, denoising or frame generation.
 
-[Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
+[Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](third_party/mfxswitch/docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
 
 ## Credits
 

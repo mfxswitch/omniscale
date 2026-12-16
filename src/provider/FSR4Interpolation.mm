@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #import <MetalFX/MetalFX.h>
 #import <objc/message.h>
-#include "../runtime/MFXSwitchProvider.h"
+#include "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 #include "../common/fsr4_fg_settings.h"
 #include "../anr/anr_live.h"
 #include "../../hook/anr_frame.h"

@@ -1,6 +1,6 @@
 # Integrate FSR 4 into a launcher or game
 
-[MFXSwitch](MFXSWITCH.md) lets games and launchers use the player’s chosen MetalFX provider.
+[MFXSwitch](../third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use the player’s chosen MetalFX provider.
 On macOS, a separately installed provider lets developers support models whose weights they
 can’t redistribute. FSR4Mac registers as a provider when opened.
 
@@ -29,26 +29,26 @@ func launch(_ game: Process, runtime: URL?) throws {
 }
 ```
 
-The modeless loader resolves the player's default provider inside the game. See [launcher integration](MFXSWITCH_LAUNCHER.md) for launch options.
+The modeless loader resolves the player's default provider inside the game. See [launcher integration](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) for launch options.
 For a shared loader such as CrossOver’s D3DMetal framework, install the runtime as
 `libMFXSwitchRuntimeOptIn.dylib` and set `MFXSWITCH_ENABLED=1` only in participating bottles.
-Review [provider trust](MFXSWITCH_REGISTRY.md#provider-approval) before enabling external code.
+Review [provider trust](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#provider-approval) before enabling external code.
 
 ## Mac renderers
 
-Link the [Runtime SDK](MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()`
+Link the [Runtime SDK](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()`
 before creating MetalFX objects. The same call works with a model-free runtime
 or a runtime with bundled models. Continue using the usual MetalFX descriptors
-and encode methods. For an optional picker see [model selection](MFXSWITCH_RUNTIME.md#offer-a-model-picker).
+and encode methods. For an optional picker see [model selection](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker).
 
 ## iOS IPA builders
 
-1. Resolve the default provider on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields)
+1. Resolve the default provider on the build Mac. Check the [iOS manifest fields](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#ios-manifest-fields)
    for `ios.runtimeABI: 4`. If necessary, choose another registered provider with an iOS SDK.
 2. Use the same provider for the header, archive and resources. Add `iOS/include` to the header
    search path, link `iOS/lib/libMFXSwitchRuntime.a` and copy `iOS/Resources` into the main bundle
    as `MFXSwitch`. See [build instructions](NATIVE_RUNTIME.md#ios-static-library).
 3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` before creating temporal scalers.
    Continue using the ordinary MetalFX API.
-4. Optionally [offer a model picker](MFXSWITCH_RUNTIME.md#offer-a-model-picker). The installed app
+4. Optionally [offer a model picker](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker). The installed app
    uses its bundled models independently of the Mac registry.

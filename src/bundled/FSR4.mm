@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "../runtime/MFXSwitchProvider.h"
+#include "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 #include "../../hook/fsr4_temporal_input.h"
 #include "../live/mfxswitch_models.h"
 #include <cstring>
@@ -67,11 +67,11 @@ uint32_t recommended() {
 }
 }
 
-const MFXSwitchProviderAPI *bundledFSR4() {
+const MFXSwitchProviderAPI *mfxswitchBundledProvider() {
     @autoreleasepool {
 #ifdef MFXSWITCH_LAUNCHER
         Dl_info image{};
-        if (!dladdr((const void *)&bundledFSR4, &image) || !image.dli_fname) return nullptr;
+        if (!dladdr((const void *)&mfxswitchBundledProvider, &image) || !image.dli_fname) return nullptr;
         NSString *lib = @(image.dli_fname).stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
         NSString *folder = [lib.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Resources"];
 #elif defined(MFXSWITCH_SWIFTPM)

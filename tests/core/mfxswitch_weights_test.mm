@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Test the production reader without consulting any installed store.
-#include "../../src/common/mfxswitch_weights.h"
-#include "../../src/common/mfxswitch_resources.h"
+#include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
+#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
 
 int main(int argc, char **argv) {
     @autoreleasepool {

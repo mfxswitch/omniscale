@@ -24,7 +24,7 @@ ln -s "providers/$id" "$registry/default"
 runtime="$app/Contents/Frameworks/libMFXSwitchRuntime.dylib"
 xcrun clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=26.0 -dynamiclib \
     -DMFXSWITCH_LAUNCHER=1 -DMFXSWITCH_TEST_REGISTRY=\""${registry##*/}"\" \
-    src/runtime/{Discovery.mm,Launcher.mm} \
+    third_party/mfxswitch/src/runtime/{Discovery.mm,Launcher.mm} \
     -framework Foundation -framework Security \
     -Wl,-dead_strip,-no_exported_symbols -install_name @rpath/libMFXSwitchRuntime.dylib -o "$runtime"
 codesign -fs - "$runtime"

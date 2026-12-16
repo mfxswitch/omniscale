@@ -11,7 +11,7 @@ def write_notices(dest, *, include_lite=False):
     dest.mkdir(parents=True)
     for name in ("LICENSE", "LICENSE.AMD.md", "NOTICE.upstream.md"):
         shutil.copyfile(ROOT / "third_party/fsr411" / name, dest / name)
-    catalog = json.loads((ROOT / "docs/mfxswitch_weights.json").read_text())
+    catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
     if not include_lite:
         full = "mfx.amd.fsr.4.1.1"
         catalog = {full: catalog[full]}

@@ -119,7 +119,7 @@ static constexpr auto releaseExtraTicket = fsr4_anr_release_extra_ticket;
 static constexpr auto reportPresentStall = fsr4_anr_report_present_stall;
 static constexpr auto onPresentEvent = fsr4_anr_on_present_event;
 using PresentTicket = uint64_t;
-#include "extra_presentation.h"
+#include "../third_party/mfxswitch/hook/extra_presentation.h"
 
 // ---------- Mode & Settings Control ----------
 
