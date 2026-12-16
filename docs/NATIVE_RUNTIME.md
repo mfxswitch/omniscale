@@ -39,8 +39,8 @@ once per checkout. Keep generated data under the ignored `build/` folder.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.1
-python3 tools/installer/release.py v5.0-beta.1 --check-repo OWNER/REPO
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.2
+python3 tools/installer/release.py v5.0-beta.2 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -80,9 +80,9 @@ a temporary test package and tests the SDKs.
 
 The release writes four files under `dist/release/` for the example version.
 
-- `FSR4-Installer-v5.0-beta.1.dmg`
-- `MFXSwitchRuntime-v5.0-beta.1.zip`
-- `MFXSwitchRuntimeBundled-v5.0-beta.1.zip`
+- `FSR4-Installer-v5.0-beta.2.dmg`
+- `MFXSwitchRuntime-v5.0-beta.2.zip`
+- `MFXSwitchRuntimeBundled-v5.0-beta.2.zip`
 - `SHA256SUMS`
 
 The app in the DMG includes the iOS SDK. ANR assets are imported

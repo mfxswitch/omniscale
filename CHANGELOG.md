@@ -1,11 +1,19 @@
 # Releases
 
-## v5.0 Beta 1 (unreleased)
+## v5.0 Beta 2 (2026-12-16)
+
+- Link shared model weights to verified files inside FSR4Mac for sandboxed games.
+- Migrate matching Beta 1 copies and repair broken links on launch.
+- Package the Runtime SDKs as static XCFrameworks and the registered iOS runtime as a static framework.
+- Build against a pinned copy of the standalone MFXSwitch project.
+- [Download and upgrade instructions](docs/releases/v5.0-beta.2.md)
+
+## v5.0 Beta 1 (2026-12-16)
 
 - Switch native games, Steam, NotProton and CrossOver to the default MFXSwitch v2 provider.
 - Offer to move FSR4Mac to Applications so sandboxed games can access the provider.
-- Replace the CrossOver panel with controls in FSR4Mac. Update the NotProton plugin to v3.
-- Ship the app as a DMG and provide separate Runtime, FSR 4 and Provider SDK archives.
+- Replace the CrossOver panel with controls in FSR4Mac. Update the NotProton plugin to v6.
+- Ship the app as a DMG and provide Runtime and Runtime Bundled SDK archives.
 - [Download and upgrade instructions](docs/releases/v5.0-beta.1.md)
 
 ## v4.8.3 (2026-12-14)
