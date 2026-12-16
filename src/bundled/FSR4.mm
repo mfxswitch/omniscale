@@ -11,8 +11,11 @@
 #include <cstdlib>
 #endif
 
-#ifdef MFXSWITCH_SWIFTPM
-extern "C" NSString *MFXSwitchPackageResources(void);
+#ifndef MFXSWITCH_LAUNCHER
+// SwiftPM supplies a strong definition pointing at its generated resource bundle.
+extern "C" __attribute__((weak, noinline)) NSString *MFXSwitchPackageResources(void) {
+    return [NSBundle.mainBundle pathForResource:@"MFXSwitch" ofType:@"bundle"];
+}
 #endif
 extern "C" void fsr4_live_select_global_profile(int);
 
@@ -74,12 +77,8 @@ const MFXSwitchProviderAPI *mfxswitchBundledProvider() {
         if (!dladdr((const void *)&mfxswitchBundledProvider, &image) || !image.dli_fname) return nullptr;
         NSString *lib = @(image.dli_fname).stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
         NSString *folder = [lib.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Resources"];
-#elif TARGET_OS_IOS
-        NSString *folder = [NSBundle.mainBundle pathForResource:@"MFXSwitch" ofType:@"bundle"];
-#elif defined(MFXSWITCH_SWIFTPM)
-        NSString *folder = MFXSwitchPackageResources();
 #else
-        NSString *folder = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"MFXSwitch"];
+        NSString *folder = MFXSwitchPackageResources();
 #endif
         if (!folder || access([folder stringByAppendingPathComponent:@"Graphs/runtime-msl-v1"].fileSystemRepresentation, R_OK))
             return nullptr;

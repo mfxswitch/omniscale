@@ -118,8 +118,10 @@ Full and Full RG. Run the release checks below to test both configurations.
 `make test-mfxswitch-sdks` creates the model-free package and provider template.
 Set `MFX_RUNTIME` to a prepared `Contents/Resources/NativeRuntime` directory to
 also build the Runtime Bundled SDK. The SDK ZIPs in `build/MFXSwitchSDKs` include
-generated manifests, local arm64 XCFrameworks and launcher resources. Tests
-build Swift and C game clients and a Swift launcher against each extracted package.
+a Swift package manifest, a static `MFXSwitchRuntime.xcframework` and a separate
+macOS launcher dylib. Each XCFramework contains a universal macOS slice
+(arm64 and x86_64) and an arm64 iOS device slice. The tests build Swift and C
+game clients and a Swift launcher against each extracted package.
 
 For versioned SwiftPM distribution, the extracted package directory is the repository
 root. Keep the two packages separate. A local ZIP installation does not receive

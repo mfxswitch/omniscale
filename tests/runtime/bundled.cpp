@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "MFXSwitchRuntime.h"
+#include <MFXSwitchRuntime/MFXSwitchRuntime.h>
 #include <cassert>
 #include <cstring>
 

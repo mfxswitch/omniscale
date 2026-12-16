@@ -1,36 +1,35 @@
 # MFXSwitch Runtime Bundled SDK
 
-The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite RG are available through the installed FSR4Mac provider on macOS. The macOS builds share `Launcher/Resources`. The iOS framework contains its own resource bundle. Preserve all subdirectories and shader sources.
+The static and injected runtimes include FSR 4 Full and Full RG. Lite and Lite RG are available through the installed FSR4Mac provider on macOS. Each static framework contains a copy of `MFXSwitch.bundle`. The macOS launcher uses `Launcher/Resources`. Preserve all subdirectories and shader sources.
 
 SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching headers and libraries. Rebuild games using earlier preview headers. Provider ABI 3 binaries remain compatible.
 
-## Swift Package Manager on macOS
+## Swift Package Manager
 
 Add the extracted `MFXSwitchRuntimeBundled` folder as a local package in Xcode. Choose one SDK package per project. Both packages define the same modules and launcher product.
-Link the static SDK directly into the game executable, once per process. For a game on Apple silicon running macOS 26 or later, select the `MFXSwitchRuntimeBundled` product.
+Link the static SDK directly into the game executable, once per process. For a game on macOS 26 or an iOS 26 device or later, select the `MFXSwitchRuntimeBundled` product.
 Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime.h>` in C.
 Call `MFXSwitchInitialize()` before creating MetalFX objects. SwiftPM handles linking and resources.
 
-For a launcher, select only the `MFXSwitchLauncher` product. Use `import MFXSwitchLauncher`
+For a macOS launcher, select only the `MFXSwitchLauncher` product. Use `import MFXSwitchLauncher`
 and pass `MFXSwitchLauncher.runtimeURL` to your launch code. The URL points to the injectable
 dylib inside the package resource bundle. Keep the bundle intact.
 Use `MFXSwitchLauncher.bundledModels` for a fallback picker. Display each model’s `name` and pass its `id` as `MFXSWITCH_BUNDLED_DEFAULT`. Reading the list loads no dylibs.
 
-## Games on macOS 26 or later
+## Manual integration
 
-1. Use `macOS` (arm64 and x86_64). Add its `include` directory and link its `lib/libMFXSwitchRuntime.a` into the game executable along with libc++, Foundation, Metal and MetalFX. Also link Security on macOS.
-2. Copy `Launcher/Resources` into the main bundle's resources as `MFXSwitch`. Verify that `MFXSwitch/Graphs/runtime-msl-v1` exists.
-3. Include `MFXSwitchRuntime.h` and call `MFXSwitchInitialize()` once before creating MetalFX objects. Continue using ordinary MetalFX calls.
+1. Add `MFXSwitchRuntime.xcframework` to the game executable. Select **Do Not Embed**. Xcode selects the static framework for the target.
+2. Add **one** copy of `MFXSwitch.bundle` to **Copy Bundle Resources**. Both slices contain the same files. Verify that the app resources contain `MFXSwitch.bundle/Graphs/runtime-msl-v1`.
+3. Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime/MFXSwitchRuntime.h>` in C. Call `MFXSwitchInitialize()` before creating MetalFX objects.
 
-macOS follows the registered provider when available and defaults to bundled Full RG otherwise. Use `MFXSwitchInitializeWithoutProvider()` instead for bundled-only testing.
+| Target | Framework directory inside the XCFramework | Resource path inside the framework |
+| --- | --- | --- |
+| macOS 26+, arm64 and x86_64 | `macos-arm64_x86_64` | `Resources/MFXSwitch.bundle` |
+| iOS 26+, arm64 device | `ios-arm64` | `MFXSwitch.bundle` |
 
-## Games on iOS 26 or later
+For command-line builds, pass `-F <framework-directory> -framework MFXSwitchRuntime -framework Foundation -framework Metal -framework MetalFX -lc++`. Also link Security on macOS.
 
-1. Link `iOS/MFXSwitchRuntime.framework` into the arm64 device executable. Select **Do Not Embed**. For manual builds use `-F iOS -framework MFXSwitchRuntime -framework Foundation -framework Metal -framework MetalFX -lc++`.
-2. Add `MFXSwitchRuntime.framework/MFXSwitch.bundle` to **Copy Bundle Resources**. Check that `Game.app/MFXSwitch.bundle/Graphs/runtime-msl-v1` exists before signing.
-3. Use `import MFXSwitchRuntime` in Swift or `#include <MFXSwitchRuntime/MFXSwitchRuntime.h>` in C. Call `MFXSwitchInitialize()` before creating temporal scalers.
-
-iOS defaults to Full RG and never loads external providers.
+macOS follows the registered provider when available and defaults to Full RG otherwise. Use `MFXSwitchInitializeWithoutProvider()` for bundled-only testing on macOS. iOS defaults to Full RG and never loads external providers.
 
 ## Mac launchers
 

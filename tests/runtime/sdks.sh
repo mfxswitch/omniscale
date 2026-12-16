@@ -12,17 +12,20 @@ mkdir "$sdk"
 flags=(-std=c++17 -fobjc-arc -framework Foundation -framework Metal -framework MetalFX -framework Security)
 unzip -q "$archives/MFXSwitchRuntimeBundled.zip" -d "$sdk"
 bundle="$sdk/MFXSwitchRuntimeBundled"
-while IFS= read -r binary; do
+mac="$bundle/MFXSwitchRuntime.xcframework/macos-arm64_x86_64"
+ios="$bundle/MFXSwitchRuntime.xcframework/ios-arm64"
+for binary in "$mac/MFXSwitchRuntime.framework/MFXSwitchRuntime" \
+              "$ios/MFXSwitchRuntime.framework/MFXSwitchRuntime" \
+              "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"; do
     nm "$binary" > "$scratch/symbols"
     if grep -q '_fsr412_encode_live_frame' "$scratch/symbols"; then
         echo "Unexpected Lite encoder in $binary" >&2
         exit 1
     fi
-done < <(find "$bundle" -type f \( -name '*.a' -o -name '*.dylib' \))
-clang++ "${flags[@]}" -I"$bundle/macOS/include" tests/runtime/bundled.cpp \
-    "$bundle/macOS/lib/libMFXSwitchRuntime.a" -o "$scratch/check"
+done
+clang++ "${flags[@]}" -F"$mac" tests/runtime/bundled.cpp -framework MFXSwitchRuntime -o "$scratch/check"
 "$scratch/check"
-ln -s "$bundle/Launcher/Resources" "$scratch/MFXSwitch"
+ditto "$mac/MFXSwitchRuntime.framework/Resources/MFXSwitch.bundle" "$scratch/MFXSwitch.bundle"
 "$scratch/check" bundled
 codesign --verify --strict --all-architectures "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"
 echo "Bundled catalog and launcher signature passed"
@@ -37,6 +40,6 @@ if cmp -s "$scratch/system" "$scratch/bundled"; then
 fi
 echo "Bundled launcher GPU output passed"
 if [[ -n ${3:-} ]]; then
-    bash tests/provider/bundled.sh "$3" "$bundle/macOS"
+    bash tests/provider/bundled.sh "$3" "$mac"
     bash tests/provider/launcher.sh "$3" "$bundle/Launcher/lib/libMFXSwitchRuntime.dylib"
 fi

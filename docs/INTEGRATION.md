@@ -36,7 +36,12 @@ Review [provider trust](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#prov
 
 ## Mac renderers
 
-Link the [Runtime SDK](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()`
+Choose the game product from the local Swift package or link
+`MFXSwitchRuntime.xcframework` directly into the game executable with **Do Not Embed**.
+For manual integration with bundled models, copy the Mac framework’s
+`Resources/MFXSwitch.bundle` into the game’s resources. SwiftPM handles this automatically.
+
+Initialize the [Runtime SDK](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md) with `MFXSwitchInitialize()`
 before creating MetalFX objects. The same call works with a model-free runtime
 or a runtime with bundled models. Continue using the usual MetalFX descriptors
 and encode methods. For an optional picker see [model selection](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker).

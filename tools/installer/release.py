@@ -120,9 +120,11 @@ def check_sdk_payloads(stage, resources):
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(stage / "MFXSwitchRuntimeBundled.zip") as archive:
         notices = Path(tmp) / "Notices"
         installer.write_notices(notices)
-        ios_bundle = "iOS/MFXSwitchRuntime.framework/MFXSwitch.bundle"
-        models = resources / "MFXSwitch" / ios_bundle
-        for root, folder in ((models, "Launcher/Resources"), (models, ios_bundle), (notices, "Notices")):
+        models = resources / "MFXSwitch/iOS/MFXSwitchRuntime.framework/MFXSwitch.bundle"
+        xc = "MFXSwitchRuntime.xcframework"
+        ios = f"{xc}/ios-arm64/MFXSwitchRuntime.framework/MFXSwitch.bundle"
+        mac = f"{xc}/macos-arm64_x86_64/MFXSwitchRuntime.framework/Versions/A/Resources/MFXSwitch.bundle"
+        for root, folder in ((models, "Launcher/Resources"), (models, ios), (models, mac), (notices, "Notices")):
             prefix = f"MFXSwitchRuntimeBundled/{folder}/"
             files = {}
             for p in root.rglob("*"):

@@ -62,15 +62,19 @@ def build(out, runtime=None, *, include_lite=False):
     out.mkdir()
     build_runtime(out, ios=True, include_lite=include_lite)
     if runtime:
-        bundle = out / "MFXSwitchRuntime.framework/MFXSwitch.bundle"
-        package_resources(runtime, bundle, include_lite=include_lite)
-        (bundle / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleIdentifier": "io.github.pikandchute.MFXSwitchResources",
-            "CFBundleName": "MFXSwitch",
-            "CFBundlePackageType": "BNDL",
-            "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleVersion": "1",
-        }))
+        package_bundle(runtime, out / "MFXSwitchRuntime.framework", include_lite=include_lite)
+
+
+def package_bundle(runtime, dest, *, include_lite=False):
+    bundle = dest / "MFXSwitch.bundle"
+    package_resources(runtime, bundle, include_lite=include_lite)
+    (bundle / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "io.github.pikandchute.MFXSwitchResources",
+        "CFBundleName": "MFXSwitch",
+        "CFBundlePackageType": "BNDL",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleVersion": "1",
+    }))
 
 
 if __name__ == "__main__":

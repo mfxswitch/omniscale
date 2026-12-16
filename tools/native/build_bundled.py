@@ -9,8 +9,8 @@ sys.path.insert(0, str(ROOT / "third_party/mfxswitch/tools"))
 import mfxsdk
 
 
-def build_runtime(out, ios=False, *, launcher=False, swiftpm=False, include_lite=False):
-    if include_lite and (not ios or launcher or swiftpm):
+def build_runtime(out, ios=False, *, launcher=False, include_lite=False):
+    if include_lite and (not ios or launcher):
         raise ValueError("Lite is only supported in FSR4Mac's embedded iOS runtime")
     src = ROOT / "src"
     sources = [src / "bundled/FSR4.mm", src / "live/fsr4_live.mm", src / "fsr41x/fsr411_live.mm"]
@@ -19,7 +19,7 @@ def build_runtime(out, ios=False, *, launcher=False, swiftpm=False, include_lite
     if include_lite:
         sources.append(src / "fsr41x/fsr412_live.mm")
         flags.append("-DMFXSWITCH_IOS_LITE=1")
-    mfxsdk.build_runtime(out, ios, launcher=launcher, swiftpm=swiftpm,
+    mfxsdk.build_runtime(out, ios, launcher=launcher,
                          model_sources=sources, extra_flags=flags,
                          check_symbols=[("_fsr411_encode_live_frame", True),
                                         ("_fsr412_encode_live_frame", include_lite)])
@@ -33,5 +33,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     build_runtime(args.output.resolve(), launcher=args.launcher)
     if args.runtime:
-        from build_ios import package_resources
-        package_resources(args.runtime, args.output / ("Resources" if args.launcher else "MFXSwitch"))
+        from build_ios import package_bundle, package_resources
+        if args.launcher:
+            package_resources(args.runtime, args.output / "Resources")
+        else:
+            package_bundle(args.runtime, args.output / "MFXSwitchRuntime.framework/Resources")
