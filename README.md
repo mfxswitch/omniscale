@@ -14,7 +14,7 @@ make mfxswitch-sdks
 make test
 ```
 
-The first command builds the static runtime, provider support archive and modeless launcher. The second creates two archives in `build/MFXSwitchSDKs`. Extract `MFXSwitchRuntime.zip` for the game and launcher libraries or `MFXSwitchProvider.zip` for the provider template. The tests cover ABI layouts, startup order, selection, MetalFX rendering, the template, SwiftPM consumers and iOS device linkage.
+The first command builds the static runtime, provider support archive and modeless launcher. The second creates two archives in `build/MFXSwitchSDKs`. Extract `MFXSwitchRuntime.zip` for the static macOS and iOS XCFramework and the macOS launcher dylib or `MFXSwitchProvider.zip` for the provider template. The tests cover ABI layouts, startup order, selection, MetalFX rendering, the template, SwiftPM consumers and iOS device linkage.
 
 ## Bundled models
 

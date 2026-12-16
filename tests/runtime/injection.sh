@@ -2,6 +2,12 @@
 set -eu
 runtime=$1
 sdk=$2
+headers="$sdk/include"
+archive="$sdk/lib/libMFXSwitchRuntime.a"
+if [[ -d "$sdk/MFXSwitchRuntime.framework" ]]; then
+    headers="$sdk/MFXSwitchRuntime.framework/Headers"
+    archive="$sdk/MFXSwitchRuntime.framework/MFXSwitchRuntime"
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
@@ -11,15 +17,15 @@ mkdir -p "$dir/lib" "$home/a" "$home/b"
 echo '{"schemaVersion":2,"id":"org.test.inject","name":"Test","overrides":["temporal-upscaling"]}' > "$dir/manifest.json"
 ln -s providers/org.test.inject "$registry/default"
 provider="$dir/lib/libMFXSwitchProvider.dylib"
-clang -I"$sdk/include" -dynamiclib tests/runtime/provider.m -framework Foundation -framework MetalFX -framework Metal \
+clang -I"$headers" -dynamiclib tests/runtime/provider.m -framework Foundation -framework MetalFX -framework Metal \
     -Wl,-force_load,"${MFX_PROVIDER_RUNTIME:-$sdk/lib/libMFXSwitchProviderRuntime.a}" -lc++ -o "$provider"
 if otool -L "$runtime" | grep -q 'MetalFX.framework'; then
     echo "The modeless loader still links MetalFX" >&2
     exit 1
 fi
-flags=(-std=c++17 -fobjc-arc -Wl,-dead_strip -I"$sdk/include" -framework Foundation -framework MetalFX -framework Metal)
+flags=(-std=c++17 -fobjc-arc -Wl,-dead_strip -I"$headers" -framework Foundation -framework MetalFX -framework Metal)
 clang++ "${flags[@]}" tests/runtime/injection.mm -o "$home/game"
-clang++ "${flags[@]}" -DSTATIC_GAME tests/runtime/injection.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework Security -o "$home/static"
+clang++ "${flags[@]}" -DSTATIC_GAME tests/runtime/injection.mm "$archive" -framework Security -o "$home/static"
 if nm "$home/static" | grep -q 'mfxruntime.*installHooks'; then
     echo "Modeless static game linked MetalFX hook code" >&2
     exit 1
@@ -36,7 +42,7 @@ run() {
 }
 unset enabled
 engine="$home/Game.debug.dylib"
-clang++ "${flags[@]}" -dynamiclib tests/runtime/engine.mm "$sdk/lib/libMFXSwitchRuntime.a" -framework Security -o "$engine"
+clang++ "${flags[@]}" -dynamiclib tests/runtime/engine.mm "$archive" -framework Security -o "$engine"
 clang++ "${flags[@]}" tests/runtime/injection.mm -Wl,-needed_library,"$engine" -o "$home/debug"
 run "$a:$b" debug "$a" "$engine" engine-startup
 run "$a" game "$a" "$engine" engine-late 2>"$home/conflict.log"

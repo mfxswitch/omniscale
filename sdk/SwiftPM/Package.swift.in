@@ -3,27 +3,28 @@ import PackageDescription
 
 let package = Package(
     name: "@PACKAGE@",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("26.0"), .iOS("26.0")],
     products: [
-        .library(name: "@PACKAGE@", type: .static, targets: ["MFXSwitchRuntime"]),
+        .library(name: "@PACKAGE@", targets: ["MFXSwitchSupport"]),
         .library(name: "MFXSwitchLauncher", targets: ["MFXSwitchLauncher"]),
     ],
     targets: [
-        .binaryTarget(name: "MFXSwitchCore", path: "MFXSwitchCore.xcframework"),
+        .binaryTarget(name: "MFXSwitchRuntime", path: "MFXSwitchRuntime.xcframework"),
         .target(
-            name: "MFXSwitchRuntime", dependencies: ["MFXSwitchCore"], path: ".",
-            exclude: ["iOS", "macOS/lib", "Launcher.swift", "MFXSwitchCore.xcframework", @EXCLUDE@],
+            name: "MFXSwitchSupport", dependencies: ["MFXSwitchRuntime"], path: ".",
+            exclude: ["Launcher.swift", "MFXSwitchRuntime.xcframework", @EXCLUDE@],
             sources: ["Runtime.m"],
             resources: [@RESOURCES@],
-            publicHeadersPath: "macOS/include",
+            publicHeadersPath: "include",
             linkerSettings: [
                 .linkedLibrary("c++"), .linkedFramework("Foundation"),
-                .linkedFramework("Metal"), .linkedFramework("MetalFX"), .linkedFramework("Security"),
+                .linkedFramework("Metal"), .linkedFramework("MetalFX"),
+                .linkedFramework("Security", .when(platforms: [.macOS])),
             ]
         ),
         .target(
             name: "MFXSwitchLauncher", path: ".",
-            exclude: ["iOS", "macOS", "Runtime.m", "MFXSwitchCore.xcframework"],
+            exclude: ["include", "Runtime.m", "MFXSwitchRuntime.xcframework"],
             sources: ["Launcher.swift"],
             resources: [.copy("Launcher")@NOTICES@]
         ),

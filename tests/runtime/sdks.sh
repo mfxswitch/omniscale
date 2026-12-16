@@ -12,8 +12,32 @@ unpack() {
 }
 unpack MFXSwitchRuntime
 unpack MFXSwitchProvider
-ios_link() {
-    local ios="$1/iOS"
+framework_links() {
+    local mac="$1/MFXSwitchRuntime.xcframework/macos-arm64_x86_64"
+    test ! -d "$1/macOS"
+    test ! -d "$1/iOS"
+    test ! -d "$1/MFXSwitchCore.xcframework"
+    test -f "$mac/MFXSwitchRuntime.framework/Modules/module.modulemap"
+    local archs
+    archs=$(xcrun lipo -archs "$mac/MFXSwitchRuntime.framework/MFXSwitchRuntime")
+    [[ "$archs" == "arm64 x86_64" || "$archs" == "x86_64 arm64" ]]
+    cat > "$scratch/Game.c" <<'EOF'
+#include <MFXSwitchRuntime/MFXSwitchRuntime.h>
+int main(void) { MFXSwitchInitialize(); return MFXSwitchGetModelCount(); }
+EOF
+    xcrun --sdk macosx clang -arch arm64 -arch x86_64 -mmacosx-version-min=26.0 -F"$mac" \
+        "$scratch/Game.c" -framework MFXSwitchRuntime -framework Foundation -framework Metal \
+        -framework MetalFX -framework Security -lc++ -Wl,-dead_strip -o "$scratch/mac"
+    xcrun otool -l "$scratch/mac" > "$scratch/commands"
+    grep -q __mfxhost "$scratch/commands"
+    xcrun --sdk macosx swiftc -target arm64-apple-macos26.0 -F "$mac" \
+        -o "$scratch/MacSwiftGame" - <<'EOF'
+import MFXSwitchRuntime
+MFXSwitchInitialize()
+EOF
+    echo "macOS static framework linked from universal C and arm64 Swift"
+
+    local ios="$1/MFXSwitchRuntime.xcframework/ios-arm64"
     local fw="$ios/MFXSwitchRuntime.framework"
     test ! -e "$ios/lib"
     test ! -e "$ios/include"
@@ -43,9 +67,9 @@ EOF
         "$scratch/Game.swift" -o "$scratch/SwiftGame"
     echo "iOS static framework linked from C and Swift"
 }
-ios_link "$sdk/MFXSwitchRuntime"
+framework_links "$sdk/MFXSwitchRuntime"
 bash tests/runtime/swiftpm.sh "$sdk/MFXSwitchRuntime"
-runtime="$sdk/MFXSwitchRuntime/macOS"
+runtime="$sdk/MFXSwitchRuntime/MFXSwitchRuntime.xcframework/macos-arm64_x86_64"
 provider="$sdk/MFXSwitchProvider"
 make -C "$provider" test
 lib="$provider/build/Provider/lib/libMFXSwitchProvider.dylib"
@@ -55,12 +79,12 @@ for arch in x86_64 arm64; do
     test "$(nm -arch "$arch" -gUj "$lib")" = $'_mfxswitch_get_provider\n_mfxswitch_start_provider_v1'
 done
 flags=(-std=c++17 -fobjc-arc -framework Foundation -framework Metal -framework MetalFX -framework Security)
-clang++ "${flags[@]}" -I"$runtime/include" tests/runtime/template.mm "$runtime/lib/libMFXSwitchRuntime.a" \
+clang++ "${flags[@]}" -F"$runtime" tests/runtime/template.mm -framework MFXSwitchRuntime \
     -framework MetalPerformanceShaders -o "$scratch/game"
 "$scratch/game" "$provider/build/Provider"
 MFX_PROVIDER_RUNTIME="$provider/lib/libMFXSwitchProviderRuntime.a" bash tests/runtime/injection.sh "$sdk/MFXSwitchRuntime/Launcher/lib/libMFXSwitchRuntime.dylib" "$runtime"
 if [[ ${2:-} == --bundled ]]; then
     unpack MFXSwitchRuntimeBundled
-    ios_link "$sdk/MFXSwitchRuntimeBundled"
+    framework_links "$sdk/MFXSwitchRuntimeBundled"
     bash tests/runtime/swiftpm.sh "$sdk/MFXSwitchRuntimeBundled"
 fi

@@ -12,7 +12,7 @@ cat > Package.swift <<SWIFT
 import PackageDescription
 let package = Package(
     name: "Consumer",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS("26.0"), .iOS("26.0")],
     dependencies: [.package(path: "$sdk")],
     targets: [
         .executableTarget(name: "CGame", dependencies: [.product(name: "$package", package: "$package")]),
@@ -24,8 +24,12 @@ SWIFT
 cat > Sources/Game/main.swift <<'SWIFT'
 import MFXSwitchRuntime
 precondition(MemoryLayout<MFXSwitchModel>.size == 3 * MemoryLayout<UnsafePointer<CChar>>.size)
+#if os(iOS)
+MFXSwitchInitialize()
+#else
 MFXSwitchInitializeWithoutProvider()
 precondition(MFXSwitchGetLoadedProvider() == nil)
+#endif
 precondition(MFXSwitchGetSelectedModel() == nil)
 if let model = MFXSwitchGetModel(0)?.pointee {
     let name: UnsafePointer<CChar> = model.name
@@ -86,3 +90,5 @@ diff -u game-models launcher-models
 test "$(wc -l < launcher-models)" -eq "$expected"
 test "$("$(swift build --show-bin-path)/CGame")" = "$expected"
 echo "$package SwiftPM game and launcher passed"
+swift build --product Game --triple arm64-apple-ios26.0 --sdk "$(xcrun --sdk iphoneos --show-sdk-path)"
+echo "$package SwiftPM iOS device link passed"
