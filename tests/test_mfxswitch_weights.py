@@ -120,9 +120,29 @@ class WeightStoreTests(unittest.TestCase):
         self.user.symlink_to(self.root, target_is_directory=True)
         self.resolve(None)
 
-    def test_no_symlink_following_in_store(self):
+    def test_verified_weight_symlink(self):
         self.user.mkdir(parents=True)
         target = self.user / self.digest
         target.symlink_to(self.source)
+        self.resolve(self.data)
+        self.assertTrue(target.is_symlink())
+
+    def test_link_target_must_be_regular_and_match_digest(self):
+        self.user.mkdir(parents=True)
+        target = self.user / self.digest
+        source = self.root / "foreign"
+        target.symlink_to(source)
+        self.resolve(None)  # dangling
+        source.write_bytes(bytes(len(self.data)))
+        self.resolve(None)  # right length, wrong digest
+        source.write_bytes(self.data[:-1])
         self.resolve(None)
+        source.write_bytes(self.data)
+        self.resolve(self.data)
+        source.unlink()
+        source.mkdir()
+        self.resolve(None)
+        source.rmdir()
+        source.symlink_to(target)
+        self.resolve(None)  # loop
         self.assertTrue(target.is_symlink())

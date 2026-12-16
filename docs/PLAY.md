@@ -8,6 +8,11 @@ Eject the disk image and open **FSR4Mac** from **Applications**.
 If you open FSR4Mac elsewhere, choose **Move to Applications** or **Move and Replace**
 when prompted. Some sandboxed games may use system MetalFX if you choose **Continue Here**.
 
+Keep FSR4Mac in Applications. The first v5 beta copied model weights into
+the [shared folder](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Newer builds link to the files
+inside the app so sandboxed games can use them. If you move or reinstall
+FSR4Mac, open it once from Applications to repair broken links.
+
 Choose **FSR 4 Full** or **FSR 4 Lite** in FSR4Mac.
 
 FSR4Mac isn’t notarized. If macOS says Apple can’t verify the app on

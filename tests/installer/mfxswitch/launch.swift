@@ -25,14 +25,49 @@ import Foundation
         precondition(Set(models.map(\.lastPathComponent)) == ["mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"])
         let files = try models.flatMap { try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
         precondition(files.count == 4)
+        func target(_ file: URL) throws -> String {
+            try fm.destinationOfSymbolicLink(atPath: file.path)
+        }
+        let sources = contents.appendingPathComponent("Resources/SharedWeights")
+        let links = try files.map(target)
+        let expected = try fm.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+        precondition(Set(links) == Set(expected.map(\.path)))
         let file = files[0]
         let inode = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
         try manager.installSharedWeights()
         let reused = try fm.attributesOfItem(atPath: file.path)[.systemFileNumber] as! NSNumber
         precondition(inode == reused)
-        var corrupt = try Data(contentsOf: file)
+        let original = try Data(contentsOf: file)
+        try fm.removeItem(at: file)
+        try original.write(to: file, options: .withoutOverwriting)
+        try manager.installSharedWeights()
+        let migrated = try target(file)
+        precondition(migrated == links[0])
+
+        let alternate = home.appendingPathComponent("Another manager.bin")
+        try original.write(to: alternate)
+        try fm.removeItem(at: file)
+        try fm.createSymbolicLink(at: file, withDestinationURL: alternate)
+        try manager.installSharedWeights()
+        let reusedLink = try target(file)
+        precondition(reusedLink == alternate.path)
+        var corrupt = original
         corrupt[0] ^= 1
-        try corrupt.write(to: file)
+        try corrupt.write(to: alternate)
+        do {
+            try manager.installSharedWeights()
+            fatalError("Accepted a corrupt link target")
+        } catch CocoaError.fileReadCorruptFile {}
+        let untouched = try Data(contentsOf: alternate)
+        let retained = try target(file)
+        precondition(untouched == corrupt && retained == alternate.path)
+        try fm.removeItem(at: alternate)
+        try manager.installSharedWeights()
+        let repaired = try target(file)
+        precondition(repaired == links[0] && !fm.fileExists(atPath: alternate.path))
+
+        try fm.removeItem(at: file)
+        try corrupt.write(to: file, options: .withoutOverwriting)
         do {
             try manager.installSharedWeights()
             fatalError("Accepted conflicting shared weights")
@@ -41,7 +76,7 @@ import Foundation
         precondition(preserved == corrupt)
         try fm.removeItem(at: file)
         try manager.installSharedWeights()
-        print("Shared weights installed, reused and protected against conflicts")
+        print("Weight links installed, migrated, reused, repaired and protected against conflicts")
         let plugin = NotProtonPlugin(home: home, source: launch.runtime)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")

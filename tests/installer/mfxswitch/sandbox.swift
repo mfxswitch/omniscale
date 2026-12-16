@@ -10,6 +10,11 @@ import Foundation
         let provider = MFXSwitch(support: support, runtime: app.appendingPathComponent("Resources/MFXSwitch"))
         precondition(HookActivity.directory.path.hasPrefix(home + "/"))
         let exe = URL(fileURLWithPath: CommandLine.arguments[3])
+        // Use a separate store under the real Application Support directory,
+        // with links into the signed fixture's embedded app.
+        let weightHome = URL(fileURLWithPath: CommandLine.arguments[4])
+        try MFXSwitch(support: weightHome.appendingPathComponent("Library/Application Support"),
+                      runtime: provider.runtime).installSharedWeights()
         let launch = NativeLaunch(contents: app)
         let modes: [NativeMode] = [.system, .full, .system, .lite, .system]
         for route in ["direct", "steam", "dlopen"] {
@@ -25,6 +30,9 @@ import Foundation
             } else {
                 task.arguments = [app.appendingPathComponent("Frameworks/libMFXSwitchRuntime.dylib").path]
             }
+            var environment = task.environment ?? ProcessInfo.processInfo.environment
+            environment["MFX_TEST_WEIGHT_HOME"] = weightHome.path
+            task.environment = environment
             let input = Pipe(), output = Pipe()
             task.standardInput = input
             task.standardOutput = output
@@ -76,7 +84,7 @@ import Foundation
             task.waitUntilExit()
             precondition(task.terminationStatus == 0 && snapshot(scanner) == nil)
             withExtendedLifetime(discovery) {}
-            print("Sandbox \(route) passed: discovery, activity, restart, Full/Lite switching and exit")
+            print("Sandbox \(route) passed with verified shared weights, discovery, activity, restart, Full/Lite switching and exit")
         }
     }
 }

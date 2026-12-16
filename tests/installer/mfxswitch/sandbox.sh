@@ -44,4 +44,4 @@ xcrun clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=26.0 -DSANDBOX_HOST
 codesign -fs - --entitlements "$home/sandbox.plist" "$game"
 xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/sandbox.swift -o "$home/check"
-env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$home" "$game/Contents/MacOS/Fixture"
+env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$home" "$game/Contents/MacOS/Fixture" "$registry"

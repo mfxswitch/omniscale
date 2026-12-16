@@ -122,35 +122,61 @@ final class MFXSwitch {
         let catalog = try Data(contentsOf: runtime.appendingPathComponent("Notices/mfxswitch_weights.json"))
         let models = try JSONDecoder().decode([String: [String: Weight]].self, from: catalog)
         for (model, files) in models {
+            guard model.wholeMatch(of: /[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*/) != nil else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
             let folder = directory.appendingPathComponent("weights/sha256/\(model)")
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let dir = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard dir >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            defer { close(dir) }
             for (name, weight) in files {
                 let input = source.appendingPathComponent(name)
                 let data = try Data(contentsOf: input)
                 guard data.count == weight.bytes,
                       SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == weight.sha256
                 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
-                let destination = folder.appendingPathComponent(weight.sha256)
-                func verifyExisting() throws {
-                    var info = stat()
-                    guard lstat(destination.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-                          info.st_size == data.count, try Data(contentsOf: destination) == data else {
-                        throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: destination.path])
-                    }
-                }
-                if entry(destination) != .missing {
-                    try verifyExisting()
-                    continue
-                }
-                let temp = folder.appendingPathComponent("." + UUID().uuidString)
-                try data.write(to: temp, options: .withoutOverwriting)
-                defer { _ = unlink(temp.path) }
-                if renamex_np(temp.path, destination.path, UInt32(RENAME_EXCL)) != 0 {
-                    guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-                    try verifyExisting()
-                }
+                try installWeightLink(input, data: data, digest: weight.sha256, folder: folder, dir: dir)
             }
         }
+    }
+
+    private func installWeightLink(_ input: URL, data: Data, digest: String, folder: URL, dir: Int32) throws {
+        // Creating the final link is atomic and never replaces an existing entry.
+        if symlinkat(input.path, dir, digest) == 0 { return }
+        guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+
+        let path = folder.appendingPathComponent(digest).path
+        let conflict = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
+        var original = stat()
+        guard fstatat(dir, digest, &original, AT_SYMLINK_NOFOLLOW) == 0 else { throw conflict }
+        let kind = original.st_mode & S_IFMT
+        guard kind == S_IFREG || kind == S_IFLNK else { throw conflict }
+
+        let fd = openat(dir, digest, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
+        if fd >= 0 {
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            defer { try? file.close() }
+            var target = stat()
+            guard fstat(fd, &target) == 0, target.st_mode & S_IFMT == S_IFREG,
+                  target.st_size == data.count, try file.read(upToCount: data.count + 1) == data
+            else { throw conflict }
+            // A different manager may already supply this digest.
+            if kind == S_IFLNK { return }
+        } else if kind != S_IFLNK || errno != ENOENT {
+            throw conflict
+        }
+
+        // Replace a verified beta copy or a dangling link, never its target.
+        let temp = "." + UUID().uuidString
+        guard symlinkat(input.path, dir, temp) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { _ = unlinkat(dir, temp, 0) }
+        var current = stat()
+        guard fstatat(dir, digest, &current, AT_SYMLINK_NOFOLLOW) == 0,
+              current.st_dev == original.st_dev, current.st_ino == original.st_ino,
+              current.st_ctimespec.tv_sec == original.st_ctimespec.tv_sec,
+              current.st_ctimespec.tv_nsec == original.st_ctimespec.tv_nsec else { throw conflict }
+        if renameat(dir, temp, dir, digest) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     func register() throws {

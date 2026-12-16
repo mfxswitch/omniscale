@@ -4,6 +4,10 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include "bench_gpu.h"
+#ifdef SANDBOX_HOST
+#include "../../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
+#include "../../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#endif
 
 using namespace bench;
 int main(int argc, char **argv) {
@@ -12,6 +16,15 @@ int main(int argc, char **argv) {
 #ifdef SANDBOX_HOST
             require([NSHomeDirectory() containsString:@"/Containers/org.fsr4mac.SandboxFixture/"],
                     "fixture did not launch in its own container");
+            auto weightHome = []() -> NSString * {
+                return NSProcessInfo.processInfo.environment[@"MFX_TEST_WEIGHT_HOME"];
+            };
+            for (auto m : {MFXSwitchFSR411, MFXSwitchFSR412}) {
+                for (auto digest : {m.common, m.ultraPerformance}) {
+                    require(mfxswitch_weights::resolve(nil, m.modelID, m.bytes, digest, weightHome) != nil,
+                            "sandbox could not verify shared weight link");
+                }
+            }
             auto handle = argc > 1 ? dlopen(argv[1], RTLD_NOW | RTLD_LOCAL | RTLD_FIRST) : RTLD_DEFAULT;
             require(handle, "sandbox provider unavailable");
             puts("ready");

@@ -379,6 +379,34 @@ This can add first-use latency. An absent configuration causes the live hook
 to fall back to the original MetalFX encode. The hook cannot translate a new
 HLSL or SPIR-V variant on the player's machine.
 
+## Shared model weights
+
+On launch, FSR4Mac verifies the common and Ultra Performance initializer files for
+Full and Lite against the [MFXSwitch weight catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json).
+It installs four symbolic links in the current account’s
+[shared weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md).
+Each link has the lowercase SHA-256 digest as its name and points directly into
+`FSR4Mac.app/Contents/Resources/SharedWeights/`. Changing the default provider
+does not retarget those links. The iOS framework includes its own resources.
+
+The installer replaces matching regular files from the first beta with links,
+keeps valid links from other managers and repairs dangling links. It reports
+conflicting contents without changing the file or link target. A manager that
+can read an existing link cannot guarantee a sandboxed game can read it.
+If the target has moved, reopen the app from Applications. If an older copy
+still exists elsewhere, check the link destination when diagnosing sandbox failures.
+
+A game can read a link to an accessible app resource even when it cannot list
+the shared directory. The reader tries local weights first, then opens the full
+digest path and verifies the size and SHA-256 of the bytes it reads. A blocked
+or invalid entry is unavailable. A successful provider load alone does not
+establish access to the weights.
+
+Run `bash tests/installer/mfxswitch/launch.sh "$app"` to check upgrades,
+conflicts and repairs. The signed fixture in `tests/installer/mfxswitch/sandbox.sh`
+checks all four links from an isolated store under Application Support without
+changing the player’s actual weights.
+
 ## Discovery for other launchers
 
 Use the [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md). FSR4Mac registers
