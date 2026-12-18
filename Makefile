@@ -430,7 +430,7 @@ clean:
 # Swift 6.4 can omit Observation macros from its default search paths.
 INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
 INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= v5.0.1
+INSTALLER_VERSION ?= v5.0.2
 
 .PHONY: release
 release:

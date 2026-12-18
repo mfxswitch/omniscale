@@ -1,5 +1,11 @@
 # Releases
 
+## v5.0.2 (2026-12-18)
+
+- Discover and launch non-Steam shortcuts assigned to NotProton and track activity outside Steam libraries. Thanks to @ANKITRA-J for [PR #3](https://github.com/mfxswitch/omniscale/pull/3).
+- Read weight requirements from installed plugins. Export all verified weights or only those used by installed plugins. Restore new backups before installing plugins.
+- [Setup and upgrade instructions](docs/releases/v5.0.2.md)
+
 ## v5.0.1 (2026-12-17)
 
 - Remove the bundled DLSS 3 Preset E, DLSS 4 Preset K and XeSS XMX plugins. All four FSR 4 variants and their weights remain included.

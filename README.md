@@ -16,7 +16,7 @@ Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you 
 
 **FSR 4 Full and Lite** include their weights and are ready to use after setup. Both have Reduced Grid variants.
 
-OmniScale v5.0.1 includes only FSR 4 plugins. Windows games can still use the in-game DLSS setting to send frames to MetalFX. [Learn more about plugins and weights](docs/UPSCALER_PLUGINS.md)
+OmniScale ships with four FSR 4 plugins. Windows games can still use the in-game DLSS setting to send frames to MetalFX. [Learn more about plugins and weights](docs/UPSCALER_PLUGINS.md)
 
 ## Which games work?
 
