@@ -18,7 +18,7 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 OmniScale packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.0.2 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
+Run `python3 tools/installer/build_app.py v5.1 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
 The development app is named `OmniScale Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
@@ -46,14 +46,14 @@ Use a clean Git checkout on Apple Silicon, macOS 26 or later, Xcode with
 the macOS and iPhoneOS SDKs, and Python 3. Import the verified Lite inputs
 once per checkout. Keep generated data under the ignored `build/` folder.
 
-Build the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) first. The staging tool verifies the signatures of all four bundles. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
+Stage the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) with the same Sparkle feed URLs, keys and versions as the published release. The staging tool verifies the signatures of all four bundles. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make -C ../fsr4-mfxplugin plugins-all
 python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0.2
-python3 tools/installer/release.py v5.0.2 --check-repo OWNER/REPO
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.1
+python3 tools/installer/release.py v5.1 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -91,14 +91,36 @@ from the payload to verify its signature, universal libraries, Mac override mode
 iOS linking and resources. It also compares the embedded CrossOver files with
 a temporary test package and tests the SDKs.
 
-The release writes four files under `dist/release/` for the example version.
+The release writes the following files under `dist/release/` for the example version.
 
-- `OmniScale-Installer-v5.0.2.pkg`
-- `MFXSwitchRuntime-v5.0.2.zip`
-- `MFXSwitchRuntimeBundled-v5.0.2.zip`
+- `OmniScale-Installer-v5.1.pkg`
+- `MFXSwitchRuntime-v5.1.zip`
+- `MFXSwitchRuntimeBundled-v5.1.zip`
 - `SHA256SUMS`
 
 The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the FSR 4 initializer list and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
+
+### App updates
+
+Official stable builds for `mfxswitch/omniscale` also produce
+`OmniScale-<tag>.zip` and `appcast.xml`. Both are covered by `SHA256SUMS`.
+Attach both files unchanged to the matching GitHub release before making
+it latest. The feed points to that tag’s ZIP. Keep betas marked as prereleases.
+Local builds, betas and other repositories omit the official updater settings.
+
+The initial installation uses the package. Subsequent updates use Sparkle’s
+standard app updater and replace only `OmniScale.app`. The release tool
+extracts the package, archives the verified app, checks its signature again
+after unpacking the ZIP, then signs and verifies both the ZIP and the feed.
+The provider registry helper and external plugin store remain in place.
+
+Signing uses the Sparkle Keychain account `io.github.mfxswitch.omniscale.app`.
+Keep a secure backup of that key outside the repository. The public key in
+`tools/installer/build_sparkle.py` must match. An absent or mismatched key
+stops an official stable release. App and plugin feeds use separate keys.
+After publishing, verify that
+[the latest feed](https://github.com/mfxswitch/omniscale/releases/latest/download/appcast.xml)
+matches the signed file from the build.
 
 ### Updating MFXSwitch
 

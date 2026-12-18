@@ -12,6 +12,8 @@ OmniScale (formerly FSR4Mac) is a fork of [fsr4-mac](https://github.com/UzenUPoZ
 
 Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you used FSR4Mac with a native Mac game on Steam, quit Steam and choose **Update Launch Options…** above the game list in OmniScale. See the [Steam upgrade guide](docs/PLAY.md#steam-games) for custom commands and backup restoration.
 
+If you’re upgrading from v5.0.2 or earlier, run the installer once. Starting with v5.1, choose **Check for Updates…** in the OmniScale menu or enable **Automatically Install App Updates** to install updates when you quit.
+
 ## Choosing an upscaler
 
 **FSR 4 Full and Lite** include their weights and are ready to use after setup. Both have Reduced Grid variants.
@@ -29,6 +31,8 @@ OmniScale ships with four FSR 4 plugins. Windows games can still use the in-game
 ## What you can do
 
 - **Set up and launch games.** Launch native Mac games directly from OmniScale or configure games you play through Steam or CrossOver.
+
+- **Install and update plugins.** Open **Manage Upscaler Plugins… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
 
 - **Compare upscalers.** Choose [Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
 

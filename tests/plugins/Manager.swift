@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: MIT
 import Foundation
+import CryptoKit
 
 // Run the Swift controller against the actual helper in a private package.
 @main @MainActor
 enum ManagerTest {
     static func main() async throws {
+        if CommandLine.arguments[1] == "--key" {
+            let key = Curve25519.Signing.PrivateKey()
+            print(key.rawRepresentation.base64EncodedString(), key.publicKey.rawRepresentation.base64EncodedString())
+            return
+        }
+        if CommandLine.arguments[1] == "--release" { return try await exerciseRelease(CommandLine.arguments) }
+        if CommandLine.arguments[1] == "--discover" { return try await exerciseDiscovery(CommandLine.arguments) }
+        if CommandLine.arguments[1] == "--updates" { return try await exerciseUpdates(CommandLine.arguments) }
         let customID = "org.example.custom"
         func fixture(_ id: String, experimental: Bool = false) throws -> UpscalerPlugin {
             let data = try JSONSerialization.data(withJSONObject: [

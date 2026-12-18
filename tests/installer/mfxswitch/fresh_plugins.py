@@ -16,12 +16,19 @@ with tempfile.TemporaryDirectory() as directory:
                     "-mmacosx-version-min=26.0", "-framework", "Foundation", "-framework", "Metal",
                     "-framework", "Security", f'-DFSR4_PLUGIN_TEST_ROOT="{temp}/plugins"',
                     f'-DFSR4_PLUGIN_TEST_REGISTRY="{registry}"', "src/provider/PluginCatalog.mm",
-                    "tools/installer/UpscalerTool.mm", "-o", helper], cwd=ROOT, check=True)
+                    "tools/installer/UpscalerTool.mm", "-larchive", "-o", helper], cwd=ROOT, check=True)
 
     def issues():
         rows = json.loads(subprocess.check_output([helper, "list", provider]))
         return {row["modelID"]: row.get("issue") for row in rows}
 
+    assert not issues()
+    (temp / "plugins").mkdir()
+    defaults = json.loads(subprocess.check_output([helper, "seed", provider]))
+    assert {item["modelID"] for item in defaults} == fsr
+    assert all(item["feedURL"].startswith("https://") and item["publicKey"] for item in defaults)
+    assert all(Path(item["path"]).is_relative_to(temp / "plugins")
+               for item in json.loads(subprocess.check_output([helper, "list", provider])))
     before = issues()
     assert before == dict.fromkeys(fsr, "weights"), before
     # Mirror the empty model directories created by the package's registry tool.

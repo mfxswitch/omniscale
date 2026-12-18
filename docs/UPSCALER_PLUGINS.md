@@ -5,15 +5,34 @@ The macOS provider uses the [MFXSwitch upscaler plugin interface](../third_party
 ## Get started
 
 1. Run the package installer and open OmniScale from Applications. Choose **Make Default** if prompted and you want games to use this provider.
-2. Open **Manage Upscaler Plugins…** in the app menu. **Bundled** identifies plugins included with the app. To add another, choose **Install Plugin…**, select a trusted `.mfxplugin` bundle and review its identity.
-3. Expand **Required weights** to see each file’s model, size, digest and availability. Use [Manage Weights…](#manage-weights) to supply missing files.
+2. Open **Manage Upscaler Plugins…** in the app menu. On first launch OmniScale installs the four included FSR 4 plugins into the shared plugin store. This works offline. To add another, choose **Install Plugin… → Install from File…** for a local `.mfxplugin` bundle or **Install from URL…** for a repository or appcast.
+3. Click **Missing weights** to open the [weight manager](#manage-weights) for the relevant files.
 4. [Launch a game](PLAY.md) and check the activity row. Switch models in the picker while playing. An explicit selection made by the game takes precedence over the manager.
 
 Set `"experimental": true` at the top level of a plugin manifest to show an **Experimental** badge in the picker and plugin manager. The flag defaults to false. Experimental plugins remain selectable, including through saved preferences. If the default Lite plugin is experimental and no preference is saved, OmniScale uses system MetalFX.
 
 The picker groups recommended upscalers, reduced-grid models, other upscalers and MetalFX variants. It recommends FSR 4 Lite and Full only on GPUs with tensor acceleration. On other GPUs, Lite and Full appear under **Other Upscalers**. Supported MetalFX variants remain selectable even if no plugin has its required weights. It shows IDs when names collide and explains why an unavailable model is disabled. Saved FSR preferences still work when the corresponding plugin is installed. If a successful inventory check finds the selected plugin missing or unavailable, the manager switches to **Use system default**. Select the plugin again after restoring it or its weights. A game with its own bundled models can use its bundled default when this provider has no upscalers.
 
-Bundled models update with the app. There is no background plugin updater. The manager checks metadata, signatures and declared requirements without running plugin code. Actual loading and encoding still depend on the game’s architecture, library validation, GPU and inputs. A failed encode falls back to system MetalFX.
+The manager checks metadata, signatures and declared requirements without running plugin code. Actual loading and encoding still depend on the game’s architecture, library validation, GPU and inputs. A failed encode falls back to system MetalFX.
+
+## Install from URL
+
+Paste a base GitHub repository URL such as `https://github.com/pikandchute/fsr4-mfxplugin` or a direct HTTPS link to an XML appcast. Repository discovery offers only `.mfxplugin.xml` assets from GitHub’s latest stable release. Choose **Continue**. OmniScale downloads and verifies each plugin to show its details before you select it. A single result is preselected. Check the plugins you want and choose **Install**.
+
+Review each plugin’s ID and signing identity before installing. For URL imports, **Verified publisher** means the bundle passed Apple Developer ID validation or the archive signature matched the FSR 4 release key built into OmniScale. **Self signed** includes ad hoc signatures. A key supplied by the download alone cannot verify the publisher. Plugins run inside games for all accounts. Approve only sources you trust. After installation OmniScale uses the feed embedded in each plugin. See the [publishing convention](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md#optional-github-plugin-discovery).
+
+## Update plugins
+
+In **Manage Upscaler Plugins…**, plugins with a [Sparkle update feed](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) show the publisher’s feed host and two controls.
+
+- **Update Now** checks for and installs the newest compatible signed build.
+- Enable **Automatically Update Plugins** in the OmniScale menu or plugin manager to check for updates about once a day while OmniScale is running. The global switch starts off. The four included FSR 4 plugins are preselected. For other plugins, turn on **Automatic updates** individually. Turning off the global switch preserves those choices. The preference is per Mac account. An installed update applies to all accounts using this provider.
+
+When automatic updates are enabled, open the plugin’s **…** menu to choose **Update Now**. The same menu contains **Remove…**. OmniScale remembers that choice across restarts and app updates. Plugins without feeds can be replaced using **Install Plugin…**.
+
+OmniScale supports stable Sparkle RSS items with full ZIP enclosures, HTTPS URLs and Ed25519 signatures. OmniScale accepts ZIPs with a declared size up to 256 MiB. Sparkle verifies the ZIP against the public key in the installed plugin before extraction. OmniScale checks the bundle signature, signing team and ad hoc status, plugin and model IDs, build number, feed URL, public key, hardware, OS and required weights. A stable plugin cannot silently switch to an experimental build. If verification fails or weights are missing, the previous plugin stays active.
+
+Restart games to use the update. Removing an included plugin keeps it disabled across launches. Choose **Restore Bundled Plugins** in the plugin manager to reinstall missing copies from the app. Approve feed or signing key changes by installing the new bundle manually.
 
 ## Benchmark upscalers
 
@@ -56,7 +75,7 @@ To derive a filename offline, run `python3 third_party/mfxswitch/tools/weight_na
 
 ## Updates, removal and trust
 
-A manual installation with matching plugin and model IDs overrides the copy in the app, even after an app upgrade. Remove the override to return to the bundled version. Bundled copies live in `Contents/Resources/MFXSwitch/Upscalers` and cannot be removed individually. Each manual installation requires explicit approval. The manager rejects two plugin IDs competing for the same model. **Remove** takes an entry out of the active catalog. Older builds stay on disk so games can open their resources later. Shared weights are never removed automatically.
+Games load plugins only from the shared plugin store. The copies in `Contents/Resources/MFXSwitch/Upscalers` are installation media. A newer app can upgrade an unchanged default. Manual replacements and independently updated versions take precedence. Each manual installation requires explicit approval. The manager rejects two plugin IDs competing for the same model. **Remove** takes an entry out of the active catalog. Older builds stay on disk for running games until the Mac restarts. OmniScale cleans up verified inactive copies on the next launch. A store from an older manager without a boot record needs one launch to establish a baseline before the next restart. Shared weights are never removed automatically.
 
 A game snapshots the catalog when its provider loads. It can switch among those models while running. Restart it to see a new installation, replacement or removal. A request for a new, unfamiliar model in an older session uses system MetalFX. Frame generation remains independent.
 

@@ -19,7 +19,7 @@ NSString *weightRegistry();
 NSString *store(NSString *providerID);
 NSString *providerID(NSString *providerDirectory);
 NSString *bundlePath(NSString *store, NSString *digest);
-NSArray<NSDictionary *> *receipts(NSString *store);
+NSArray<NSDictionary *> *receipts(NSString *store, NSUUID **bootSession = nullptr, NSDictionary **defaults = nullptr);
 NSArray<NSDictionary *> *catalog(NSString *provider);
 Candidate inspect(NSString *bundle, NSDictionary *receipt = nil);
 }

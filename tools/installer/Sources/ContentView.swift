@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: InstallerModel
     let activity: ActivityMonitor
+    let appUpdates: AppUpdates
     @Bindable var overrides: MFXSwitchController
     @Binding var showANRSetup: Bool
     let plugin: NotProtonController
@@ -57,8 +58,14 @@ struct ContentView: View {
                         Button("Setup") { openSetup(.bottle(bottle)) }
                     }
                 }
-                if !overrides.canManageRegistry {
+                if !overrides.registryHelperReady {
                     Text("Run the OmniScale installer to finish setting up game integration.")
+                } else if !overrides.canManageRegistry {
+                    if Bundle.main.bundleURL.path.hasPrefix("/Applications/") {
+                        Text("For game integration, restore the app to /Applications/\(AppInstallation.appName).app or reinstall OmniScale.")
+                    } else {
+                        Text("OmniScale is running outside /Applications. Move it there or reinstall OmniScale to enable game integration.")
+                    }
                 } else if overrides.canMakeDefault {
                     Section("Game Integration") {
                         HStack(spacing: 12) {
@@ -88,6 +95,9 @@ struct ContentView: View {
                             openWindow(id: "weights")
                         }
                     }
+                }
+                if appUpdates.shouldOffer {
+                    AutomaticUpdatesNotice(updates: appUpdates, plugins: library.upscalers)
                 }
                 librarySection
             }
@@ -1102,5 +1112,47 @@ private struct UpscalerPicker: View {
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .disabled(!enabled)
+    }
+}
+
+private struct AutomaticUpdatesNotice: View {
+    let updates: AppUpdates
+    let plugins: UpscalerPlugins
+    @State private var confirming = false
+    @State private var includePlugins = true
+
+    var body: some View {
+        HStack {
+            Label("Do you want to install app updates automatically?", systemImage: "arrow.triangle.2.circlepath")
+            Spacer()
+            Button("No") { updates.setAutomatic(false) }
+            Button("Yes") {
+                includePlugins = plugins.automaticChoice ?? true
+                confirming = true
+            }
+        }
+        .sheet(isPresented: $confirming) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Install app updates automatically?").font(.headline)
+                Toggle("Automatically Install App Updates", isOn: .constant(true))
+                    .toggleStyle(.checkbox)
+                    .disabled(true)
+                Toggle("Automatically Update Plugins", isOn: $includePlugins)
+                    .toggleStyle(.checkbox)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { confirming = false }.keyboardShortcut(.cancelAction)
+                    Button("Enable") {
+                        confirming = false
+                        plugins.setAutomaticUpdates(includePlugins)
+                        updates.setAutomatic(true)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 350, alignment: .leading)
+            .padding(24)
+        }
     }
 }

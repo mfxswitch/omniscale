@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import Sparkle
 import SwiftUI
 
 @main
@@ -14,11 +15,12 @@ struct OmniScaleApp: App {
 
     var body: some Scene {
         let _ = delegate.openLauncher = openWindow
+        let _ = delegate.upscalers = plugin.library.upscalers
         let _ = delegate.hasPendingChanges = { [model, plugin] in
             model.activity != nil || plugin.busy || plugin.library.upscalers.writing
         }
         Window(AppInstallation.appName, id: "main") {
-            ContentView(model: model, activity: delegate.activity, overrides: overrides, showANRSetup: $showANRSetup, plugin: plugin)
+            ContentView(model: model, activity: delegate.activity, appUpdates: delegate.appUpdates, overrides: overrides, showANRSetup: $showANRSetup, plugin: plugin)
                 .onChange(of: delegate.activity.hosts.map(\.session), initial: true) {
                     plugin.library.refreshConfirmations()
                 }
@@ -43,6 +45,19 @@ struct OmniScaleApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .appInfo) {
+                if delegate.appUpdates.supported {
+                    Button("Check for Updates…") { delegate.appUpdates.checkNow() }
+                    Toggle("Automatically Install App Updates", isOn: Binding(
+                        get: { delegate.appUpdates.automatic },
+                        set: { delegate.appUpdates.setAutomatic($0) }
+                    ))
+                }
+                Toggle("Automatically Update Plugins", isOn: Binding(
+                    get: { plugin.library.upscalers.automaticUpdates },
+                    set: { plugin.library.upscalers.setAutomaticUpdates($0) }
+                ))
+            }
             CommandGroup(after: .appSettings) {
                 Toggle("Launch at Login", isOn: Binding(
                     get: { delegate.login.enabled },
@@ -156,11 +171,68 @@ final class ActivityMonitor {
     var titles: [String: String] = [:]
 }
 
+// Separate from plugin updaters. Only official stable builds contain a feed.
+@MainActor @Observable
+final class AppUpdates: NSObject, SPUUpdaterDelegate {
+    let supported = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
+    private var controller: SPUStandardUpdaterController?
+    private(set) var automatic = false
+    private static let dismissedKey = "DismissedAutomaticUpdatesNotice"
+    private var dismissed = UserDefaults.standard.bool(forKey: dismissedKey)
+    var shouldOffer: Bool { controller != nil && !dismissed && !automatic }
+
+    func dismissOffer() {
+        dismissed = true
+        UserDefaults.standard.set(true, forKey: Self.dismissedKey)
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        controller?.updater.automaticallyDownloadsUpdates = enabled
+        dismissOffer()
+    }
+
+    func checkNow() {
+        guard let controller, controller.updater.canCheckForUpdates else { return }
+        controller.checkForUpdates(nil)
+    }
+
+    // Sparkle couples automatic downloads with silent installation on quit.
+    // Keep daily discovery enabled even when installation is manual.
+    private static let promptedKey = "LastAppUpdatePromptVersion"
+
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
+                 updateCheck: SPUUpdateCheck) throws {
+        guard updateCheck == .updatesInBackground, !updater.automaticallyDownloadsUpdates,
+              UserDefaults.standard.string(forKey: Self.promptedKey) == item.versionString else { return }
+        throw CocoaError(.userCancelled)
+    }
+
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
+                 forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+        if choice != .install && !updater.automaticallyDownloadsUpdates {
+            UserDefaults.standard.set(item.versionString, forKey: Self.promptedKey)
+        }
+    }
+
+    @ObservationIgnored private var observer: NSKeyValueObservation?
+
+    func start() {
+        guard controller == nil, supported else { return }
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        self.controller = controller
+        let updater = controller.updater
+        observer = updater.observe(\.automaticallyDownloadsUpdates, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in self?.automatic = self?.controller?.updater.automaticallyDownloadsUpdates == true }
+        }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var openLauncher: OpenWindowAction?
     var hasPendingChanges: () -> Bool = { false }
     let login = LoginItem()
+    let appUpdates = AppUpdates()
     let overrides = MFXSwitchController()
     let activity = ActivityMonitor()
     private var installations: [UInt32: URL] = [:]
@@ -172,7 +244,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private var statusDot: StatusDot?
 
+    weak var upscalers: UpscalerPlugins?
+
     private func monitorActivity() {
+        Task { [weak self] in
+            self?.upscalers?.refresh()
+        }
         // Keep polling when the launcher window closes and only the menu item remains.
         Task { [weak self] in
             while !Task.isCancelled {
@@ -357,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func finishLaunch(atLogin: Bool, arguments: [String]) {
         overrides.start()
         if !arguments.contains("--snapshot") {
+            appUpdates.start()
             installStatusItem()
             discovery = SandboxDiscovery(scanner: scanner)
             monitorActivity()
@@ -405,10 +483,12 @@ final class MFXSwitchController {
         }
     }
     var isDefault: Bool { current == .ours && registration == .ours }
-    var canManageRegistry: Bool {
+    var registryHelperReady: Bool {
         let tool = MFXSwitch.registryTool(for: AppInstallation.appName)
-        return provider.registryProtected && MFXSwitch.protectedItem(tool, type: S_IFREG) &&
-            provider.runtime.path == "/Applications/\(AppInstallation.appName).app/Contents/Resources/MFXSwitch"
+        return provider.registryProtected && MFXSwitch.protectedItem(tool, type: S_IFREG)
+    }
+    var canManageRegistry: Bool {
+        registryHelperReady && provider.runtime.path == "/Applications/\(AppInstallation.appName).app/Contents/Resources/MFXSwitch"
     }
     var canMakeDefault: Bool {
         started && canManageRegistry && !conflict && current != .blocked && !isDefault

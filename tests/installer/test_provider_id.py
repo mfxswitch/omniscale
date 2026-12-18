@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/installer"))
@@ -147,6 +148,37 @@ class ProviderIDTests(unittest.TestCase):
         self.assertEqual(info["CFBundleVersion"], "5.0")
         self.assertEqual(info["FSR4ReleaseVersion"], "5.0-beta.1")
         self.assertEqual(build_app.mfxswitch_manifest("v5.0-beta.1")["version"], "5.0-beta.1")
+
+    def test_sparkle_app_feed_scope(self):
+        for repo, stable in [("mfxswitch/omniscale", True), ("mfxswitch/omniscale", False), ("example/fork", True)]:
+            os.environ["GH_REPO"] = repo
+            for release_build in (True, False):
+                version = "v5.0.3" if stable else "v5.0-beta.2"
+                manifest = build_app.mfxswitch_manifest(version, release=release_build)
+                info = build_app.app_plist(version, manifest, release_build)
+                if repo != "mfxswitch/omniscale" or not stable or not release_build:
+                    self.assertNotIn("SUFeedURL", info)
+                    self.assertNotIn("SUPublicEDKey", info)
+                    continue
+                self.assertEqual(info["SUFeedURL"], "https://github.com/mfxswitch/omniscale/releases/latest/download/appcast.xml")
+                for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed", "SURequireFeedBundleIdentifier"):
+                    self.assertIs(info[key], True)
+                self.assertIs(info["SUEnableAutomaticChecks"], True)
+                self.assertIs(info["SUAllowsAutomaticUpdates"], True)
+                self.assertEqual(info["SUScheduledImpatientCheckInterval"], 7 * 86400)
+                self.assertFalse(info["SUAllowsPackageUpdates"])
+                self.assertFalse(info["SUAllowsKeyRotationBeforeExtraction"])
+                self.assertFalse(info["SUAutomaticallyUpdate"])
+                ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+                channel = ET.fromstring(release.appcast(version, 1234, "signature")).find("channel")
+                self.assertEqual(channel.findtext(ns + "bundleIdentifier"), info["CFBundleIdentifier"])
+                self.assertEqual(channel.findtext("item/" + ns + "version"), info["CFBundleVersion"])
+                self.assertEqual(channel.findtext("item/" + ns + "minimumSystemVersion"), info["LSMinimumSystemVersion"])
+                enclosure = channel.find("item/enclosure")
+                self.assertEqual(enclosure.get("length"), "1234")
+                self.assertEqual(enclosure.get(ns + "edSignature"), "signature")
+                self.assertEqual(enclosure.get("url"),
+                                 "https://github.com/mfxswitch/omniscale/releases/download/v5.0.3/OmniScale-v5.0.3.zip")
 
     def test_release_plugin_set(self):
         rows = [{"modelID": key} for key in ("mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2",

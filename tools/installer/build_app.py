@@ -21,6 +21,10 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "crossover"))
 sys.path.insert(0, str(ROOT / "tools" / "native"))
 sys.path.insert(0, str(ROOT / "third_party/mfxswitch/tools"))
+if __package__:
+    from . import build_sparkle
+else:
+    import build_sparkle
 import mfxsdk  # noqa: E402
 from model_notices import write_notices  # noqa: E402
 import package_release  # noqa: E402
@@ -304,7 +308,7 @@ def build_helpers(contents: Path):
     build_benchmark(helper.parent / "UpscalerBenchmark")
     run(["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", "arm64",
          f"-mmacosx-version-min={MIN_MACOS}", "-framework", "Foundation", "-framework", "Metal",
-         "-framework", "Security", ROOT / "src/provider/PluginCatalog.mm", HERE / "UpscalerTool.mm",
+         "-framework", "Security", ROOT / "src/provider/PluginCatalog.mm", HERE / "UpscalerTool.mm", "-larchive",
          "-o", helper.parent / "UpscalerTool"])
     run(["xcrun", "clang", "-O2", "-fobjc-arc", "-arch", "arm64", f"-mmacosx-version-min={MIN_MACOS}",
          "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalFX",
@@ -345,6 +349,8 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
         if source.is_symlink():
             raise ValueError(f"Expected a plugin bundle at {source}")
         info = json.loads(subprocess.check_output([helper, "inspect", source.resolve()]))
+        if release and (not info.get("feedURL", "").startswith("https://") or not info.get("publicKey")):
+            raise ValueError(f"Expected a Sparkle-enabled FSR 4 release plugin at {source}")
         if release and info["experimental"]:
             raise ValueError(f"Unexpected experimental flag in {source}")
         row = {key: info[key] for key in ("id", "modelID", "sha256")}
@@ -359,6 +365,13 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
     (destination / "active.json").write_text(json.dumps({"version": 1, "plugins": rows}, indent=2) + "\n")
 
 
+def app_plist(version, manifest, release):
+    info = plistlib.loads(info_plist(version, manifest["name"]).encode())
+    if release and "-beta." not in version and manifest["id"] == repository_id(build_sparkle.APP_REPO):
+        info.update(build_sparkle.app_settings())
+    return info
+
+
 def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugins: Path | None = None) -> Path:
     if rev != "HEAD" and subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != rev:
         raise ValueError("Check out the requested revision before building the manager")
@@ -371,9 +384,12 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
     resources = app / "Contents" / "Resources"
     macos.mkdir(parents=True)
     resources.mkdir(parents=True)
-    run(["xcrun", "swiftc", "-O", "-parse-as-library", "-swift-version", "6",
+    info = app_plist(version, manifest, release)
+    build_sparkle.embed(app / "Contents", tools=out / "SparkleTools" if "SUFeedURL" in info else None)
+    run(["xcrun", "swiftc", "-O", "-F", app / "Contents/Frameworks",
+         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks", "-parse-as-library", "-swift-version", "6",
          *macro_plugin_args(), "-target", f"arm64-apple-macos{MIN_MACOS}", *SOURCES, "-o", macos / APP_NAME])
-    (app / "Contents" / "Info.plist").write_text(info_plist(version, manifest["name"]))
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
     shutil.copyfile(HERE / "Resources/DLLCatalog.json", resources / "DLLCatalog.json")
@@ -459,7 +475,9 @@ def main():
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    app = build_app(args.version, args.rev, out, plugins=args.plugins)
+    staged = ROOT / "build/ReleasePlugins"
+    plugins = args.plugins or (staged if staged.is_dir() else None)
+    app = build_app(args.version, args.rev, out, plugins=plugins)
     print(app)
     if args.pkg:
         build_pkg(app, args.version, out)

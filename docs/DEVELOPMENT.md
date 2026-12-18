@@ -21,6 +21,32 @@ python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shader
 The importer checks the Lite weights and shaders without executing the
 Windows DLL. See the [Metal parity tests](FSR412_DLL_PARITY.md).
 
+## Sparkle plugin updates
+
+The manager embeds the official [Sparkle 2.11.0 SwiftPM artifact](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Package.swift).
+The [build script](../tools/installer/build_sparkle.py) verifies the SHA-256
+from Sparkle’s package manifest and checks the framework signature. For an
+offline build, put the unmodified archive at `build/Sparkle-2.11.0.zip`.
+Update the version and checksum together when upgrading.
+
+Each updater targets a private copy of the plugin for both the host and
+relaunch bundle. Sparkle schedules checks, downloads and verifies the ZIP
+and replaces that copy. The manager’s user driver accepts eligible releases
+and acknowledges installation without quitting. On completion the manager
+inspects the bundle on disk before activating it. A pending version recorded
+before download lets the manager recover an installed update on startup.
+
+The provider reads an atomic `active.json` index of immutable bundles.
+The installer requests copy-on-write clones where supported. Existing games
+retain their original paths until they exit. Inactive versions are eligible
+for cleanup after reboot.
+
+Run `make test-upscaler-plugins` for signed local feed tests with a disposable
+publisher key. Only the test controller accepts HTTP on 127.0.0.1.
+To also exercise the four signed FSR 4 appcasts and ZIPs before publishing,
+run `MFXSWITCH_PLUGIN_RELEASE=../fsr4-mfxplugin/dist/plugins-4 make test-upscaler-plugins`
+with the staged release path for the build under test. This uses a private store.
+
 ## Standalone benchmark
 
 ```sh
@@ -59,9 +85,9 @@ make test-fsr-pre-m5        # forced SIMD and exact Winograd
 ```
 
 See the [test environment and release checks](NATIVE_RUNTIME.md#release-checks).
-Follow the [release build instructions](NATIVE_RUNTIME.md#release-build) to prepare the model inputs and stage the four FSR 4 plugins. Build a local package with `python3 tools/installer/build_app.py v5.0.2 --plugins build/ReleasePlugins --pkg`. The Local provider has its own ID. Omitting `--plugins` produces a manager for testing manual plugin installation.
+Follow the [release build instructions](NATIVE_RUNTIME.md#release-build) to prepare the model inputs and stage the four FSR 4 plugins. Build a local package with `python3 tools/installer/build_app.py v5.1 --plugins build/ReleasePlugins --pkg`. The Local provider has its own ID. Omitting `--plugins` produces a manager for testing manual plugin installation.
 
-From a clean, prepared checkout run `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0.2` for the verified installer, both MFXSwitch SDK archives and checksums in `dist/release/`.
+From a clean, prepared checkout run `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.1` for the verified installer, both MFXSwitch SDK archives and checksums in `dist/release/`.
 
 ---
 

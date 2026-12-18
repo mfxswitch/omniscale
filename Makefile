@@ -442,8 +442,8 @@ installer:
 test-installer:
 	bash tests/installer/registry_setup.sh
 	python3 tests/installer/test_provider_id.py
-	mkdir -p build/tests
-	xcrun swiftc -swift-version 6 $(INSTALLER_MACROS) -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
+	python3 tools/installer/build_sparkle.py
+	xcrun swiftc -F build/tests/Frameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -swift-version 6 $(INSTALLER_MACROS) -target arm64-apple-macos$(FSR4_MIN_MACOS) $(INSTALLER_CORE) tests/installer/main.swift -o build/tests/installer_test
 	build/tests/installer_test
 	xcrun swiftc -swift-version 6 tools/installer/Sources/AppInstallation.swift tests/installer/AppInstallationTest.swift -o build/tests/app_installation_test
 	build/tests/app_installation_test

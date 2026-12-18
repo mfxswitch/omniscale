@@ -1,5 +1,12 @@
 # Releases
 
+## v5.1 (2026-12-18)
+
+- Check for app updates in OmniScale and optionally install them on quit.
+- Install plugins from GitHub or an HTTPS feed. Control automatic updates for each plugin.
+- Install the four included FSR 4 build 4 plugins in the shared store so they can update independently.
+- [Setup and upgrade instructions](docs/releases/v5.1.md)
+
 ## v5.0.2 (2026-12-18)
 
 - Discover and launch non-Steam shortcuts assigned to NotProton and track activity outside Steam libraries. Thanks to @ANKITRA-J for [PR #3](https://github.com/mfxswitch/omniscale/pull/3).

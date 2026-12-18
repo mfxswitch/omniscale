@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Exercise the manager helper and production discovery in a private store."""
+import http.server
+import threading
+import sys
+import functools
 import hashlib
 import json
 from pathlib import Path
@@ -10,8 +14,12 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/installer"))
+import build_sparkle
+
 SHA = hashlib.sha256(b"test").hexdigest()
 WEIGHT = dict(modelID="org.test.source", sha256=SHA, bytes=4, fingerprint="49d6dac7d53cbed6")
 SDK = ROOT / "third_party/mfxswitch/src/runtime"
@@ -24,10 +32,10 @@ def check(tmp):
                         "src/provider/PluginCatalog.mm", *files, "-framework", "Foundation", "-framework", "Metal",
                         "-framework", "Security", "-o", tmp / out], cwd=ROOT, check=True)
 
-    build("manager", "tools/installer/UpscalerTool.mm")
+    build("manager", "tools/installer/UpscalerTool.mm", "-larchive")
     build("catalog", "tests/plugins/Catalog.mm", "src/provider/FSR4Plugins.mm", "src/provider/FSR4Provider.cpp")
 
-    def plugin(key, version="1", *, model=None, api=None, short=False, **extra):
+    def plugin(key, version="1", *, model=None, api=None, short=False, update=None, **extra):
         bundle = tmp / f"{key}-{version}.mfxplugin"
         contents = bundle / "Contents"
         (contents / "MacOS").mkdir(parents=True)
@@ -35,7 +43,7 @@ def check(tmp):
         identifier = "org.example." + key
         model = model or "model." + key
         (contents / "Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier=identifier,
-            CFBundlePackageType="BNDL", CFBundleVersion=version, CFBundleExecutable="Test")))
+            CFBundlePackageType="BNDL", CFBundleVersion=version, CFBundleExecutable="Test", **(update or {}))))
         metadata = dict(schemaVersion=1, abi=1, type="upscaler", model=dict(id=model, name=version))
         metadata.update(extra)
         (contents / "Resources/manifest.json").write_text(json.dumps(metadata))
@@ -65,6 +73,7 @@ def check(tmp):
     def install(bundle, error=None):
         info = tool("inspect", bundle)
         assert info["adHoc"]
+        assert info["verifiedPublisher"] is False
         tool("install", provider, bundle, info["sha256"], error=error)
         return info
 
@@ -85,7 +94,9 @@ def check(tmp):
     (contents / "Resources/MFXSwitch").symlink_to(provider)
     raw = tmp / "unnamed.bin"
     raw.write_bytes(b"test")
-    # A fresh app supplies models without writing to the shared plugin store.
+    tool("cleanup", provider)
+    assert not store.exists()
+    # The provider never reads installation media directly.
     included = provider / "Upscalers"
     included.mkdir()
     review = tool("inspect", a)
@@ -93,23 +104,39 @@ def check(tmp):
     row = {key: review[key] for key in ("id", "modelID", "sha256")}
     shutil.copytree(a, included / (row["sha256"] + ".mfxplugin"))
     (included / "active.json").write_text(json.dumps(dict(version=1, plugins=[row])))
+    assert not tool("list", provider)
+    tool("seed", provider)
     bundled, = tool("list", provider)
     assert bundled["experimental"] is True
     assert bundled["weights"][0]["filename"] == filename
-    assert bundled["bundled"] and bundled["issue"] == "weights" and not store.exists()
+    assert bundled["issue"] == "weights" and Path(bundled["path"]).parent == store
+    assert not Path(bundled["path"]).samefile(included / (row["sha256"] + ".mfxplugin"))
     game("", ["a"])
     tool("weights", provider, row["sha256"], raw)
     game("model.a=1 ")
-    override = install(plugin("a", "10", weights=[WEIGHT]))
+    source = plugin("a", "10", weights=[WEIGHT])
+    override = install(source)
+    # A publisher can change its managed copy without changing the runtime snapshot.
+    installed = store / (override["sha256"] + ".mfxplugin")
+    resource = "Contents/Resources/manifest.json"
+    assert not (source / resource).samefile(installed / resource)
+    (source / resource).write_text("{}")
     active, = tool("list", provider)
-    assert active["overridesBundle"] and not active["bundled"]
+    tool("seed", provider)
+    assert active == tool("list", provider)[0] and active["version"] == "10"
     game("model.a=10 ")
     install(plugin("conflict", model="model.a"), error="duplicate")
     tool("remove", provider, override["id"], override["sha256"])
+    tool("seed", provider)
+    assert not tool("list", provider)
+    game("", ["a"])
+    tool("restore", provider)
     game("model.a=1 ")
-    assert tool("list", provider)[0]["bundled"]
+    assert tool("list", provider)[0]["sha256"] == row["sha256"]
     install(plugin("other", model="model.a"), error="duplicate")
     shutil.rmtree(included)
+    game("model.a=1 ")
+    tool("remove", provider, review["id"], review["sha256"])
     target.unlink()
     for experimental in (False, True):
         lite = install(plugin("lite", str(int(experimental) + 1), model="mfx.amd.fsr.4.1.2",
@@ -117,18 +144,93 @@ def check(tmp):
         assert lite["experimental"] is experimental
         subprocess.run([tmp / "catalog", provider, "experimental" if experimental else "stable"], check=True)
         tool("remove", provider, lite["id"], lite["sha256"])
-    print("Bundled discovery, weight import, manual override and restoration passed")
+    print("First launch, independent storage, weight import, manual override, removal and restore passed")
 
     developer = Path(subprocess.check_output(["xcode-select", "-p"], text=True).strip())
     macros = developer / "Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"
-    subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library",
+    app = tmp / "UpdaterTest.app"
+    binary = app / "Contents/MacOS/controller"
+    binary.parent.mkdir(parents=True)
+    (app / "Contents/Resources").mkdir()
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier="org.example.test.p" + uuid.uuid4().hex,
+        CFBundleName="UpdaterTest", CFBundleExecutable="controller", CFBundleVersion="1", CFBundlePackageType="APPL", LSUIElement=True)))
+    build_sparkle.embed(app / "Contents", tests=True)
+    subprocess.run(["xcrun", "swiftc", "-DPLUGIN_UPDATE_TEST", "-F", app / "Contents/Frameworks",
+                    "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks", "-swift-version", "6", "-parse-as-library",
                     *(["-plugin-path", macros] if macros.is_dir() else []),
                     "tools/installer/Sources/Shell.swift", "tools/installer/Sources/NativeLaunch.swift",
-                    "tools/installer/Sources/UpscalerPlugins.swift", "tests/plugins/Manager.swift",
-                    "-o", tmp / "controller"], cwd=ROOT, check=True,
+                    "tools/installer/Sources/UpscalerPlugins.swift", "tools/installer/Sources/PluginUpdates.swift", "tools/installer/Sources/PluginDiscovery.swift",
+                    "tests/plugins/Manager.swift", "tests/plugins/Updates.swift", "tests/plugins/Discovery.swift",
+                    "-o", binary], cwd=ROOT, check=True,
                    env=dict(os.environ, CLANG_MODULE_CACHE_PATH=str(ROOT / "build/swift-module-cache")))
-    subprocess.run([tmp / "controller", contents, a, raw], check=True)
+    subprocess.run(["codesign", "-s", "-", app], check=True)
+    subprocess.run([binary, contents, a, raw], check=True)
     target.unlink()
+    if release := os.environ.get("MFXSWITCH_PLUGIN_RELEASE"):
+        subprocess.run([binary, "--release", contents, Path(release).resolve()], check=True, timeout=120)
+    # Exercise a real signed bundle override with an ephemeral publisher key.
+    private, public = subprocess.check_output([binary, "--key"], text=True).split()
+    web = tmp / "web"
+    web.mkdir()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0),
+        functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(web)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    feed = dict(SUFeedURL=base + "/feed.xml", SUPublicEDKey=public, SUVerifyUpdateBeforeExtraction=True,
+                SUAllowsKeyRotationBeforeExtraction=False, SUAllowsPackageUpdates=False)
+    assert "feedURL" not in tool("inspect", plugin("unsafe", update=dict(feed, SUVerifyUpdateBeforeExtraction=False)))
+    update_id = "update" + uuid.uuid4().hex
+    bundled_update = plugin(update_id, "2.9", update=feed)
+    new_update = plugin(update_id, "2.10", update=feed)
+    old = tool("inspect", bundled_update)
+    new = tool("inspect", new_update)
+    included.mkdir()
+    shutil.copytree(bundled_update, included / (old["sha256"] + ".mfxplugin"))
+    receipt = {key: old[key] for key in ("id", "modelID", "sha256")}
+    (included / "active.json").write_text(json.dumps(dict(version=1, plugins=[receipt])))
+    archive = web / "new.zip"
+    subprocess.run(["zip", "-qr", archive, new_update.name], cwd=tmp, check=True)
+    signature = subprocess.check_output([tmp / "sign_update", "--ed-key-file", "-", archive],
+                                        input=private + "\n", text=True).strip()
+    def serve(sig):
+        (web / "feed.xml").write_text(f"""<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+        <channel><title>Plugin</title><item><title>2.10</title><sparkle:version>2.10</sparkle:version>
+        <enclosure url="{base}/new.zip" {sig} type="application/octet-stream"/></item></channel></rss>""")
+    # Untrusted network archives must stay inside private staging.
+    for i, path in enumerate(["../escaped", "a.mfxplugin/Contents/../../escaped", "/absolute", "other.txt"]):
+        bad = tmp / f"unsafe-{i}.zip"
+        with zipfile.ZipFile(bad, "w") as z:
+            z.writestr(path, "test")
+        tool("unpack", bad, tmp / f"out-{i}", error="invalid")
+        assert not (tmp / "escaped").exists()
+    link = zipfile.ZipInfo("a.mfxplugin/Contents/link")
+    link.external_attr = 0o120777 << 16
+    with zipfile.ZipFile(tmp / "link.zip", "w") as z:
+        z.writestr(link, "../../escaped")
+    tool("unpack", tmp / "link.zip", tmp / "out-link", error="invalid")
+    try:
+        serve(signature)
+        subprocess.run([binary, "--discover", contents, base + "/feed.xml", new["sha256"], archive], check=True, timeout=40)
+        tool("remove", provider, new["id"], new["sha256"])
+        tool("restore", provider)
+        for mode in ("invalid", "manual", "scheduled", "cancel", "recovery"):
+            serve(signature.replace('edSignature="', 'edSignature="AA') if mode == "invalid" else signature)
+            subprocess.run([binary, "--updates", contents, new_update, mode], check=True, timeout=40)
+            if mode in ("manual", "scheduled"):
+                tool("seed", provider)
+                assert tool("list", provider)[0]["sha256"] == new["sha256"]
+                tool("remove", provider, new["id"], new["sha256"])
+                tool("restore", provider)
+    finally:
+        server.shutdown()
+        server.server_close()
+    tool("update", provider, new_update, new["sha256"], old["sha256"], error="changed")
+    tool("remove", provider, new["id"], new["sha256"])
+    tool("seed", provider)
+    assert not tool("list", provider)
+    shutil.rmtree(included)
+    tool("update", provider, new_update, new["sha256"], old["sha256"], error="changed")
+    assert tool("list", provider) == []
     first = install(a)
     assert first["issue"] == "weights" and first["missing"] == [SHA]
     game("", ["a"])
@@ -165,7 +267,9 @@ def check(tmp):
         newer = plugin("a", "2", weights=[WEIGHT])
         tool("install", provider, newer, first["sha256"], error="changed")
         update = install(newer)
-        assert (store / (first["sha256"] + ".mfxplugin")).is_dir()
+        old_bundle = store / (first["sha256"] + ".mfxplugin")
+        tool("cleanup", provider)
+        assert old_bundle.is_dir()
         tool("remove", provider, first["id"], first["sha256"], error="changed")
         game("model.b=1 model.a=2 ")
         target.unlink()
@@ -174,6 +278,41 @@ def check(tmp):
         live.stdin.flush()
         assert live.stdout.readline() == before and live.wait(timeout=10) == 0
     print("Update retained the running catalog, code, resources and weight snapshot")
+
+    # Simulate a reboot by editing only this private fixture's publication ID.
+    index = store / "active.json"
+    def prior_boot():
+        data = json.loads(index.read_text())
+        data["bootSession"] = str(uuid.uuid4())
+        index.write_text(json.dumps(data))
+
+    baseline = json.loads(index.read_text())
+    uuid.UUID(baseline.pop("bootSession"))
+    index.write_text(json.dumps(baseline))
+    tool("cleanup", provider)
+    assert old_bundle.is_dir() and json.loads(index.read_text())["bootSession"]
+    active_bundle = store / (update["sha256"] + ".mfxplugin")
+    unknown = store / ("a" * 64 + ".mfxplugin")
+    unknown.mkdir()
+    linked_bundle = store / ("b" * 64 + ".mfxplugin")
+    linked_bundle.symlink_to(active_bundle, target_is_directory=True)
+    prior_boot()
+    tool("cleanup", provider)
+    assert not old_bundle.exists() and active_bundle.is_dir()
+    assert linked_bundle.is_symlink() and unknown.is_dir()
+    linked_bundle.unlink()
+    unknown.rmdir()
+    # A replacement made before the first cleanup after reboot must not
+    # make the just-retired version eligible for collection this boot.
+    prior_boot()
+    install(a)
+    tool("cleanup", provider)
+    assert active_bundle.is_dir() and old_bundle.is_dir()
+    install(newer)
+    prior_boot()
+    tool("cleanup", provider)
+    assert not old_bundle.exists() and active_bundle.is_dir()
+    print("Reboot cleanup preserved active, reactivated, same-boot and unknown files")
 
     archive = tmp / "all.zip.weightset"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
@@ -374,6 +513,7 @@ def check(tmp):
     game("", ["b"])
     (store / "active.json").write_text("[]")
     tool("list", provider, error="catalog")
+    tool("cleanup", provider, error="catalog")
     game("")
     print("Rejected malformed bundles, bad signatures, incompatible models and invalid plugin tables")
 

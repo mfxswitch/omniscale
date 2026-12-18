@@ -2,6 +2,8 @@
 
 Run the `.pkg` installer and authorize installation. It registers OmniScale and makes it the default only if no default exists. Open **OmniScale** from **Applications** to install its shared weights. Changing the default or unregistering OmniScale requires administrator authorization. The default applies to all users on this Mac. Each user can choose their own upscaling mode.
 
+OmniScale checks for app updates daily. Choose **Yes** to download updates in the background and install them when you quit OmniScale. You can also enable [plugin updates](UPSCALER_PLUGINS.md#update-plugins) separately. Choose **No** to be prompted once per release. You can change either setting in the OmniScale menu or choose **Check for Updates…** at any time. Use the installer package for the first installation.
+
 When upgrading from an earlier beta, update the NotProton plugin and reinstall the integration in existing CrossOver bottles to refresh their launcher libraries. Older clients still look in the previous per-user registry.
 
 For the published [v5.0 Beta 2 DMG](https://github.com/mfxswitch/omniscale/releases/tag/v5.0-beta.2), drag FSR4Mac to Applications and follow the [Beta 2 instructions](releases/v5.0-beta.2.md#upgrading).

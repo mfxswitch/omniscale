@@ -26,8 +26,12 @@ def _macro_plugin_args() -> list:
 
 
 def source_keys() -> set:
+    frameworks = ROOT / "build/tests/Frameworks"
+    if not (frameworks / "Sparkle.framework").is_dir():
+        subprocess.check_call([sys.executable, ROOT / "tools/installer/build_sparkle.py"])
     with tempfile.TemporaryDirectory() as out:
         subprocess.check_call(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
+                               "-F", frameworks,
                                "-target", "arm64-apple-macos26.0", "-module-name", "FSR4Installer",
                                *_macro_plugin_args(),
                                "-emit-localized-strings", "-emit-localized-strings-path", out,

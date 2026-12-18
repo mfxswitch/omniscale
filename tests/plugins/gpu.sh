@@ -25,7 +25,7 @@ done
 flags=(-std=c++17 -fobjc-arc -O2 -mmacosx-version-min=26.0 -framework Metal -framework Foundation
        -framework MetalFX -framework Security -I"$sdk/include")
 root="-DFSR4_PLUGIN_TEST_ROOT=\"$resources/store\""
-clang++ "${flags[@]}" "$root" "-DFSR4_PLUGIN_TEST_REGISTRY=\"$resources\"" tools/installer/UpscalerTool.mm src/provider/PluginCatalog.mm -o "$out/tool"
+clang++ "${flags[@]}" "$root" "-DFSR4_PLUGIN_TEST_REGISTRY=\"$resources\"" tools/installer/UpscalerTool.mm -larchive src/provider/PluginCatalog.mm -o "$out/tool"
 make mfxswitch-provider MFX_PROVIDER="$provider/lib" CXX="clang++ -DFSR4_PLUGIN_TEST_ROOT=\\\"$resources/store\\\" -DFSR4_PLUGIN_TEST_REGISTRY=\\\"$resources\\\""
 clang++ "${flags[@]}" tests/plugins/Game.mm "$sdk/lib/libMFXSwitchRuntime.a" -o "$out/game"
 plugins=${FSR4_PLUGIN_DIR:-../fsr4-mfxplugin/build/plugins}

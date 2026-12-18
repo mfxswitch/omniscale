@@ -4,10 +4,13 @@
 #include "../../src/provider/PluginCatalog.h"
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
 #include "WeightDLL.h"
+#include <copyfile.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <unistd.h>
+#include "PluginArchive.h"
 
 using namespace fsr4_plugins;
 namespace {
@@ -34,8 +37,7 @@ NSArray *plugins(NSString *provider) {
         auto item = inspect(row[@"path"], row);
         NSMutableDictionary *info = [item.info ?: @{@"id": row[@"id"], @"sha256": row[@"sha256"],
             @"modelID": row[@"modelID"], @"name": row[@"modelID"], @"issue": @"invalid"} mutableCopy];
-        info[@"bundled"] = row[@"bundled"];
-        info[@"overridesBundle"] = row[@"overridesBundle"];
+        info[@"path"] = row[@"path"];
         [models addObject:info];
     }
     return models;
@@ -66,7 +68,10 @@ bool stage(NSString *source, NSString *folder, NSDictionary *row) {
     NSString *stage = [folder stringByAppendingPathComponent:
         [NSString stringWithFormat:@".%@.mfxplugin", NSUUID.UUID.UUIDString]];
     auto fm = NSFileManager.defaultManager;
-    if (![fm copyItemAtPath:source toPath:stage error:nil]) {
+    // Clone regular files on APFS. copyfile falls back to ordinary copies
+    // across volumes. Only publish the private tree after verification.
+    if (copyfile(source.fileSystemRepresentation, stage.fileSystemRepresentation, nullptr,
+                 COPYFILE_RECURSIVE | COPYFILE_CLONE) != 0) {
         [fm removeItemAtPath:stage error:nil];
         return false;
     }
@@ -383,10 +388,90 @@ int importWeights(NSArray *files, NSString *source, bool scoped = false) {
     return found ? 0 : fail("weight");
 }
 
-int change(NSString *provider, bool install, const char *argument, NSString *approved) {
+NSUUID *currentBoot() {
+    char uuid[64] = {};
+    size_t size = sizeof(uuid) - 1;
+    if (sysctlbyname("kern.bootsessionuuid", uuid, &size, nullptr, 0)) return nil;
+    return [[NSUUID alloc] initWithUUIDString:@(uuid)];
+}
+
+// The index and the boot in which it was published change atomically. If
+// the index predates this boot, no inactive version could have been loaded
+// from it during this boot. Always collect BEFORE changing the active set.
+void collectInactive(NSString *folder, NSArray *rows, NSString *incoming) {
+    NSMutableSet *keep = [NSMutableSet setWithArray:[rows valueForKey:@"sha256"]];
+    if (incoming) [keep addObject:incoming];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:nil]) @autoreleasepool {
+        if (![name.pathExtension isEqual:@"mfxplugin"]) continue;
+        NSString *digest = name.stringByDeletingPathExtension;
+        NSString *path = bundlePath(folder, digest);
+        if (!path || [keep containsObject:digest]) continue;
+        // Leave links, unknown folders and unverified bundles alone.
+        struct stat st;
+        if (lstat(path.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) ||
+            ![inspect(path).info[@"sha256"] isEqual:digest]) continue;
+        [fm removeItemAtPath:path error:nil];
+    }
+}
+
+int publishIndex(NSString *folder, NSArray *rows, NSUUID *boot, NSDictionary *defaults) {
+    if (defaults.count > 128) return fail("limit");
+    NSMutableDictionary *index = [@{@"version": @1, @"plugins": rows} mutableCopy];
+    if (defaults.count) index[@"defaults"] = defaults;
+    if (boot) index[@"bootSession"] = boot.UUIDString;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:index options:NSJSONWritingSortedKeys error:nil];
+    if (!data || ![data writeToFile:[folder stringByAppendingPathComponent:@"active.json"]
+                            options:NSDataWritingAtomic error:nil]) return fail("permissions");
+    return 0;
+}
+
+// Remember which defaults have been offered in the same atomic index as
+// activation. An absent row with a remembered ID is a deliberate removal.
+int seedDefaults(NSString *provider, NSString *folder, NSMutableArray *rows,
+                 NSDictionary *defaults, NSUUID *boot, bool restore) {
+    NSString *media = [provider stringByAppendingPathComponent:@"Upscalers"];
+    NSArray *included = receipts(media);
+    if (!included) return fail("catalog");
+    NSMutableDictionary *seen = [defaults mutableCopy];
+    NSMutableArray *bundled = [NSMutableArray array];
+    bool changed = false;
+    for (NSDictionary *row in included) @autoreleasepool {
+        NSString *key = row[@"id"], *digest = row[@"sha256"];
+        NSString *source = bundlePath(media, digest);
+        NSDictionary *info = inspect(source, row).info;
+        if (!info) return fail("invalid");
+        [bundled addObject:info];
+        NSDictionary *active = nil;
+        for (NSDictionary *entry in rows)
+            if ([entry[@"id"] isEqual:key] || [entry[@"modelID"] isEqual:row[@"modelID"]]) {
+                active = entry;
+                break;
+            }
+        if (active) {
+            // Only upgrade our own unchanged seed. A manual install or a
+            // Sparkle update always wins, even across app upgrades.
+            if (![active[@"id"] isEqual:key] || ![active[@"modelID"] isEqual:row[@"modelID"]] ||
+                ![active[@"sha256"] isEqual:defaults[key]] || [digest isEqual:defaults[key]]) continue;
+            NSDictionary *old = inspect(bundlePath(folder, defaults[key]), active).info;
+            if (!old || [info[@"version"] compare:old[@"version"] options:NSNumericSearch] != NSOrderedDescending) continue;
+            [rows removeObject:active];
+        } else if (defaults[key] && !restore) continue;
+        if (rows.count >= 128) return fail("limit");
+        if (!tree(source) || !stage(source, folder, row)) return fail("copy");
+        [rows addObject:@{@"id": key, @"modelID": row[@"modelID"], @"sha256": digest}];
+        seen[key] = digest;
+        changed = true;
+    }
+    if (changed && publishIndex(folder, rows, boot, seen)) return 1;
+    return output(bundled);
+}
+
+int change(NSString *provider, bool install, const char *argument, NSString *approved, NSString *expected = nil, const char *seed = nullptr) {
     NSString *folder = store(providerID(provider));
     if (!folder) return fail("provider");
-    if (!bundlePath(folder, approved)) return fail("invalid");
+    const bool cleanup = !argument && !seed;
+    if (argument && !bundlePath(folder, approved)) return fail("invalid");
     NSString *source = install ? canonical(argument) : nil;
     NSDictionary *info = nil;
     if (install) {
@@ -399,21 +484,50 @@ int change(NSString *provider, bool install, const char *argument, NSString *app
             if (sameID != sameModel) return fail(sameID ? "identity" : "duplicate");
         }
     }
-    if (mkdir(folder.fileSystemRepresentation, 0775) && errno != EEXIST) return fail("permissions");
+    if (!cleanup && mkdir(folder.fileSystemRepresentation, 0775) && errno != EEXIST) return fail("permissions");
     // Serialize with other manager instances. All file descriptors close at helper exit.
     int dir = open(folder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC);
-    if (dir < 0) return fail("permissions");
+    if (dir < 0) return cleanup && errno == ENOENT ? 0 : fail("permissions");
+    if (cleanup && faccessat(dir, "active.json", F_OK, AT_SYMLINK_NOFOLLOW) != 0) return 0;
     if (openat(dir, ".lock", O_CREAT | O_WRONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0664) < 0)
         return fail("locked");
-    NSMutableArray *rows = [receipts(folder) mutableCopy];
+    NSUUID *previousBoot = nil;
+    NSDictionary *defaults = nil;
+    NSMutableArray *rows = [receipts(folder, &previousBoot, &defaults) mutableCopy];
     if (!rows) return fail("catalog");
+    NSUUID *boot = currentBoot();
+    if (seed) return seedDefaults(provider, folder, rows, defaults, boot, !strcmp(seed, "restore"));
+    if (previousBoot && boot && ![previousBoot isEqual:boot])
+        collectInactive(folder, rows, approved);
+    // An older manager may have written an index without a boot ID.
+    // Establish a baseline and wait for another boot in that case.
+    if (cleanup) return !boot || [previousBoot isEqual:boot] ? 0 : publishIndex(folder, rows, boot, defaults);
     NSString *identifier = install ? info[@"id"] : @(argument);
     NSDictionary *previous = nil;
     for (NSDictionary *row in rows) {
         if ([row[@"id"] isEqual:identifier]) previous = row;
         else if (install && [row[@"modelID"] isEqual:info[@"modelID"]]) return fail("duplicate");
     }
+    if (expected) {
+        // Compare the effective version under the same lock as publication.
+        // A manual replacement or removal while downloading wins.
+        NSDictionary *current = nil;
+        for (NSDictionary *row in catalog(provider))
+            if ([row[@"id"] isEqual:identifier]) current = row;
+        if (![current[@"sha256"] isEqual:expected] ||
+            ![current[@"modelID"] isEqual:info[@"modelID"]]) return fail("changed");
+    }
     if (previous) [rows removeObject:previous];
+    // Remember a removal even if this was a pre-migration manual install.
+    if (!install && previous && !defaults[identifier]) {
+        for (NSDictionary *row in receipts([provider stringByAppendingPathComponent:@"Upscalers"])) {
+            if ([row[@"id"] isEqual:identifier]) {
+                NSMutableDictionary *seen = [defaults mutableCopy];
+                seen[identifier] = row[@"sha256"];
+                defaults = seen;
+            }
+        }
+    }
     if (install) {
         if (previous && ![previous[@"modelID"] isEqual:info[@"modelID"]]) return fail("identity");
         if (rows.count >= 128) return fail("limit");
@@ -421,17 +535,21 @@ int change(NSString *provider, bool install, const char *argument, NSString *app
         if (!stage(source, folder, row)) return fail("copy");
         [rows addObject:row];
     } else if (![previous[@"sha256"] isEqual:approved]) return fail("changed");
-    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"plugins": rows}
-                                                    options:NSJSONWritingSortedKeys error:nil];
-    if (!data || ![data writeToFile:[folder stringByAppendingPathComponent:@"active.json"]
-                            options:NSDataWritingAtomic error:nil]) return fail("permissions");
-    return 0;
+    return publishIndex(folder, rows, boot, defaults);
 }
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         umask(0002);
+        if (argc == 4 && !strcmp(argv[1], "unpack")) {
+            NSString *unpacked = unpackPlugin(canonical(argv[2]), @(argv[3]));
+            // macOS can return /var/folders for a private /private/var/folders
+            // path. Resolve the system prefix before the no-follow validator.
+            NSString *source = unpacked ? canonical(unpacked.fileSystemRepresentation) : nil;
+            if (!source || !tree(source)) return fail("invalid");
+            return output(inspect(source).info);
+        }
         if (argc == 3 && !strcmp(argv[1], "inspect")) {
             NSString *source = canonical(argv[2]);
             if (!source || !tree(source)) return fail("invalid");
@@ -441,6 +559,13 @@ int main(int argc, char **argv) {
         NSString *provider = canonical(argv[2]);
         NSString *folder = provider ? store(providerID(provider)) : nil;
         if (!folder) return fail("provider");
+        if (argc == 3 && (!strcmp(argv[1], "seed") || !strcmp(argv[1], "restore"))) {
+            if (![NSFileManager.defaultManager fileExistsAtPath:[provider stringByAppendingPathComponent:@"Upscalers/active.json"]])
+                return output(@[]);
+            return change(provider, false, nullptr, nil, nil, argv[1]);
+        }
+        if (argc == 3 && !strcmp(argv[1], "cleanup"))
+            return change(provider, false, nullptr, nil);
         if (argc == 4 && !strcmp(argv[1], "weight-export-all"))
             return exportWeights(nil, canonical(argv[3]));
         if (!strcmp(argv[1], "list") || !strncmp(argv[1], "weight", 6)) {
@@ -462,6 +587,8 @@ int main(int argc, char **argv) {
             if (argc == 4 && !strcmp(argv[1], "weight-export"))
                 return exportWeights(files, canonical(argv[3]));
         }
+        if (argc == 6 && !strcmp(argv[1], "update"))
+            return change(provider, true, argv[3], @(argv[4]), @(argv[5]));
         if (argc == 5 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "remove")))
             return change(provider, !strcmp(argv[1], "install"), argv[3], @(argv[4]));
         return fail("usage");

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import plistlib
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
@@ -12,6 +13,7 @@ import tempfile
 import zipfile
 
 import build_app as installer
+import build_sparkle as sparkle
 
 ROOT = installer.ROOT
 
@@ -58,6 +60,9 @@ def check_payload(app, crossover, version):
     catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
     check_weights(resources, catalog)
     run("codesign", "--verify", "--strict", app / "Contents/Helpers/UpscalerBenchmark")
+    run("codesign", "--verify", "--strict", "--deep", frameworks / "Sparkle.framework")
+    if not (resources / "Sparkle-LICENSE.txt").is_file():
+        raise ValueError("Missing Sparkle license")
     if set(plugin_dir.iterdir()) != {plugin_dir / "active.json", *(plugin_dir / (r["sha256"] + ".mfxplugin") for r in rows)}:
         raise ValueError("Unexpected bundled plugin files")
     for row in rows:
@@ -215,8 +220,60 @@ def build_sdks(stage, resources):
     run("bash", "tests/runtime/sdks.sh", "--bundled", stage, resources.parent.parent)
 
 
-def stage_artifacts(version, stage, pkg):
-    artifacts = [pkg]
+def appcast(version, size, signature):
+    ns = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+    ET.register_namespace("sparkle", ns)
+    rss = ET.Element("rss", version="2.0")
+    channel = ET.SubElement(rss, "channel")
+    ET.SubElement(channel, "title").text = installer.APP_NAME
+    ET.SubElement(channel, f"{{{ns}}}bundleIdentifier").text = installer.BUNDLE_ID
+    item = ET.SubElement(channel, "item")
+    ET.SubElement(item, "title").text = f"OmniScale {version}"
+    for key, value in (("version", version.removeprefix("v")), ("shortVersionString", version.removeprefix("v")),
+                       ("minimumSystemVersion", installer.MIN_MACOS)):
+        ET.SubElement(item, f"{{{ns}}}{key}").text = value
+    enclosure = ET.SubElement(item, "enclosure", type="application/octet-stream", length=str(size),
+                              url=f"{sparkle.RELEASES}/download/{version}/OmniScale-{version}.zip")
+    enclosure.set(f"{{{ns}}}edSignature", signature)
+    ET.indent(rss)
+    return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
+
+
+def signing_output(*command):
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE)
+    if result.returncode:
+        raise ValueError(f"Sparkle {command[0].name} failed. {result.stdout.strip()}")
+    return result.stdout.strip()
+
+
+def app_update(version, stage, app, provider):
+    # Publish the very same bundle that passed package installation checks.
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if info != installer.app_plist(version, {"name": installer.APP_NAME, "id": provider}, True):
+        raise ValueError("The packaged app metadata differs from the release configuration")
+    if "SUFeedURL" not in info:
+        return []
+    tools = stage / "SparkleTools"
+    key = signing_output(tools / "generate_keys", "--account", sparkle.APP_ACCOUNT, "-p")
+    if key != info["SUPublicEDKey"]:
+        raise ValueError("The OmniScale Keychain signing key does not match SUPublicEDKey")
+    archive = stage / f"OmniScale-{version}.zip"
+    feed = stage / "appcast.xml"
+    run("ditto", "-c", "-k", "--keepParent", app, archive)
+    with tempfile.TemporaryDirectory(dir=stage) as tmp:
+        run("ditto", "-xk", archive, tmp)
+        run("codesign", "--verify", "--deep", "--strict", Path(tmp) / app.name)
+    sign = [tools / "sign_update", "--account", sparkle.APP_ACCOUNT]
+    signature = signing_output(*sign, "-p", archive)
+    run(*sign, "--verify", archive, signature)
+    feed.write_bytes(appcast(version, archive.stat().st_size, signature))
+    run(*sign, feed)
+    run(*sign, "--verify", feed)
+    return [archive, feed]
+
+
+def stage_artifacts(version, stage, pkg, updates=()):
+    artifacts = [pkg, *updates]
     for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
         artifacts.append((stage / f"{name}.zip").replace(stage / f"{name}-{version}.zip"))
     sums = stage / "SHA256SUMS"
@@ -258,7 +315,8 @@ def release(version, out, plugins):
         build_sdks(stage, extracted / "Contents/Resources")
         if revision() != commit:
             raise SystemExit("Git revision changed during the build")
-        for path in stage_artifacts(version, stage, pkg):
+        updates = app_update(version, stage, extracted, expected)
+        for path in stage_artifacts(version, stage, pkg, updates):
             path.replace(out / path.name)
     print(f"Verified {version} from {commit} in {out}")
 

@@ -59,15 +59,30 @@ bool signedBundle(NSString *path, NSString *binary, NSMutableDictionary *info) {
     const auto flags = kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSNoNetworkAccess;
     bool valid = !SecStaticCodeCheckValidity(code, flags, nullptr) &&
                  !SecCodeCopySigningInformation(code, kSecCSSigningInformation, &details);
-    CFRelease(code);
     NSDictionary *signing = CFBridgingRelease(details);
     NSURL *executable = signing[(__bridge NSString *)kSecCodeInfoMainExecutable];
-    if (!valid || ![executable.path isEqual:binary]) return false;
+    if (!valid || ![executable.path isEqual:binary]) {
+        CFRelease(code);
+        return false;
+    }
     // A team identifier is descriptive. This check does not assert notarization.
     NSString *team = signing[(__bridge NSString *)kSecCodeInfoTeamIdentifier];
     if (team.length) info[@"team"] = team;
     info[@"adHoc"] = @(([signing[(__bridge NSString *)kSecCodeInfoFlags] unsignedIntValue] &
                           kSecCodeSignatureAdhoc) != 0);
+    // Publisher identity is informational. Require Apple's Developer ID CA and
+    // Developer ID Application leaf for the verified label.
+    SecRequirementRef requirement = nullptr;
+    bool verified = false;
+    if (![info[@"adHoc"] boolValue] && !SecRequirementCreateWithString(
+            CFSTR("anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+                  "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"),
+            kSecCSDefaultFlags, &requirement)) {
+        verified = SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess;
+        CFRelease(requirement);
+    }
+    info[@"verifiedPublisher"] = @(verified);
+    CFRelease(code);
     return true;
 }
 }
@@ -102,7 +117,9 @@ NSString *bundlePath(NSString *folder, NSString *digest) {
     return [folder stringByAppendingPathComponent:[digest stringByAppendingString:@".mfxplugin"]];
 }
 
-NSArray<NSDictionary *> *receipts(NSString *folder) {
+NSArray<NSDictionary *> *receipts(NSString *folder, NSUUID **bootSession, NSDictionary **defaults) {
+    if (defaults) *defaults = @{};
+    if (bootSession) *bootSession = nil;
     if (!folder) return nil;
     NSString *path = [folder stringByAppendingPathComponent:@"active.json"];
     struct stat st;
@@ -118,39 +135,28 @@ NSArray<NSDictionary *> *receipts(NSString *folder) {
         [ids addObject:row[@"id"]];
         [models addObject:row[@"modelID"]];
     }
+    if (defaults && root[@"defaults"]) {
+        NSDictionary *seen = root[@"defaults"];
+        if (![seen isKindOfClass:NSDictionary.class] || seen.count > 128) return nil;
+        for (NSString *key in seen)
+            if (!bundleID(key) || !bundlePath(folder, seen[key])) return nil;
+        *defaults = seen;
+    }
+    if (bootSession && [root[@"bootSession"] isKindOfClass:NSString.class])
+        *bootSession = [[NSUUID alloc] initWithUUIDString:root[@"bootSession"]];
     return entries;
 }
 
-// Resolve one snapshot for both the manager and game. Never accept a path
-// or origin flag supplied by a writable receipt.
+// Runtime paths come exclusively from the versioned store. The app's
+// installation media may disappear while the game is still using a plugin.
 NSArray<NSDictionary *> *catalog(NSString *provider) {
     NSString *folder = store(providerID(provider));
-    NSString *bundles = [provider stringByAppendingPathComponent:@"Upscalers"];
-    NSArray *manual = receipts(folder);
-    NSArray *included = receipts(bundles);
-    if (!manual || !included) return nil;
+    NSArray *rows = receipts(folder);
+    if (!rows) return nil;
     NSMutableArray *result = [NSMutableArray array];
-    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
-    NSMutableDictionary *byModel = [NSMutableDictionary dictionary];
-    for (NSDictionary *row in manual) {
+    for (NSDictionary *row in rows) {
         NSMutableDictionary *entry = [row mutableCopy];
         entry[@"path"] = bundlePath(folder, row[@"sha256"]);
-        entry[@"bundled"] = @NO;
-        entry[@"overridesBundle"] = @NO;
-        byID[row[@"id"]] = entry;
-        byModel[row[@"modelID"]] = entry;
-        [result addObject:entry];
-    }
-    for (NSDictionary *row in included) {
-        NSMutableDictionary *replacement = byID[row[@"id"]] ?: byModel[row[@"modelID"]];
-        if (replacement) {
-            replacement[@"overridesBundle"] = @YES;
-            continue;
-        }
-        NSMutableDictionary *entry = [row mutableCopy];
-        entry[@"path"] = bundlePath(bundles, row[@"sha256"]);
-        entry[@"bundled"] = @YES;
-        entry[@"overridesBundle"] = @NO;
         [result addObject:entry];
     }
     return result;
@@ -186,6 +192,16 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
         @"modelID": model[@"id"], @"name": model[@"name"], @"sha256": digest} mutableCopy];
     if (model[@"derivedFrom"]) info[@"derivedFrom"] = model[@"derivedFrom"];
     if (!signedBundle(path, binary, info)) return {};
+    // Optional Sparkle metadata is covered by the bundle signature. Only
+    // the manager uses it, and malformed settings leave manual installs usable.
+    if ([plist[@"SUVerifyUpdateBeforeExtraction"] isEqual:@YES] &&
+        [plist[@"SUAllowsKeyRotationBeforeExtraction"] isEqual:@NO] &&
+        [plist[@"SUAllowsPackageUpdates"] isEqual:@NO] &&
+        [plist[@"SUFeedURL"] isKindOfClass:NSString.class] &&
+        [plist[@"SUPublicEDKey"] isKindOfClass:NSString.class]) {
+        info[@"feedURL"] = plist[@"SUFeedURL"];
+        info[@"publicKey"] = plist[@"SUPublicEDKey"];
+    }
 
     NSNumber *experimental = manifest[@"experimental"];
     if (experimental && (![experimental isKindOfClass:NSNumber.class] ||
