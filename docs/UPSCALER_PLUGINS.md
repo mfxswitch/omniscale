@@ -1,6 +1,6 @@
 # Upscalers and weights
 
-The macOS provider uses the [MFXSwitch upscaler plugin interface](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md). Each plugin supplies one model. The app includes Full, Lite, their Reduced Grid variants and DLSS3 Preset E. The FSR 4 weights are included. Experimental DLSS 4 Preset K and XeSS XMX are also included. Import DLSS and XeSS weights separately. ANR frame generation works independently. The registered iOS framework includes all four FSR variants.
+The macOS provider uses the [MFXSwitch upscaler plugin interface](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md). Each plugin supplies one model. The app includes FSR 4 Full, Lite, both Reduced Grid variants and their weights. ANR frame generation works independently. The registered iOS framework includes all four FSR variants.
 
 ## Get started
 
@@ -11,13 +11,13 @@ The macOS provider uses the [MFXSwitch upscaler plugin interface](../third_party
 
 Set `"experimental": true` at the top level of a plugin manifest to show an **Experimental** badge in the picker and plugin manager. The flag defaults to false. Experimental plugins remain selectable, including through saved preferences. If the default Lite plugin is experimental and no preference is saved, OmniScale uses system MetalFX.
 
-The picker groups recommended upscalers, reduced-grid models, other upscalers and MetalFX variants. It recommends DLSS3 Preset E on all Macs and FSR 4 Lite and Full only on GPUs with tensor acceleration. On other GPUs, Lite and Full appear under **Other Upscalers**. Supported MetalFX variants remain selectable even if no plugin has its required weights. It shows IDs when names collide and explains why an unavailable model is disabled. Saved FSR preferences still work when the corresponding plugin is installed. If a successful inventory check finds the selected plugin missing or unavailable, the manager switches to **Use system default**. Select the plugin again after restoring it or its weights. A game with its own bundled models can use its bundled default when this provider has no upscalers.
+The picker groups recommended upscalers, reduced-grid models, other upscalers and MetalFX variants. It recommends FSR 4 Lite and Full only on GPUs with tensor acceleration. On other GPUs, Lite and Full appear under **Other Upscalers**. Supported MetalFX variants remain selectable even if no plugin has its required weights. It shows IDs when names collide and explains why an unavailable model is disabled. Saved FSR preferences still work when the corresponding plugin is installed. If a successful inventory check finds the selected plugin missing or unavailable, the manager switches to **Use system default**. Select the plugin again after restoring it or its weights. A game with its own bundled models can use its bundled default when this provider has no upscalers.
 
 Bundled models update with the app. There is no background plugin updater. The manager checks metadata, signatures and declared requirements without running plugin code. Actual loading and encoding still depend on the game’s architecture, library validation, GPU and inputs. A failed encode falls back to system MetalFX.
 
 ## Benchmark upscalers
 
-Choose **Benchmark Upscalers…** in the app menu and click **Run Benchmark**. The benchmark tests available FSR 4 Full, Lite, both reduced-grid variants and DLSS3 Preset E. It leaves the selected upscaler unchanged. Close games and other GPU-heavy apps before comparing runs.
+Choose **Benchmark Upscalers…** in the app menu and click **Run Benchmark**. The benchmark tests available FSR 4 Full, Lite, and both reduced-grid variants. It leaves the selected upscaler unchanged. Close games and other GPU-heavy apps before comparing runs.
 
 | Mac | Output resolutions |
 | --- | --- |
@@ -37,17 +37,12 @@ Select a model to see which files you need. Drag one or more DLLs, weight files 
 | --- | --- | --- |
 | FSR 4.1.1 Full | `amd_fidelityfx_upscaler_dx12.dll` from AMD FSR SDK 2.3.0 | `initializers.bin` and `initializers-ultraperformance.bin` |
 | FSR 4.1.2 Lite | `amdxcffx64.dll` or `amdvkffx64.dll` with the matching Lite initializers | `initializers-lite.bin` and `initializers-lite-ultraperformance.bin` |
-| DLSS3 Preset E | `nvngx_dlss.dll` with the matching FP32 tensors, tested with builds from 310.6.0 through 310.9.16 | 17 FP32 matrix and bias pairs |
-| DLSS 4 Preset K (experimental) | A compatible `nvngx_dlss.dll` | `preset-k.tensors.base64` |
-| XeSS XMX (experimental) | `bin/libxess.dll` version 2.0.2.68 from [Intel XeSS SDK 3.0.2](https://github.com/intel/xess/releases/tag/v3.0.2) | `xess-xmx.bin` |
 
-Preset E supports native resolution and variable scaling. To use it, choose **Import DLL…** and select `nvngx_dlss.dll` from a compatible game or the NVIDIA SDK. The manager checks the contents and imports all 34 tensors unchanged. The DLL is never executed.
-
-OmniScale can import XeSS before plugin installation. It verifies the 291,744-byte bank against the MFXSwitch catalog for `mfx.intel.xess.2.0.2.68`. Reimport the DLL when upgrading from the older `x4r.xess.simd` model ID. The plugin packs the original bytes for SIMD at runtime.
+The weight catalog also supports separately installed plugins. Importing weights does not install or enable a missing plugin.
 
 The [OmniScale DLL catalog](../tools/installer/Resources/DLLCatalog.json) maps each MFXSwitch weight model ID to builds containing the complete set. Hashes here identify whole DLLs. Versions are omitted when unverified. The source link points to a vendor distribution, which may carry only one of the listed versions.
 
-For FSR and DLSS 3 Preset E, the importer locates each verbatim file by rolling fingerprint and checks the full SHA-256 against the [catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json). DLL offsets and headers can vary. The plugin packs the verified FP32 tensors in memory when it loads.
+For FSR, the importer locates each verbatim file by rolling fingerprint and checks the full SHA-256 against the [catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json). DLL offsets and headers can vary.
 
 You can also import individual weight files or a ZIP ending in `.zip` or `.weightset` (including `.zip.weightset`). Place each file at the archive root using its [BIP39-SHA filename](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md#bip39-sha-filenames). The manager shows the three words first and lets you copy the complete filename. New names include a 16-digit rolling fingerprint between the words and SHA-256. Both the previous three-word names and bare SHA-256 names still work.
 

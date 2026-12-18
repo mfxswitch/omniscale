@@ -4,7 +4,6 @@
 from __future__ import annotations
 import argparse
 import hashlib
-import zipfile
 import json
 import plistlib
 import os
@@ -325,32 +324,13 @@ def build_sdk_resources(runtime: Path):
          "--presets", "normal", "ultraperformance", "--variants", *variants])
 
 
-PRESET_E = "mfx.nvidia.dlss-sr.310.7.0.preset-e"
-PRESET_K = "mfx.nvidia.dlss-sr.310.8.0.preset-k"
-XESS = "mfx.intel.xess.2.0.2.68"
-EXPERIMENTAL_MODELS = {PRESET_K, XESS}
-PLUGIN_NOTICES = ("PresetK-LICENSE", "PresetK-THIRD_PARTY_NOTICES.md", "X4R-LICENSE", "X4R-THIRD_PARTY.md")
 RELEASE_MODELS = {FSR_FULL: FSR_FULL, FSR_LITE: FSR_LITE, "fsr.4.1.1.rg": FSR_FULL,
-                  "fsr.4.1.2.rg": FSR_LITE, PRESET_E: PRESET_E, PRESET_K: PRESET_K, XESS: XESS}
+                  "fsr.4.1.2.rg": FSR_LITE}
 
 
 def validate_release_models(rows):
     if len(rows) != len(RELEASE_MODELS) or {r["modelID"] for r in rows} != RELEASE_MODELS.keys():
-        raise ValueError("Expected Full, Lite, both RG plugins, DLSS 3 Preset E, DLSS 4 Preset K and XeSS XMX")
-
-
-def package_preset_source(directory, notices, rows):
-    validate_release_models(rows)
-    name = "PresetE-source.zip"
-    hashes = json.loads((directory / "PresetE.json").read_text())
-    digest = next(r["sha256"] for r in rows if r["modelID"] == PRESET_E)
-    if (hashes["PresetE.mfxplugin/Contents/MacOS/PresetE"] != digest or
-            hashes[name] != hashlib.sha256((directory / name).read_bytes()).hexdigest()):
-        raise ValueError("Restage Preset E and its matching source with stage_plugins.py")
-    shutil.copyfile(directory / name, notices / name)
-    with zipfile.ZipFile(notices / name) as archive:
-        for file in ("LICENSE", "NOTICE"):
-            (notices / f"PresetE-{file}.txt").write_bytes(archive.read(file))
+        raise ValueError("Expected only FSR 4 Full, Lite and their Reduced Grid variants")
 
 
 def bundle_plugins(contents: Path, directory: Path, *, release: bool):
@@ -366,7 +346,7 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
         if source.is_symlink():
             raise ValueError(f"Expected a plugin bundle at {source}")
         info = json.loads(subprocess.check_output([helper, "inspect", source.resolve()]))
-        if release and info["experimental"] != (info["modelID"] in EXPERIMENTAL_MODELS):
+        if release and info["experimental"]:
             raise ValueError(f"Unexpected experimental flag in {source}")
         row = {key: info[key] for key in ("id", "modelID", "sha256")}
         if any(row[key] == prior[key] for prior in rows for key in row):
@@ -376,10 +356,7 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
         run(["codesign", "--verify", "--strict", "--all-architectures", target])
         rows.append(row)
     if release:
-        notices = destination.parent / "Notices"
-        package_preset_source(directory, notices, rows)
-        for name in PLUGIN_NOTICES:
-            shutil.copyfile(directory / name, notices / name)
+        validate_release_models(rows)
     (destination / "active.json").write_text(json.dumps({"version": 1, "plugins": rows}, indent=2) + "\n")
 
 

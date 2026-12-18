@@ -57,30 +57,20 @@ def check_payload(app, crossover, version):
     plugin_dir = provider / "Upscalers"
     rows = json.loads((plugin_dir / "active.json").read_text())["plugins"]
     installer.validate_release_models(rows)
-    for name in installer.PLUGIN_NOTICES:
-        if not (provider / "Notices" / name).read_bytes().strip():
-            raise ValueError(f"Empty notice for {name}")
     catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
     check_weights(resources, catalog)
     run("codesign", "--verify", "--strict", app / "Contents/Helpers/UpscalerBenchmark")
-    with zipfile.ZipFile(provider / "Notices/PresetE-source.zip") as source:
-        if source.testzip() or not {"LICENSE", "NOTICE", "macos/plugin.mm", "macos/release.py"} <= set(source.namelist()):
-            raise ValueError("Incomplete Preset E source")
     if set(plugin_dir.iterdir()) != {plugin_dir / "active.json", *(plugin_dir / (r["sha256"] + ".mfxplugin") for r in rows)}:
         raise ValueError("Unexpected bundled plugin files")
     for row in rows:
         path = plugin_dir / (row["sha256"] + ".mfxplugin")
         info = json.loads(subprocess.check_output([app / "Contents/Helpers/UpscalerTool", "inspect", path]))
-        if info["experimental"] != (row["modelID"] in installer.EXPERIMENTAL_MODELS):
+        if info["experimental"]:
             raise ValueError(f"Incorrect experimental flag at {path}")
         weight_id = installer.RELEASE_MODELS[row["modelID"]]
         expected_weights = {(weight_id, w["sha256"], w["bytes"]) for w in catalog[weight_id].values()}
         if {(w["modelID"], w["sha256"], w["bytes"]) for w in info["weights"]} != expected_weights:
             raise ValueError(f"Plugin weight requirements do not match the catalog at {path}")
-        if row["modelID"] == installer.PRESET_E:
-            assets = path / "Contents/Resources"
-            if {f.name for f in assets.iterdir()} != {"manifest.json", "native.metallib", "tensor.metallib"}:
-                raise ValueError("Unexpected Preset E assets")
         if any(info[key] != value for key, value in row.items()):
             raise ValueError(f"Incorrect bundled plugin at {path}")
     for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime",

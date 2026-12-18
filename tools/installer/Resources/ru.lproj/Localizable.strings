@@ -258,7 +258,7 @@
 "Benchmark Upscalers…" = "Тест производительности масштабирования…";
 "Upscaler Benchmark" = "Тест масштабирования";
 "Median GPU time per frame at 2× upscaling. Lower is better." = "Медианное время работы GPU на кадр при масштабировании 2×. Чем меньше, тем лучше.";
-"No FSR 4 or DLSS 3 upscalers found." = "Модули FSR 4 и DLSS 3 не найдены.";
+"No upscalers available to benchmark." = "Нет доступных модулей для тестирования.";
 "Each test runs 10 warm-up frames and measures 60 synthetic frames. Close games and other GPU-intensive apps for consistent results." = "Каждый тест выполняет 10 кадров для прогрева и измеряет 60 синтетических кадров. Для стабильных результатов закройте игры и другие приложения, нагружающие GPU.";
 "Run Benchmark" = "Запустить тест";
 "Failed" = "Ошибка";

@@ -18,7 +18,7 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 OmniScale packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.0 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
+Run `python3 tools/installer/build_app.py v5.0.1 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
 The development app is named `OmniScale Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
@@ -31,7 +31,7 @@ for that launch. Other plugins stay enabled.
 OmniScale can be closed
 once setup is complete. See [Steam setup](PLAY.md#steam-games).
 
-For the complete set of seven upscalers, follow the [release staging instructions](#release-build) and pass `--plugins build/ReleasePlugins` to the local build.
+For the complete set of four FSR 4 upscalers, follow the [release staging instructions](#release-build) and pass `--plugins build/ReleasePlugins` to the local build.
 
 Development builds derive the MFXSwitch ID from `GITHUB_REPOSITORY` or the
 GitHub fetch URL of `origin` and append `.local`. Without either, the ID is
@@ -46,17 +46,14 @@ Use a clean Git checkout on Apple Silicon, macOS 26 or later, Xcode with
 the macOS and iPhoneOS SDKs, and Python 3. Import the verified Lite inputs
 once per checkout. Keep generated data under the ignored `build/` folder.
 
-Build the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) first. Use a reviewed checkout of the [Preset E project](https://github.com/mfxswitch/dlss3-mfxplugin) for the macOS sources. Build the experimental Preset K and XeSS XMX plugins in the sibling `Netal` and `x4r` checkouts. Use the plugin version and build number that match that checkout. The manager version is separate.
-
-The staging tool verifies the FSR, Preset K and XeSS bundles and builds Preset E from the source archive that ships under `Contents/Resources/MFXSwitch/Notices`. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
+Build the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) first. The staging tool verifies the signatures of all four bundles. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make -C ../fsr4-mfxplugin plugins-all
-python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins \
-  --netal ../Netal --x4r ../x4r --preset ../d4r --version 0.1.1 --build 21
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0
-python3 tools/installer/release.py v5.0 --check-repo OWNER/REPO
+python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0.1
+python3 tools/installer/release.py v5.0.1 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -96,12 +93,12 @@ a temporary test package and tests the SDKs.
 
 The release writes four files under `dist/release/` for the example version.
 
-- `OmniScale-Installer-v5.0.pkg`
-- `MFXSwitchRuntime-v5.0.zip`
-- `MFXSwitchRuntimeBundled-v5.0.zip`
+- `OmniScale-Installer-v5.0.1.pkg`
+- `MFXSwitchRuntime-v5.0.1.zip`
+- `MFXSwitchRuntimeBundled-v5.0.1.zip`
 - `SHA256SUMS`
 
-The package contains all seven upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the shared catalog and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. DLSS and XeSS weights and ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
+The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the shared catalog and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
 
 ### Updating MFXSwitch
 

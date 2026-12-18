@@ -1,6 +1,6 @@
 # Apple Silicon backends
 
-Use [Benchmark Upscalers…](UPSCALER_PLUGINS.md#benchmark-upscalers) for current FSR 4 and DLSS3 GPU timings on your Mac. The backend notes below describe FSR 4.
+Use [Benchmark Upscalers…](UPSCALER_PLUGINS.md#benchmark-upscalers) for current FSR 4 GPU timings on your Mac. The backend notes below describe FSR 4.
 
 OmniScale and the standalone CLI default to **4.1.2 INT8 Lite**. Profile selection is
 independent of backend selection; the full-network and optional Lossy routes

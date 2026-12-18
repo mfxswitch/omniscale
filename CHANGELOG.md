@@ -1,5 +1,10 @@
 # Releases
 
+## v5.0.1 (2026-12-17)
+
+- Remove the bundled DLSS 3 Preset E, DLSS 4 Preset K and XeSS XMX plugins. All four FSR 4 variants and their weights remain included.
+- [Upgrade instructions](docs/releases/v5.0.1.md)
+
 ## v5.0 (2026-12-17)
 
 - Rename FSR4Mac to OmniScale and update the app and menu bar icons. Offer to migrate native Steam launch options with a backup and a restore command in the app menu.

@@ -8,7 +8,7 @@ For the published [v5.0 Beta 2 DMG](https://github.com/mfxswitch/omniscale/relea
 
 Choose **FSR 4 Full** or **FSR 4 Lite** to get started. Both include their weights. The Reduced Grid variants trade detail for speed.
 
-For **DLSS3 Preset E**, drop a compatible `nvngx_dlss.dll` or a weight set on the main window. Once **Manage Weights…** shows the model is ready, restart any running game. Preset E supports native resolution and variable scaling. The DLSS setting in a Windows game only selects the input path. You can still use FSR 4 without importing any NVIDIA files.
+The DLSS setting in a Windows game only selects the input path. You can still use FSR 4 without importing any NVIDIA files.
 
 Choose **Benchmark Upscalers…** in the app menu to [compare GPU times](UPSCALER_PLUGINS.md#benchmark-upscalers).
 

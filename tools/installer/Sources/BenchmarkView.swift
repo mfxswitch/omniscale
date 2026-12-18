@@ -108,7 +108,7 @@ struct BenchmarkView: View {
                     }
                 }
                 if models.isEmpty {
-                    Text("No FSR 4 or DLSS 3 upscalers found.").gridCellColumns(heights.count + 1)
+                    Text("No upscalers available to benchmark.").gridCellColumns(heights.count + 1)
                 }
             }
             .padding(16)

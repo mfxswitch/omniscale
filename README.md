@@ -16,9 +16,7 @@ Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you 
 
 **FSR 4 Full and Lite** include their weights and are ready to use after setup. Both have Reduced Grid variants.
 
-For **DLSS 3 Preset E**, drag a compatible `nvngx_dlss.dll` or a saved weight set onto the OmniScale window.
-
-**DLSS 4 Preset K** and **XeSS XMX** are experimental. Import their weights from a compatible `nvngx_dlss.dll` or `libxess.dll`, respectively. [Learn more about plugins and weights](docs/UPSCALER_PLUGINS.md)
+OmniScale v5.0.1 includes only FSR 4 plugins. Windows games can still use the in-game DLSS setting to send frames to MetalFX. [Learn more about plugins and weights](docs/UPSCALER_PLUGINS.md)
 
 ## Which games work?
 
@@ -52,6 +50,6 @@ OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a sta
 
 ## Credits
 
-The macOS app bundles four [FSR 4 plugins](https://github.com/pikandchute/fsr4-mfxplugin), [DLSS3 Preset E](https://github.com/mfxswitch/dlss3-mfxplugin), DLSS 4 Preset K and XeSS XMX. See `Contents/Resources/MFXSwitch/Notices` in the app for model provenance, licenses and the macOS Preset E source archive.
+The macOS app bundles four [FSR 4 plugins](https://github.com/pikandchute/fsr4-mfxplugin). See `Contents/Resources/MFXSwitch/Notices` in the app for model provenance and licenses.
 
 The Lossy network follows the numerical policy of the [FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides) (`dll-2026-10-07`), implemented independently from MIT sources. [Model sources](third_party/fsr411/README.md) · [Quality improvements](docs/FSR411_QUALITY_UPDATE.md)

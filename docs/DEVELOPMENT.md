@@ -59,9 +59,9 @@ make test-fsr-pre-m5        # forced SIMD and exact Winograd
 ```
 
 See the [test environment and release checks](NATIVE_RUNTIME.md#release-checks).
-Follow the [release build instructions](NATIVE_RUNTIME.md#release-build) to prepare the model inputs and stage the seven plugins. Build a local package with `python3 tools/installer/build_app.py v5.0 --plugins build/ReleasePlugins --pkg`. The Local provider has its own ID. Omitting `--plugins` produces a manager for testing manual plugin installation.
+Follow the [release build instructions](NATIVE_RUNTIME.md#release-build) to prepare the model inputs and stage the four FSR 4 plugins. Build a local package with `python3 tools/installer/build_app.py v5.0.1 --plugins build/ReleasePlugins --pkg`. The Local provider has its own ID. Omitting `--plugins` produces a manager for testing manual plugin installation.
 
-From a clean, prepared checkout run `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0` for the verified installer, both MFXSwitch SDK archives and checksums in `dist/release/`.
+From a clean, prepared checkout run `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0.1` for the verified installer, both MFXSwitch SDK archives and checksums in `dist/release/`.
 
 ---
 

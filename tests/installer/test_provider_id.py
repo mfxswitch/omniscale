@@ -150,10 +150,13 @@ class ProviderIDTests(unittest.TestCase):
 
     def test_release_plugin_set(self):
         rows = [{"modelID": key} for key in ("mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2",
-                                             "fsr.4.1.1.rg", "fsr.4.1.2.rg", "mfx.nvidia.dlss-sr.310.7.0.preset-e",
-                                             "mfx.nvidia.dlss-sr.310.8.0.preset-k", "mfx.intel.xess.2.0.2.68")]
+                                             "fsr.4.1.1.rg", "fsr.4.1.2.rg")]
         build_app.validate_release_models(rows)
-        for invalid in (rows[:-2], rows[:-1], rows + rows[:1], rows[:-1] + [{"modelID": "x4r.xess.simd"}]):
+        for extra in ("mfx.nvidia.dlss-sr.310.7.0.preset-e", "mfx.nvidia.dlss-sr.310.8.0.preset-k",
+                      "mfx.intel.xess.2.0.2.68"):
+            with self.assertRaises(ValueError):
+                build_app.validate_release_models(rows + [{"modelID": extra}])
+        for invalid in (rows[:-1], rows + rows[:1], rows[:-1] + [{"modelID": "x4r.xess.simd"}]):
             with self.assertRaises(ValueError):
                 build_app.validate_release_models(invalid)
 
