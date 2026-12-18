@@ -63,10 +63,12 @@ to see what the game requires.
 ## NotProton
 
 1. In OmniScale, choose **Game Integration → Make Default** if you want to use this copy.
-2. Click **Setup** next to the game and install or update the plugin if prompted.
+2. Click **Install Plugin** in the main window. You can do this before adding any games.
+   If prompted, click **Update Plugin** instead.
    OmniScale removes the original **FSR 4** plugin once the shared plugin is installed.
    Customized files are left alone.
-3. In Steam, open **Properties → Compatibility** for the game.
+3. In Steam, open **Properties → Compatibility** for the game and select NotProton.
+   This also works for Windows games added with **Add a Non-Steam Game**.
    Under **OmniScale MFXSwitch Plugin**, turn on **Use default provider**. Check this
    switch again after updating because Steam may have saved the old library path.
 4. Launch from Steam and select **DLSS Super Resolution** in the game.

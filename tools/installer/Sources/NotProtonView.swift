@@ -31,13 +31,7 @@ final class NotProtonController {
         replacement = state == .conflict ? installer.replacement : nil
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.notproton.NotProton")
         let version = url.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
-        let tools = NativeGames.steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
-        let entries = (try? FileManager.default.contentsOfDirectory(at: tools, includingPropertiesForKeys: nil)) ?? []
-        let runners = entries.filter { NativeGames.isNotProtonTool($0.lastPathComponent) }
-        supported = version.map(NotProtonPlugin.supportsPlugins) == true || runners.contains { tool in
-            let runner = try? String(contentsOf: tool.appendingPathComponent("run"), encoding: .utf8)
-            return runner?.contains("NOTPROTON_PLUGIN_LIBS") == true
-        }
+        supported = NotProtonPlugin.installationSupported(version: version, steam: NativeGames.steam)
     }
 
     func finishedScan() {

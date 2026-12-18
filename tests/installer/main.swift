@@ -411,6 +411,12 @@ do {
     check(NativeGames.scan(roots: [], steamRoot: noSteam).isEmpty, "forgetting folders stops discovery")
     let matches = NativeGames.scan(roots: [apps], steamRoot: steam, added: [game.path])
     check(matches.count == 1 && matches.first?.temporal == true, "detect renderer in embedded framework")
+    check(NativeGames.notProtonGames(steam).isEmpty, "no games configured for NotProton")
+    check(NotProtonPlugin.installationSupported(version: "1.3.0", steam: steam), "offer installation before mapping games")
+    check(!NotProtonPlugin.installationSupported(version: nil, steam: steam), "no NotProton installation")
+    let standaloneRunner = scratch.appendingPathComponent("client/compatibilitytools.d/notproton-26.3/run")
+    write("NOTPROTON_PLUGIN_LIBS", standaloneRunner)
+    check(NotProtonPlugin.installationSupported(version: nil, steam: steam), "detect plugin-capable runner without games")
     let config = scratch.appendingPathComponent("client/config/config.vdf")
     write(#""Steam" { "CompatToolMapping" { "123" { "name" "notproton" "priority" "250" } } }"#, config)
     let mapped = NativeGames.notProtonGames(steam)
@@ -433,6 +439,71 @@ do {
     check(NativeGames.notProtonGames(steam, scanForDLSS: false).first?.dlssDetected == false, "launch validation skips DLL scan")
     check(versioned.count == 1 && versioned.first?.launchURL?.absoluteString == "steam://rungameid/789",
           "recognize versioned NotProton without matching unrelated tools")
+
+    func vdfString(_ key: String, _ value: String) -> Data {
+        Data([0x01]) + Data(key.utf8) + Data([0]) + Data(value.utf8) + Data([0])
+    }
+    func vdfInt32(_ key: String, _ value: Int32) -> Data {
+        var le = value.littleEndian
+        return Data([0x02]) + Data(key.utf8) + Data([0]) + withUnsafeBytes(of: &le) { Data($0) }
+    }
+    func vdfMap(_ key: String, _ body: Data) -> Data {
+        Data([0x00]) + Data(key.utf8) + Data([0]) + body + Data([0x08])
+    }
+    let shortcutGame = scratch.appendingPathComponent("Shortcuts/Black Myth - Wukong")
+    let shortcutExe = shortcutGame.appendingPathComponent("b1.exe")
+    let shortcutNamed = scratch.appendingPathComponent("Shortcuts/Named/Custom Game.exe")
+    write("pe", shortcutExe)
+    write("pe", shortcutNamed)
+    write("SR", shortcutGame.appendingPathComponent("Engine/Plugins/DLSS/nvngx_dlss.dll"))
+    let shortcutsFile = scratch.appendingPathComponent("client/userdata/635386469/config/shortcuts.vdf")
+    try FileManager.default.createDirectory(at: shortcutsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let entry0 = vdfInt32("appid", -761378354) +
+        vdfString("AppName", "") +
+        vdfString("Exe", "\"\(shortcutExe.path)\"") +
+        vdfString("StartDir", shortcutGame.path) +
+        vdfString("LaunchOptions", "%command% -dx12") +
+        vdfMap("tags", vdfString("0", "favorite"))
+    let entry1 = vdfInt32("appid", 100) +
+        vdfString("AppName", "Unmapped Game") +
+        vdfString("Exe", "\"\(shortcutExe.path)\"") +
+        vdfString("StartDir", shortcutGame.path)
+    let entry2 = vdfInt32("appid", -1000) +
+        vdfString("AppName", "Custom Game") +
+        vdfString("Exe", "\"\(shortcutNamed.path)\" -dx12") +
+        vdfString("StartDir", shortcutGame.path)
+    let entryMissing = vdfInt32("appid", -2000) +
+        vdfString("AppName", "Missing Exe") +
+        vdfString("Exe", "\"\(shortcutGame.appendingPathComponent("missing.exe").path)\"") +
+        vdfString("StartDir", shortcutGame.path)
+    let shortcutBlob = vdfMap("shortcuts",
+                              vdfMap("0", entry0) + vdfMap("1", entry1) + vdfMap("2", entry2) + vdfMap("3", entryMissing))
+    try shortcutBlob.write(to: shortcutsFile)
+    let shortcutID = String(UInt32(bitPattern: -761378354))
+    let namedID = String(UInt32(bitPattern: -1000))
+    write(#""CompatToolMapping" { "\#(shortcutID)" { "name" "notproton-26.3" } "\#(namedID)" { "name" "notproton-26.3" } "100" { "name" "other" } }"#, config)
+    let secondAccount = scratch.appendingPathComponent("client/userdata/123/config/shortcuts.vdf")
+    try FileManager.default.createDirectory(at: secondAccount.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try shortcutBlob.write(to: secondAccount)
+    let foundShortcuts = NativeGames.notProtonGames(steam)
+    check(foundShortcuts.map(\.id) == [shortcutID, namedID], "discover non-Steam shortcuts mapped to NotProton: \(foundShortcuts)")
+    check(foundShortcuts.first?.name == "b1" && foundShortcuts.first?.isShortcut == true &&
+          foundShortcuts.first?.dlssDetected == true &&
+          foundShortcuts.first?.launchURL?.absoluteString == "steam://rungameid/\((UInt64(UInt32(bitPattern: -761378354)) << 32) | 0x0200_0000)",
+          "shortcut metadata, DLSS scan, and 64-bit launch URL")
+    check(foundShortcuts.last?.name == "Custom Game" &&
+          foundShortcuts.last?.installation.path == shortcutNamed.deletingLastPathComponent().standardizedFileURL.path &&
+          foundShortcuts.last?.dlssDetected == false,
+          "unquote executable args and ignore an unrelated working directory")
+    check(NativeGames.notProtonGames(steam, scanForDLSS: false).first?.dlssDetected == false,
+          "shortcut launch check skips DLSS scan")
+    try FileManager.default.removeItem(at: secondAccount)
+    try Data([0x00, 0x73, 0x68]).write(to: shortcutsFile)
+    check(NativeGames.notProtonGames(steam).isEmpty, "ignore incomplete shortcut records")
+    write(#""CompatToolMapping" { "789" { "name" "notproton-26.3" } }"#, config)
+    check(NativeGames.notProtonGames(steam).map(\.id) == ["789"], "ignore truncated shortcuts.vdf safely")
+    try FileManager.default.removeItem(at: shortcutsFile)
+
     write(#""CompatToolMapping" { "123" { "name" "notproton" } }"#, config)
     check(!NativeGames.isNative("123", tools: NativeGames.compatibilityTools(steam)), "detect per-game tool override after scan")
     check(NativeGames.scan(roots: [apps], steamRoot: steam, added: [game.path], folders: [apps.path]).isEmpty,
@@ -683,6 +754,14 @@ do {
     for path in [outside.path, folder.appendingPathComponent("escape.exe").path, "C:/windows/system32/other.exe"] {
         check(!GameActivityScanner.contains(path, in: folder, appID: 1903340), "reject unrelated paths and symlink escapes")
     }
+    let customFolder = scratch.appendingPathComponent("Downloads/External Game")
+    write("exe", customFolder.appendingPathComponent("Bin/Game.exe"))
+    let zDrive = scratch.appendingPathComponent("Steam/steamapps/compatdata/3533588942/pfx/dosdevices/z:")
+    try FileManager.default.createDirectory(at: zDrive.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: zDrive, withDestinationURL: scratch)
+    check(GameActivityScanner.contains(#"Z:\Downloads\External Game\Bin\Game.exe"#, in: customFolder,
+                                     appID: 3533588942, steamRoot: scratch.appendingPathComponent("Steam/steamapps")),
+          "resolve Wine drive letters for non-Steam shortcuts outside steamapps")
     let impostor = process("Other-Shipping.exe", 13)
     let crashpad = process("crashpad_handler.exe", 14)
     func filtered(_ records: [HookActivity]) -> [HookActivity] {

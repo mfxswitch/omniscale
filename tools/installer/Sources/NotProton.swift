@@ -6,13 +6,17 @@ struct NotProtonGame: Identifiable, Sendable, Equatable {
     let name: String
     let installation: URL
     var dlssDetected = false
+    var isShortcut = false
+
     func ready(supported: Bool, state: NotProtonPlugin.State) -> Bool {
         supported && state == .installed
     }
 
     var launchURL: URL? {
         guard let number = UInt32(id), number > 0 else { return nil }
-        return URL(string: "steam://rungameid/\(number)")
+        // Steam uses the 32-bit AppID for tool mappings and a 64-bit game ID to launch shortcuts.
+        let gameID = isShortcut ? (UInt64(number) << 32) | 0x0200_0000 : UInt64(number)
+        return URL(string: "steam://rungameid/\(gameID)")
     }
 }
 
@@ -284,6 +288,18 @@ struct NotProtonPlugin: Sendable {
         }
         if exists(runtime) { try fm.removeItem(at: runtime) }
         if exists(config) { try fm.removeItem(at: config) }
+    }
+
+    // Installation is available before any game has been assigned to NotProton.
+    static func installationSupported(version: String?, steam: URL) -> Bool {
+        if let version, supportsPlugins(version) { return true }
+        let tools = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
+        let entries = (try? FileManager.default.contentsOfDirectory(at: tools, includingPropertiesForKeys: nil)) ?? []
+        return entries.contains { tool in
+            guard NativeGames.isNotProtonTool(tool.lastPathComponent) else { return false }
+            let runner = try? String(contentsOf: tool.appendingPathComponent("run"), encoding: .utf8)
+            return runner?.contains("NOTPROTON_PLUGIN_LIBS") == true
+        }
     }
 
     static func supportsPlugins(_ version: String) -> Bool {

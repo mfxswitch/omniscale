@@ -365,7 +365,7 @@ actor GameActivityScanner {
         return first.isEmpty ? nil : String(bytes: first, encoding: .utf8)
     }
 
-    static func contains(_ executable: String, in installation: URL, appID: UInt32) -> Bool {
+    static func contains(_ executable: String, in installation: URL, appID: UInt32, steamRoot: URL = NativeGames.steam) -> Bool {
         let path = executable.replacingOccurrences(of: "\\", with: "/")
         guard path.lowercased().hasSuffix(".exe") else { return false }
         let file: URL
@@ -374,8 +374,13 @@ actor GameActivityScanner {
         } else {
             guard let drive = path.first, drive.isASCII, drive.isLetter,
                   path.dropFirst().hasPrefix(":/") else { return false }
-            let steamApps = installation.deletingLastPathComponent().deletingLastPathComponent()
-            let mapping = steamApps.appendingPathComponent("compatdata/\(appID)/pfx/dosdevices/\(drive.lowercased()):")
+            // Shortcuts can live anywhere. Their Wine prefixes live in Steam's main library.
+            let parent = installation.deletingLastPathComponent()
+            let library = parent.deletingLastPathComponent()
+            let suffix = "compatdata/\(appID)/pfx/dosdevices/\(drive.lowercased()):"
+            let local = library.appendingPathComponent(suffix)
+            let mapping = parent.lastPathComponent == "common" && library.lastPathComponent == "steamapps"
+                && FileManager.default.fileExists(atPath: local.path) ? local : steamRoot.appendingPathComponent(suffix)
             file = mapping.resolvingSymlinksInPath().appendingPathComponent(String(path.dropFirst(3)))
         }
         let root = installation.resolvingSymlinksInPath().standardizedFileURL.path
