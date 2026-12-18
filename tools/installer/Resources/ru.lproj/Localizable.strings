@@ -229,7 +229,11 @@
 "Select a weight set." = "Выберите набор весов.";
 "No installed plugin requires these weights." = "Эти веса не требуются ни одному установленному плагину.";
 "Required by %@" = "Необходимы для %@";
-"Export All Weights…" = "Экспортировать все веса…";
+"Export Weights…" = "Экспортировать веса…";
+"Which weights do you want to export?" = "Какие веса экспортировать?";
+"All Weights" = "Все веса";
+"Used by Installed Plugins" = "Используемые установленными плагинами";
+"No verified weights to export." = "Нет проверенных весов для экспорта.";
 "Drop DLLs, weight files, or weight sets to import" = "Перетащите DLL, файлы или наборы весов для импорта";
 "Choose DLLs, weight files, or ZIP weight sets. Matching weights are shared with all accounts." = "Выберите DLL, файлы весов или наборы весов в ZIP-архивах. Подходящие веса станут доступны всем пользователям.";
 "Save a personal backup. Some weights may have redistribution restrictions." = "Сохраните личную резервную копию. Распространение некоторых весов может быть ограничено.";
@@ -285,5 +289,4 @@
 "Run the OmniScale installer to finish setting up game integration." = "Запустите установщик OmniScale, чтобы завершить настройку интеграции с играми.";
 "Couldn’t update game integration. Run the OmniScale installer again." = "Не удалось обновить интеграцию с играми. Запустите установщик OmniScale ещё раз.";
 
-"Variable scaling" = "Переменный масштаб";
 "Update Integration" = "Обновить интеграцию";

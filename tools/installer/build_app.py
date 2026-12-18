@@ -275,10 +275,9 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
     write_notices(provider / "Notices", include_lite=True)
     # Keep the original initializer files available to the manager independently
     # of the generated GPU graph layout and the iOS package.
-    shutil.copyfile(ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json", provider / "WeightCatalog.json")
     weights = resources / "SharedWeights"
     weights.mkdir()
-    catalog = json.loads((provider / "Notices/mfxswitch_weights.json").read_text())
+    catalog = json.loads((provider / "Notices/fsr4_weights.json").read_text())
     for model, source in ((FSR_FULL, ROOT / "third_party/fsr411"), (FSR_LITE, ROOT / "build/fsr412_model")):
         for weight in catalog[model].values():
             name = weight["name"]

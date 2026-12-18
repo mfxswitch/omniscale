@@ -11,7 +11,7 @@ $(MFX_RUNTIME_SDK)/obj/Interpolation.o: $(MFX_ROOT)/hook/extra_presentation.h
 $(MFX_RUNTIME_SDK)/obj/%.o: $(MFX_ROOT)/src/runtime/%.mm $(MFX_ROOT)/src/runtime/Attach.h $(MFX_ROOT)/src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) $(MFX_ROOT)/runtime.mk Makefile
 	mkdir -p $(@D)
 	$(CXX) $(MFX_RUNTIME_FLAGS) -fobjc-arc -c $< -o $@
-$(MFX_RUNTIME_SDK)/obj/Runtime.o: $(MFX_ROOT)/src/runtime/Runtime.cpp $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_ROOT)/src/common/mfxswitch_resources.h $(MFX_ROOT)/src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) $(MFX_ROOT)/runtime.mk Makefile
+$(MFX_RUNTIME_SDK)/obj/Runtime.o: $(MFX_ROOT)/src/runtime/Runtime.cpp $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_ROOT)/src/runtime/RuntimeInternal.h $(MFX_RUNTIME_HEADERS) $(MFX_ROOT)/runtime.mk Makefile
 	mkdir -p $(@D)
 	$(CXX) $(MFX_RUNTIME_FLAGS) -c $< -o $@
 $(MFX_RUNTIME_SDK)/lib/libMFXSwitchRuntime.a: $(MFX_RUNTIME_OBJECTS)

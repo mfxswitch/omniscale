@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Read-only extraction. Offsets change between DLL builds. Short signatures
-// locate candidates only. Verify every output against the catalog or installed plugin manifest.
+// locate candidates only. Verify every output against the installed plugin manifest.
 #pragma once
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
 
@@ -42,20 +42,12 @@ inline NSData *verbatim(NSData *dll, NSDictionary *file) {
     }
 }
 
-// The optional X4R plugin declares its contiguous model bank in its
-// manifest. Only accept the known XeSS bank for this uncataloged model.
-inline bool supported(NSDictionary *file) {
-    return [file[@"known"] boolValue] ||
-        ([file[@"modelID"] isEqual:@"x4r.xess.simd"] &&
-         [file[@"sha256"] isEqual:@"cd2184bc24e866b9fec40cfcde65ccaf73928d9a39ebd1efdbfffa6d528aec5f"]);
-}
-
 inline NSDictionary *extract(NSData *dll, NSArray *requirements) {
     auto p = static_cast<const uint8_t *>(dll.bytes);
     if (dll.length < 2 || p[0] != 'M' || p[1] != 'Z') return nil;
     NSMutableDictionary *files = [NSMutableDictionary dictionary];
     for (NSDictionary *file in requirements) {
-        if (!supported(file) || !file[@"fingerprint"]) continue;
+        if (!file[@"fingerprint"]) continue;
         if (NSData *bytes = verbatim(dll, file)) files[file[@"sha256"]] = bytes;
     }
     return files;

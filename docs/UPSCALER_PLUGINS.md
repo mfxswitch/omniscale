@@ -38,19 +38,21 @@ Select a model to see which files you need. Drag one or more DLLs, weight files 
 | FSR 4.1.1 Full | `amd_fidelityfx_upscaler_dx12.dll` from AMD FSR SDK 2.3.0 | `initializers.bin` and `initializers-ultraperformance.bin` |
 | FSR 4.1.2 Lite | `amdxcffx64.dll` or `amdvkffx64.dll` with the matching Lite initializers | `initializers-lite.bin` and `initializers-lite-ultraperformance.bin` |
 
-The weight catalog also supports separately installed plugins. Importing weights does not install or enable a missing plugin.
+The manager lists the files declared by installed plugins. Plugins can share a file by declaring the same weight model ID and SHA-256. Uninstalling the last plugin that needs a file removes it from the list and leaves the file on disk.
 
-The [OmniScale DLL catalog](../tools/installer/Resources/DLLCatalog.json) maps each MFXSwitch weight model ID to builds containing the complete set. Hashes here identify whole DLLs. Versions are omitted when unverified. The source link points to a vendor distribution, which may carry only one of the listed versions.
+The [DLL reference](../tools/installer/Resources/DLLCatalog.json) supplies FSR download hints. For any installed plugin that declares rolling fingerprints, the manager can locate matching bytes in a DLL without knowing the DLL version. It checks the size and SHA-256 of every file before importing a complete model set. Plugins prepare their runtime layouts in memory.
 
-For FSR, the importer locates each verbatim file by rolling fingerprint and checks the full SHA-256 against the [catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json). DLL offsets and headers can vary.
+### Weight sets
 
-You can also import individual weight files or a ZIP ending in `.zip` or `.weightset` (including `.zip.weightset`). Place each file at the archive root using its [BIP39-SHA filename](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md#bip39-sha-filenames). The manager shows the three words first and lets you copy the complete filename. New names include a 16-digit rolling fingerprint between the words and SHA-256. Both the previous three-word names and bare SHA-256 names still work.
+Choose **Export Weights…**, then select **All Weights** for every verified weight in the shared store on this Mac, or **Used by Installed Plugins** for files required by any installed OmniScale plugin. Both options include verified files from incomplete sets.
 
-To derive the filename offline, run `python3 third_party/mfxswitch/tools/weight_name.py FILE`.
+The `.zip.weightset` archive contains one folder per weight model ID. Each folder contains the [BIP39-SHA filenames](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md#bip39-sha-filenames) used in the shared store. Plugins that share a directory share a single copy of each file. If two directories require the same bytes, both get a copy. The archive excludes plugins and DLLs.
 
-The importer matches missing digests from the catalog and installed plugins. It verifies the uncompressed size and SHA-256 before publishing each file to the [shared weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Unrelated members are ignored. Any account can repair an invalid weight. A verified import replaces the incorrect entry without modifying a symlink’s target. Valid files and links are reused. Check the refreshed list after import. Each successful file remains available even if another entry conflicts.
+Choose **Import Weight Set…** or drop a `.zip`, `.weightset` or `.zip.weightset` onto OmniScale. You can restore a structured backup before installing any plugins. The manager verifies each filename against the file contents and saves valid entries under the corresponding model ID. Restored files are immediately included in **All Weights**. They appear in the manager’s list when an installed plugin requires them.
 
-Choose **Export All Weights…** at the bottom of the Weight Manager to save a personal backup. The `.zip.weightset` contains every verified file in the manager’s inventory, including files from incomplete sets. Shared files appear once. Plugins and DLLs are excluded. For an uncataloged plugin that omits the fingerprint, the manager uses the previous three-word filename in the shared store so the plugin can still locate it. Exports always use the fingerprinted name.
+Older flat archives and individual files still require an installed plugin to identify the destination. The importer checks the expected size and SHA-256 before publishing each file. It reuses valid files and links and replaces invalid entries without modifying symlink targets. An error on one entry does not roll back files already restored.
+
+To derive a filename offline, run `python3 third_party/mfxswitch/tools/weight_name.py FILE`.
 
 ## Updates, removal and trust
 
@@ -78,7 +80,7 @@ make test-upscaler-plugins
 make test-upscaler-plugins-gpu
 ```
 
-Set `TEST_PRESET_E_DLL`, `TEST_FSR_FULL_DLL` or `TEST_XESS_DLL` to the path of a compatible DLL when running `make test-upscaler-plugins` to check extraction in a temporary registry. The test also uses the local Lite initializers if available.
+Set `TEST_FSR_FULL_DLL` to the path of a compatible DLL when running `make test-upscaler-plugins` to check extraction in a temporary registry. The default test uses synthetic weights declared by two plugins sharing the same files.
 
 Set `FSR4_PLUGIN_DIR` to use prebuilt bundles from a different directory. The GPU test starts with an empty store and verifies the system fallback. It then installs all four FSR plugins into that isolated store and compares output and history across sandboxed and unsandboxed processes.
 

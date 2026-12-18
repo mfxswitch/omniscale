@@ -992,25 +992,7 @@ private struct UpscalerPicker: View {
             if mode == library.systemVariant { return Text("Current system default") }
             return mode == .bbr ? Text("Neural reconstruction") : Text("Temporal reconstruction")
         case .plugin(let id):
-            switch id {
-            case UpscalerPlugin.presetEID:
-                let plugin = library.upscalers.plugin(for: mode)
-                if plugin?.id == "io.github.mfxswitch.dlss3-mfxplugin",
-                   let version = Int(plugin?.version ?? ""), version >= 21 {
-                    return Text("Variable scaling")
-                }
-                return Text(verbatim: "2×")
-            case "mfx.intel.xess.2.0.2.68":
-                let plugin = library.upscalers.plugin(for: mode)
-                if plugin?.id == "io.github.mfxswitch.xess-x4r-mfxplugin",
-                   let version = Int(plugin?.version ?? "") {
-                    if version >= 12 { return Text("Variable scaling") }
-                    if version == 11 { return Text(verbatim: "720p / 1200p / 1440p") }
-                }
-                return Text(verbatim: "720p / 1440p")
-            case "x4r.xess.simd": return Text(verbatim: "720p / 1440p")
-            default: return Text(verbatim: library.upscalers.plugin(for: mode)?.id ?? id)
-            }
+            return Text(verbatim: library.upscalers.plugin(for: mode)?.id ?? id)
         }
     }
 

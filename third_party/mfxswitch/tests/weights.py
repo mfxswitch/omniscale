@@ -30,12 +30,11 @@ for n in [1, 4, 64]:
         h = (1000003 * h + stream[i] - stream[i-n] * factor) % (1 << 64)
         assert h == int(fingerprint(stream[i-n+1:i+1]), 16)
 docs = (root / "docs/MFXSWITCH_WEIGHTS.md").read_text()
-for model, files in json.loads((root / "docs/mfxswitch_weights.json").read_text()).items():
-    for name, file in files.items():
-        digest = file["sha256"]
-        assert name == weight_name(digest, file["fingerprint"]) and file["bytes"] > 0
-        assert name in docs.split(model + "/", 1)[1].split("mfx.", 1)[0]
-        vectors[digest] = name.rsplit("-", 1)[0]
+example = (root / "docs/MFXSWITCH_PLUGINS.md").read_text().split("```json", 1)[1].split("```", 1)[0]
+entry, = json.loads(example)["weights"]
+assert entry["sha256"] == hashlib.sha256(b"test").hexdigest()
+assert entry["bytes"] == 4 and entry["fingerprint"] == fingerprint(b"test")
+assert entry["modelID"] + "/" + weight_name(entry["sha256"], entry["fingerprint"]) in docs
 
 with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "names"
@@ -70,4 +69,4 @@ int main(int argc, char **argv) {
     (folder / name).write_bytes(b"nope")
     assert subprocess.run([binary, tmp, sha]).returncode == 1
     assert subprocess.check_output([binary, *vectors, "bad", "F"*64], text=True).splitlines() == expected + ["", ""]
-print("BIP39–SHA filenames, catalog and word list passed")
+print("BIP39–SHA filenames, shared manifest example and word list passed")

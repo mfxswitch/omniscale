@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Test the production reader without consulting any installed store.
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
-#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#include "../../src/fsr41x/fsr4_resources.h"
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 1) {
             for (const auto &model : {MFXSwitchFSR411, MFXSwitchFSR412})
-                printf("%s %zu %s %s\n", model.modelID, model.bytes, model.common, model.ultraPerformance);
+                printf("%s %zu %s %s %s %s\n", model.modelID, model.bytes, model.common, model.ultraPerformance,
+                       model.commonFingerprint, model.ultraFingerprint);
             return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--registry") {

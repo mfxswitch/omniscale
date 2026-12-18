@@ -30,27 +30,18 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     let weights: [Weight]?
     let missing: [String]?
 
-    static let presetEID = "mfx.nvidia.dlss-sr.310.7.0.preset-e"
-
     var isBenchmarkModel: Bool {
-        [.lite, .full, .liteRG, .fullRG].contains(mode) || modelID == Self.presetEID
+        [.lite, .full, .liteRG, .fullRG].contains(mode)
     }
 
     static func recommendedModes(in installed: [UpscalerPlugin], hasNeuralAccelerators: Bool) -> [NativeMode] {
         let fsr: [NativeMode] = hasNeuralAccelerators ? [.lite, .full] : []
-        return (fsr + [NativeMode.model(presetEID)]).filter { mode in
+        return fsr.filter { mode in
             installed.contains { $0.mode == mode && $0.experimental != true }
         }
     }
 
-    static func modelName(_ id: String) -> String? {
-        switch id {
-        case "mfx.intel.xess.2.0.2.68", "x4r.xess.simd": "XeSS XMX"
-        default: nil
-        }
-    }
-
-    var displayName: String { Self.modelName(modelID) ?? name }
+    var displayName: String { name }
     var mode: NativeMode { .model(modelID) }
     var available: Bool { issue == nil }
     var status: String {
@@ -88,7 +79,7 @@ struct WeightSet: Identifiable {
         switch id {
         case "mfx.amd.fsr.4.1.1": "FSR 4 Full"
         case "mfx.amd.fsr.4.1.2": "FSR 4 Lite"
-        default: UpscalerPlugin.modelName(id) ?? pluginNames.first ?? id
+        default: pluginNames.first ?? id
         }
     }
 }
@@ -219,7 +210,14 @@ final class UpscalerPlugins {
         }
     }
 
-    func exportAllWeights(to destination: URL) {
+    enum ExportScope: String, Sendable {
+        case all = "weight-export-all"
+        case installed = "weight-export"
+    }
+
+    private enum ExportResult: Sendable { case saved, empty, failed }
+
+    func exportWeights(_ scope: ExportScope, to destination: URL) {
         guard !busy else { return }
         busy = true
         writing = true
@@ -227,20 +225,26 @@ final class UpscalerPlugins {
         clearWeightResult()
         Task {
             defer { busy = false; writing = false }
-            let success = await Task.detached(priority: .userInitiated) { [tool, provider] in
+            let result = await Task.detached(priority: .userInitiated) { [tool, provider] () -> ExportResult in
                 let fm = FileManager.default
                 let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 do {
                     try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
                     defer { try? fm.removeItem(at: folder) }
-                    guard runCommand(tool, ["weight-export", provider, folder.path]).ok else { return false }
+                    let command = runCommand(tool, [scope.rawValue, provider, folder.path])
+                    guard command.ok else {
+                        return command.output.trimmingCharacters(in: .whitespacesAndNewlines) == "empty" ? .empty : .failed
+                    }
                     let archive = try Data(contentsOf: folder.appendingPathComponent("set.zip"), options: .mappedIfSafe)
                     try archive.write(to: destination, options: .atomic)
-                    return true
-                } catch { return false }
+                    return .saved
+                } catch { return .failed }
             }.value
-            if success { weightMessage = String(localized: "Weight set exported.") }
-            else { failure = String(localized: "Couldn’t export the weight set. Check the files and destination.") }
+            switch result {
+            case .saved: weightMessage = String(localized: "Weight set exported.")
+            case .empty: weightMessage = String(localized: "No verified weights to export.")
+            case .failed: failure = String(localized: "Couldn’t export the weight set. Check the files and destination.")
+            }
         }
     }
 

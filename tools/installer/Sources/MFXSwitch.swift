@@ -146,7 +146,7 @@ final class MFXSwitch {
             let fingerprint: String
         }
         let source = runtime.deletingLastPathComponent().appendingPathComponent("SharedWeights")
-        let catalog = try Data(contentsOf: runtime.appendingPathComponent("Notices/mfxswitch_weights.json"))
+        let catalog = try Data(contentsOf: runtime.appendingPathComponent("Notices/fsr4_weights.json"))
         let models = try JSONDecoder().decode([String: [String: Weight]].self, from: catalog)
         let store = directory.appendingPathComponent("weights/sha256")
         let root = open(store.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)

@@ -164,7 +164,7 @@ The `mfx.` prefix is reserved for models that applications can recognize across 
 | `mfx.intel.xess.2.0.2.68` | Intel XeSS Super Resolution, XMX network from `libxess.dll` 2.0.2.68 (SDK 3.0.2) |
 | `mfx.nvidia.dlss-sr.310.7.0.preset-e` | NVIDIA DLSS Super Resolution, Preset E (CNN), NGX 310.7.0 |
 
-The [weight catalog](mfxswitch_weights.json) uses filenames containing three BIP39 words, a rolling fingerprint and the full SHA-256 as keys under each model ID. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
+A well-known ID does not imply any particular weight files. Installed plugins declare their requirements in their manifests. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
 
 ### Choosing a model ID
 

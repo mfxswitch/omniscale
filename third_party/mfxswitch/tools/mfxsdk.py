@@ -164,9 +164,8 @@ def core(stage, out, build=ROOT / "build"):
         copy(ROOT / "sdk/ProviderTemplate" / name, provider / name)
     for header in ("MFXSwitchRuntime.h", "MFXSwitchProvider.h", "MFXSwitchPlugin.h"):
         copy(sdk / "include" / header, provider / "include" / header)
-    for header in ("mfxswitch_resources.h", "mfxswitch_weights.h", "mfxswitch_registry.h"):
+    for header in ("bip39_english.inc", "mfxswitch_weights.h", "mfxswitch_registry.h"):
         copy(ROOT / "src/common" / header, provider / "include" / header)
-    copy(ROOT / "docs/mfxswitch_weights.json", provider / "mfxswitch_weights.json")
     copy(sdk / "lib/libMFXSwitchRuntime.a", provider / "lib/libMFXSwitchRuntime.a")
     copy(sdk / "lib/libMFXSwitchProviderRuntime.a", provider / "lib/libMFXSwitchProviderRuntime.a")
     pack(provider, out)

@@ -14,6 +14,7 @@ struct Candidate {
     bool ready() const { return info && !info[@"issue"]; }
 };
 
+bool validModelID(id value);
 NSString *weightRegistry();
 NSString *store(NSString *providerID);
 NSString *providerID(NSString *providerDirectory);

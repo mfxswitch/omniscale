@@ -6,7 +6,7 @@
 #include "bench_gpu.h"
 #ifdef SANDBOX_HOST
 #include "../../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
-#include "../../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#include "../../../src/fsr41x/fsr4_resources.h"
 #endif
 
 using namespace bench;
@@ -21,7 +21,8 @@ int main(int argc, char **argv) {
             };
             for (auto m : {MFXSwitchFSR411, MFXSwitchFSR412}) {
                 for (auto digest : {m.common, m.ultraPerformance}) {
-                    require(mfxswitch_weights::resolve(nil, m.modelID, m.bytes, digest, weightHome()) != nil,
+                    require(mfxswitch_weights::resolve(nil, m.modelID, m.bytes, digest, weightHome(),
+                            digest == m.common ? m.commonFingerprint : m.ultraFingerprint) != nil,
                             "sandbox could not verify shared weight file");
                 }
             }

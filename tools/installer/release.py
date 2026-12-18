@@ -30,9 +30,7 @@ def revision():
 def check_weights(resources, catalog):
     expected = {model: catalog[model] for model in (installer.FSR_FULL, installer.FSR_LITE)}
     provider = resources / "MFXSwitch"
-    if json.loads((provider / "WeightCatalog.json").read_text()) != catalog:
-        raise ValueError("Manager weight catalog does not match MFXSwitch")
-    if json.loads((provider / "Notices/mfxswitch_weights.json").read_text()) != expected:
+    if json.loads((provider / "Notices/fsr4_weights.json").read_text()) != expected:
         raise ValueError("Incorrect bundled weight catalog")
     directory = resources / "SharedWeights"
     files = {w["name"]: w for group in expected.values() for w in group.values()}
@@ -57,7 +55,7 @@ def check_payload(app, crossover, version):
     plugin_dir = provider / "Upscalers"
     rows = json.loads((plugin_dir / "active.json").read_text())["plugins"]
     installer.validate_release_models(rows)
-    catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
+    catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
     check_weights(resources, catalog)
     run("codesign", "--verify", "--strict", app / "Contents/Helpers/UpscalerBenchmark")
     if set(plugin_dir.iterdir()) != {plugin_dir / "active.json", *(plugin_dir / (r["sha256"] + ".mfxplugin") for r in rows)}:
@@ -68,9 +66,9 @@ def check_payload(app, crossover, version):
         if info["experimental"]:
             raise ValueError(f"Incorrect experimental flag at {path}")
         weight_id = installer.RELEASE_MODELS[row["modelID"]]
-        expected_weights = {(weight_id, w["sha256"], w["bytes"]) for w in catalog[weight_id].values()}
-        if {(w["modelID"], w["sha256"], w["bytes"]) for w in info["weights"]} != expected_weights:
-            raise ValueError(f"Plugin weight requirements do not match the catalog at {path}")
+        expected_weights = {(weight_id, w["sha256"], w["bytes"], w["fingerprint"]) for w in catalog[weight_id].values()}
+        if {(w["modelID"], w["sha256"], w["bytes"], w.get("fingerprint")) for w in info["weights"]} != expected_weights:
+            raise ValueError(f"Plugin weight requirements do not match FSR 4 initializer metadata at {path}")
         if any(info[key] != value for key, value in row.items()):
             raise ValueError(f"Incorrect bundled plugin at {path}")
     for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime",

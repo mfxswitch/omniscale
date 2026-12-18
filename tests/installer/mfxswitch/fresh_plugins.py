@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as directory:
     before = issues()
     assert before == dict.fromkeys(fsr, "weights"), before
     # Mirror the empty model directories created by the package's registry tool.
-    for model in json.loads((provider / "WeightCatalog.json").read_bytes()):
+    for model in json.loads((provider / "Notices/fsr4_weights.json").read_bytes()):
         assert Path(model).name == model and model not in ("", ".", "..")
         (registry / "weights/sha256" / model).mkdir(parents=True)
     (temp / "main.swift").write_text("""

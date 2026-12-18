@@ -210,92 +210,121 @@ def check(tmp):
     assert len(list(partial_dir.iterdir())) == 2
     tool("weight-export", provider, staging)
     with zipfile.ZipFile(staging / "set.zip") as z:
-        assert len(z.namelist()) == 3
-        assert {filename, "blur-seven-vicious-e8b1abaa3394c9e1-" + other} <= set(z.namelist())
+        assert len(z.namelist()) == 4
+        assert {"org.test.source/" + filename, model + "/" + filename,
+                "org.test.source/blur-seven-vicious-e8b1abaa3394c9e1-" + other} <= set(z.namelist())
         assert z.read(next(n for n in z.namelist() if n.endswith(digest))) == extra
-        assert z.read(filename) == b"test"
+        assert z.read(model + "/" + filename) == b"test"
     target.unlink()
     (target.parent / ("blur-seven-vicious-" + other)).unlink()
     for path in partial_dir.iterdir():
         path.unlink()
-    tool("weight-import", provider, staging / "set.zip")
-    assert sorted(p.read_bytes() for p in partial_dir.iterdir()) == [extra, b"test"]
     tool("remove", provider, partial["id"], partial["sha256"])
+    partial_dir.rmdir()
+    # A restore only needs the archive. Even a provider with zero plugins works.
+    empty = tmp / "empty"
+    empty.mkdir()
+    (empty / "manifest.json").write_text('{"id":"org.example.empty"}')
+    assert tool("weight-list", empty)["weights"] == []
+    tool("weight-import", empty, staging / "set.zip")
+    assert sorted(p.read_bytes() for p in partial_dir.iterdir()) == [extra, b"test"]
+    assert tool("weight-list", empty)["weights"] == []
+    # A full backup works before any plugin is installed. Skip invalid files,
+    # duplicate aliases and links masquerading as model directories.
+    unused = tmp / "empty-export"
+    unused.mkdir()
+    tool("weight-export", empty, unused, error="empty")
+    alias = target.with_name(SHA)
+    alias.write_bytes(b"test")
+    bogus = target.parent / hashlib.sha256(b"absent").hexdigest()
+    bogus.write_bytes(b"corrupt")
+    linked = target.parent.parent / "org.example.link"
+    linked.symlink_to(target.parent, target_is_directory=True)
+    backup = tmp / "complete-export"
+    backup.mkdir()
+    tool("weight-export-all", empty, backup)
+    with zipfile.ZipFile(staging / "set.zip") as original, zipfile.ZipFile(backup / "set.zip") as copy:
+        assert sorted(original.namelist()) == sorted(copy.namelist())
+        for path in original.namelist():
+            assert original.read(path) == copy.read(path)
+    linked.unlink()
+    bogus.unlink()
+    alias.unlink()
+    later = install(plugin("later", weights=[dict(WEIGHT, modelID=model)]))
+    assert not later["missing"]
+    tool("remove", provider, later["id"], later["sha256"])
+    invalid = tmp / "invalid.weightset"
+    with zipfile.ZipFile(invalid, "w") as z:
+        for path in ["../", "/abs/", "system/", "bad/sub/", "strange name/"]:
+            z.writestr(path + filename, b"test")
+        z.writestr("wrong/" + filename, b"nope")
+        z.writestr("badmarker/" + filename.replace("49d6", "49d7"), b"test")
+        z.writestr("wrongwords/" + filename.replace("panel", "pencil"), b"test")
+        z.writestr("unrelated/" + filename, b"test")
+    tool("weights", provider, second["sha256"], invalid, error="weight")
+    assert not (target.parent.parent / "unrelated").exists()
+    tool("weight-import", empty, invalid)
+    assert (target.parent.parent / "unrelated" / filename).read_bytes() == b"test"
+    assert not (target.parent.parent.parent / filename).exists()
+    for path in ["abs", "system", "bad", "strange name", "wrong", "badmarker", "wrongwords"]:
+        assert not (target.parent.parent / path).exists()
     assert target.read_bytes() == b"test"
     assert len(list(target.parent.iterdir())) == 2 and not (tmp / "escape").exists()
     game("model.b=1 model.a=2 model.set=1 ")
     tool("remove", provider, second["id"], second["sha256"])
-    assert target.exists() and (target.parent / ("blur-seven-vicious-" + other)).exists()
+    assert target.exists() and (target.parent / ("blur-seven-vicious-e8b1abaa3394c9e1-" + other)).exists()
     target.unlink()
-    shutil.copyfile(ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json", provider / "WeightCatalog.json")
-    known = [f for f in tool("weight-list", provider)["weights"] if f["known"]]
+    # An unrelated catalog must never populate the manager or authorize an import.
+    (provider / "WeightCatalog.json").write_text('{"unused": {"key": {}}}')
+    before = tool("weight-list", provider)["weights"]
+    model = "org.example.external"
+    blobs = [bytes(range(128)), bytes(reversed(range(100)))]
+    def requirement(data):
+        marker = 0
+        for byte in data[:64]:
+            marker = (marker * 1000003 + byte) % (1 << 64)
+        return dict(modelID=model, bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                    fingerprint=f"{marker:016x}")
+
+    sample = tmp / "relocated.dll"
+    prefix = b"MZ" + blobs[0][:64] + bytes(64)
+    sample.write_bytes(prefix + blobs[1] + b"gap" + blobs[0])
+    tool("weight-import", provider, sample, error="dll")
+    required = [requirement(data) for data in blobs]
+    first = install(plugin("custom", weights=required))
+    shared = install(plugin("shared", weights=required))
+    def external():
+        return [f for f in tool("weight-list", provider)["weights"] if f["modelID"] == model]
+    assert len(external()) == 2 and not any(f["available"] for f in external())
+    folder = target.parent.parent / model
+    partial_dll = tmp / "partial.dll"
+    partial_dll.write_bytes(prefix + blobs[1] + blobs[0][:-1])
+    tool("weight-import", provider, partial_dll, error="dll")
+    assert not folder.exists()
+    tool("weight-import", provider, sample)
+    assert all(f["available"] for f in external())
+    assert {(folder / f["filename"]).read_bytes() for f in external()} == set(blobs)
+    tool("remove", provider, first["id"], first["sha256"])
+    assert len(external()) == 2
+    tool("remove", provider, shared["id"], shared["sha256"])
+    assert tool("weight-list", provider)["weights"] == before and len(list(folder.iterdir())) == 2
+
     sources = json.loads((ROOT / "tools/installer/Resources/DLLCatalog.json").read_text())
-    assert set(sources) == {f["modelID"] for f in known}
-    for model, source in sources.items():
+    assert set(sources) == {"mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"}
+    for source in sources.values():
         assert source["url"].startswith("https://") and source["builds"]
         for build_info in source["builds"]:
             assert build_info["filename"].endswith(".dll")
             assert len(bytes.fromhex(build_info["sha256"])) == 32
-    preset_k, = [f for f in known if f["modelID"].endswith("preset-k")]
-    assert preset_k["bytes"] == 4325996
-    assert preset_k["sha256"] == "f90c3ed97e346be6700fb2dde9e8342e285d6f87846bd24921d0c24ab0073491"
-    assert len(known) == 40 and not any(f["available"] for f in known)
-    lite = [ROOT / "build/fsr412_model" / f["name"] for f in known if f["modelID"] == "mfx.amd.fsr.4.1.2"]
-    if all(f.exists() for f in lite):
-        sample = tmp / "relocated.dll"
-        # Same first window, different remaining bytes. Neither a false
-        # match nor a truncated second file should install a partial set.
-        first_bytes, last_bytes = [f.read_bytes() for f in lite]
-        prefix = b"MZ" + bytes(31) + first_bytes[:64] + bytes(len(first_bytes) - 64)
-        sample.write_bytes(prefix + last_bytes)
-        tool("weight-import", provider, sample, error="dll")
-        assert not (target.parent.parent / "mfx.amd.fsr.4.1.2").exists()
-        sample.write_bytes(prefix + first_bytes + bytes(129) + last_bytes[:-1])
-        tool("weight-import", provider, sample, error="dll")
-        sample.write_bytes(prefix + first_bytes + bytes(129) + last_bytes)
-        tool("weight-import", provider, sample)
-        assert sum(f["available"] for f in tool("weight-list", provider)["weights"] if f["known"]) == 2
     full = "mfx.amd.fsr.4.1.1"
     provenance = json.loads((ROOT / "third_party/fsr411/import_manifest.json").read_text())
     assert sources[full]["builds"][0]["sha256"] == provenance["source"]["sha256"]
     if dll := os.environ.get("TEST_FSR_FULL_DLL"):
+        files = [ROOT / "third_party/fsr411" / f"initializers{suffix}.bin" for suffix in ("", "-ultraperformance")]
+        row = install(plugin("full", weights=[dict(requirement(f.read_bytes()), modelID=full) for f in files]))
         tool("weight-import", provider, dll)
-        for f in known:
-            if f["modelID"] == full:
-                assert (target.parent.parent / full / f["filename"]).read_bytes() == (ROOT / "third_party/fsr411" / f["name"]).read_bytes()
-    model = "mfx.intel.xess.2.0.2.68"
-    bank_info, = [f for f in known if f["modelID"] == model]
-    assert bank_info["bytes"] == 291744 and bank_info["fingerprint"] == "fe9c7433d1c6f744"
-    if dll := os.environ.get("TEST_XESS_DLL"):
-        # Catalog import works before a plugin is installed.
-        tool("weight-import", provider, dll)
-        xess, = [f for f in tool("weight-list", provider)["weights"] if f["modelID"] == model]
-        assert xess["available"] and xess["known"]
-        bank = (target.parent.parent / model / xess["filename"]).read_bytes()
-        assert bank == Path(dll).read_bytes()[0x355730:0x39cad0]
-        row = install(plugin("xess", model=model, weights=[{k: xess[k] for k in
-                              ("modelID", "sha256", "bytes", "fingerprint")}]))
-        assert not next(p for p in tool("list", provider) if p["id"] == row["id"])["missing"]
+        assert {p.read_bytes() for p in (target.parent.parent / full).iterdir()} == {p.read_bytes() for p in files}
         tool("remove", provider, row["id"], row["sha256"])
-    if dll := os.environ.get("TEST_PRESET_E_DLL"):
-        tool("weight-import", provider, dll)
-        preset = [f for f in tool("weight-list", provider)["weights"] if f["modelID"].endswith("preset-e")]
-        assert len(preset) == 34 and all(f["available"] for f in preset)
-        source = Path(dll).read_bytes()
-        tensors = [(target.parent.parent / f["modelID"] / f["filename"]).read_bytes() for f in preset]
-        assert all(t in source for t in tensors)
-        # Move and reorder the tensors, with a false first window and no DLL headers.
-        relocated = tmp / "unknown.dll"
-        prefix = b"MZ" + tensors[0][:64] + bytes(len(tensors[0]))
-        relocated.write_bytes(prefix + b"gap".join(reversed(tensors)))
-        for f in preset:
-            (target.parent.parent / f["modelID"] / f["filename"]).unlink()
-        partial = tmp / "partial.dll"
-        partial.write_bytes(prefix + b"gap".join(tensors[1:]))
-        tool("weight-import", provider, partial, error="dll")
-        assert not any((target.parent.parent / f["modelID"] / f["filename"]).exists() for f in preset)
-        tool("weight-import", provider, relocated)
-        assert all((target.parent.parent / f["modelID"] / f["filename"]).exists() for f in preset)
     bad = tmp / "truncated.dll"
     bad.write_bytes(b"MZ" + bytes(14) + bytes.fromhex("00000800") + bytes(12) + bytes.fromhex("85e8eabc") + bytes(30000))
     tool("weight-import", provider, bad, error="dll")

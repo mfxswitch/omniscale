@@ -98,7 +98,7 @@ The release writes four files under `dist/release/` for the example version.
 - `MFXSwitchRuntimeBundled-v5.0.1.zip`
 - `SHA256SUMS`
 
-The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the shared catalog and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
+The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the FSR 4 initializer list and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
 
 ### Updating MFXSwitch
 
@@ -393,8 +393,8 @@ HLSL or SPIR-V variant on the player's machine.
 ## Shared model weights
 
 On launch, OmniScale verifies the common and Ultra Performance initializer files for
-Full and Lite against the [MFXSwitch weight catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json).
-The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename starts with three English BIP39 words followed by the full lowercase SHA-256 digest. The provider can still read older digest-only files. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
+Full and Lite against the [FSR 4 initializer list](../src/fsr41x/fsr4_weights.json).
+The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename starts with three English BIP39 words followed by a 16-digit rolling fingerprint and the full lowercase SHA-256 digest. The provider can still read older digest-only files. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
 
 The installer protects `/Library/Application Support/MFXSwitch/` and its `providers/` directory with root ownership and mode `0755`. Registry changes require administrator authorization. All accounts can import and repair weights. The plugin store at `/Library/Application Support/FSR4Mac/Plugins/` remains writable by administrator accounts. The registry, weights and plugin directory are shared. Model preferences, game settings and ANR imports remain per user. Installation leaves the old home registry untouched. Rebuild static clients and replace old launcher copies to use the new location.
 

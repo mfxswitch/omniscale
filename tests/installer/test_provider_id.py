@@ -173,8 +173,7 @@ class ProviderIDTests(unittest.TestCase):
                 data = name.encode()
                 (directory / name).write_bytes(data)
                 catalog[model][preset] = dict(name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
-        (notices / "mfxswitch_weights.json").write_text(json.dumps(catalog))
-        (notices.parent / "WeightCatalog.json").write_text(json.dumps(catalog))
+        (notices / "fsr4_weights.json").write_text(json.dumps(catalog))
         release.check_weights(self.root, catalog)
         extra = directory / "body.bin"
         extra.write_bytes(b"unexpected")

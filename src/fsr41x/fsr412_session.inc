@@ -218,7 +218,8 @@ Session *ensure_lite_session(int tier,const Fsr4InputPrepared &p,const Options &
        (manifest[@"initializer_sha256"] && ![manifest[@"initializer_sha256"] isEqual:expectedHash])) {
         error="Lite initializer identity mismatch; reimport/rebuild this profile";return nullptr;
     }
-    NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,utf8(expectedHash));
+    NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,utf8(expectedHash),nil,
+        o.ultraPerformance ? resources.ultraFingerprint : resources.commonFingerprint);
     if(!init) {error="missing or invalid FSR 4.1.2 Lite initializer "+utf8(expectedHash);return nullptr;}
     s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];
     if(!s->initializer) {error="cannot allocate FSR 4.1.2 initializer";return nullptr;}

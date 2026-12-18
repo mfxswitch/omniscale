@@ -6,7 +6,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
-#include "../../third_party/mfxswitch/src/common/mfxswitch_resources.h"
+#include "fsr4_resources.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -1809,7 +1809,8 @@ private:
         const char *digest=o.ultraPerformance?resources.ultraPerformance:resources.common;
         NSString *initializer=ns(root_+initializerPath+
             (o.ultraPerformance?"initializers-ultraperformance.bin":"initializers.bin"));
-        NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,digest);
+        NSData *init=mfxswitch_weights::resolve(initializer,resources.modelID,resources.bytes,digest,nil,
+            o.ultraPerformance ? resources.ultraFingerprint : resources.commonFingerprint);
         if (!init) { error=std::string("missing or invalid FSR 4.1.1 initializer ")+digest; return nullptr; }
         if (!s->scratchBytes) { error="missing FSR 4.1.1 scratch size"; return nullptr; }
         s->initializer=[device_ newBufferWithBytes:init.bytes length:init.length options:MTLResourceStorageModeShared];

@@ -43,7 +43,7 @@ struct RegistryError: LocalizedError {
     let store = weights.appendingPathComponent("sha256")
     try prepare(weights, mode: 0o1777)
     try prepare(store, mode: 0o1777)
-    let catalog = try Data(contentsOf: installedRuntime.appendingPathComponent("WeightCatalog.json"))
+    let catalog = try Data(contentsOf: installedRuntime.appendingPathComponent("Notices/fsr4_weights.json"))
     let models = try JSONDecoder().decode([String: [String: IgnoredWeight]].self, from: catalog)
     let existing = try fm.contentsOfDirectory(atPath: store.path)
     for name in Set(existing).union(models.keys) {

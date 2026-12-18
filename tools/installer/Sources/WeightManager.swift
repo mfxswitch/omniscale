@@ -53,6 +53,7 @@ struct WeightDropTarget: ViewModifier {
 
 struct WeightManager: View {
     @Bindable var plugins: UpscalerPlugins
+    @State private var choosingExport = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,7 +79,12 @@ struct WeightManager: View {
                 if let set = plugins.sets.first(where: { $0.id == plugins.selectedSet }) {
                     detail(set)
                 } else {
-                    Text("Select a weight set.")
+                    if plugins.sets.isEmpty {
+                        Button("Import Weight Set…") { choose(String(localized: "Import Weight Set…")) }
+                            .disabled(plugins.busy)
+                    } else {
+                        Text("Select a weight set.")
+                    }
                 }
             }
             Divider()
@@ -91,8 +97,13 @@ struct WeightManager: View {
                     Text(message)
                 }
                 Spacer()
-                Button("Export All Weights…") { exportAll() }
-                    .disabled(!plugins.sets.contains { set in set.files.contains { $0.available == true } })
+                Button("Export Weights…") { choosingExport = true }
+                    .confirmationDialog("Which weights do you want to export?", isPresented: $choosingExport, titleVisibility: .visible) {
+                        Button("All Weights") { exportWeights(.all) }
+                        Button("Used by Installed Plugins") { exportWeights(.installed) }
+                            .disabled(!plugins.sets.contains { set in set.files.contains { $0.available == true } })
+                        Button("Cancel", role: .cancel) {}
+                    }
                 Button("Refresh") { plugins.clearWeightResult(); plugins.refresh() }
             }
             .disabled(plugins.busy)
@@ -221,10 +232,12 @@ struct WeightManager: View {
         if panel.runModal() == .OK { plugins.importFiles(panel.urls) }
     }
 
-    private func exportAll() {
+    private func exportWeights(_ scope: UpscalerPlugins.ExportScope) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = AppInstallation.appName + " Weights.zip.weightset"
         panel.message = String(localized: "Save a personal backup. Some weights may have redistribution restrictions.")
-        if panel.runModal() == .OK, let url = panel.url { plugins.exportAllWeights(to: url) }
+        panel.begin { response in
+            if response == .OK, let url = panel.url { plugins.exportWeights(scope, to: url) }
+        }
     }
 }

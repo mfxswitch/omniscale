@@ -5,24 +5,21 @@ import Foundation
 @main @MainActor
 enum ManagerTest {
     static func main() async throws {
-        let presetID = "mfx.nvidia.dlss-sr.310.7.0.preset-e"
-        precondition(WeightSet(id: "mfx.intel.xess.2.0.2.68", files: [], plugins: []).title == "XeSS XMX")
-        precondition(UpscalerPlugin.modelName("unknown") == nil)
+        let customID = "org.example.custom"
         func fixture(_ id: String, experimental: Bool = false) throws -> UpscalerPlugin {
             let data = try JSONSerialization.data(withJSONObject: [
-                "id": id, "modelID": id, "name": id == presetID ? "Name from manifest" : id, "sha256": "test", "experimental": experimental
+                "id": id, "modelID": id, "name": id == customID ? "Name from manifest" : id, "sha256": "test", "experimental": experimental
             ])
             return try JSONDecoder().decode(UpscalerPlugin.self, from: data)
         }
         let models = try [fixture("mfx.amd.fsr.4.1.2"), fixture("mfx.amd.fsr.4.1.1"),
-                          fixture("fsr.4.1.1.rg"), fixture(presetID), fixture("mfx.intel.xess.2.0.2.68")]
-        let plugin = try fixture(presetID)
-        precondition(plugin.displayName == "Name from manifest" && plugin.isBenchmarkModel)
-        precondition(WeightSet(id: presetID, files: [], plugins: [plugin]).title == plugin.displayName)
-        let preset = NativeMode.plugin(presetID)
-        precondition(UpscalerPlugin.recommendedModes(in: models, hasNeuralAccelerators: true) == [.lite, .full, preset])
-        precondition(UpscalerPlugin.recommendedModes(in: models, hasNeuralAccelerators: false) == [preset])
-        let flagged = try [fixture(presetID, experimental: true)]
+                          fixture("fsr.4.1.1.rg"), fixture(customID)]
+        let plugin = try fixture(customID)
+        precondition(plugin.displayName == "Name from manifest" && !plugin.isBenchmarkModel)
+        precondition(WeightSet(id: customID, files: [], plugins: [plugin]).title == plugin.displayName)
+        precondition(UpscalerPlugin.recommendedModes(in: models, hasNeuralAccelerators: true) == [.lite, .full])
+        precondition(UpscalerPlugin.recommendedModes(in: models, hasNeuralAccelerators: false) == [])
+        let flagged = try [fixture("mfx.amd.fsr.4.1.2", experimental: true)]
         precondition(UpscalerPlugin.recommendedModes(in: flagged, hasNeuralAccelerators: true).isEmpty)
         let args = CommandLine.arguments
         let plugins = UpscalerPlugins(contents: URL(fileURLWithPath: args[1]))
@@ -70,7 +67,7 @@ enum ManagerTest {
         precondition(plugins.resolvedMode(for: selected) == selected)
         let folder = URL(fileURLWithPath: args[1]).deletingLastPathComponent()
         let archive = folder.appendingPathComponent("manager.zip.weightset")
-        plugins.exportAllWeights(to: archive)
+        plugins.exportWeights(.installed, to: archive)
         try await waitForHelper()
         precondition(plugins.failure == nil && FileManager.default.fileExists(atPath: archive.path))
         let file = plugins.sets[0].files[0]

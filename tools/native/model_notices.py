@@ -11,15 +11,14 @@ def write_notices(dest, *, include_lite=False):
     dest.mkdir(parents=True)
     for name in ("LICENSE", "LICENSE.AMD.md", "NOTICE.upstream.md"):
         shutil.copyfile(ROOT / "third_party/fsr411" / name, dest / name)
-    catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
-    # The public catalog also describes weights that players import separately.
+    catalog = json.loads((ROOT / "src/fsr41x/fsr4_weights.json").read_text())
     models = ["mfx.amd.fsr.4.1.1"]
     if include_lite:
         models.append("mfx.amd.fsr.4.1.2")
     catalog = {model: catalog[model] for model in models}
     words = (ROOT / "third_party/mfxswitch/src/common/bip39_english.inc").read_text()
     (dest / "BIP39-LICENSE.txt").write_text(words[2:words.index("*/")].strip() + "\n")
-    (dest / "mfxswitch_weights.json").write_text(json.dumps(catalog, indent=2) + "\n")
+    (dest / "fsr4_weights.json").write_text(json.dumps(catalog, indent=2) + "\n")
     text = (
         "FSR 4 Full and Full RG use AMD FSR 4.1.1 INT8. See LICENSE, LICENSE.AMD.md "
         "and NOTICE.upstream.md for the 4.1.1 sources.\n\n"
@@ -34,6 +33,6 @@ def write_notices(dest, *, include_lite=False):
         )
     text += (
         "Reduced-grid variants use their base model's parameters. "
-        "See mfxswitch_weights.json for the common and Ultra Performance initializer hashes.\n"
+        "See fsr4_weights.json for the common and Ultra Performance initializer hashes.\n"
     )
     (dest / "Models.txt").write_text(text)

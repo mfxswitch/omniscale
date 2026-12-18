@@ -21,10 +21,10 @@ xcrun swiftc -swift-version 6 -target arm64-apple-macos26.0 "$work/MFXSwitch.swi
     "$work/InstalledProvider.swift" "$work/main.swift" -o "$work/registry-tool"
 cd "$work"
 bundle="$work/Test.app/Contents/Resources/MFXSwitch"
-mkdir -p "$bundle/lib"
+mkdir -p "$bundle/lib" "$bundle/Notices"
 touch "$bundle/lib/libMFXSwitchProvider.dylib"
 echo '{"schemaVersion":2,"id":"io.example.test","name":"Test","overrides":["temporal-upscaling"]}' > "$bundle/manifest.json"
-echo '{"mfx.amd.fsr.4.1.1":{}}' > "$bundle/WeightCatalog.json"
+echo '{"mfx.amd.fsr.4.1.1":{}}' > "$bundle/Notices/fsr4_weights.json"
 install_package() {
     sh "$work/setup" a b / && sh "$work/postinstall" a b /
 }

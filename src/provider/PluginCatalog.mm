@@ -12,9 +12,6 @@ bool matches(id value, NSString *pattern) {
         [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", pattern] evaluateWithObject:value];
 }
 bool bundleID(id value) { return matches(value, @"[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)+"); }
-bool modelID(id value) {
-    return matches(value, @"[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*") && ![value isEqual:@"system"];
-}
 bool label(id value) {
     return [value isKindOfClass:NSString.class] && [value length] <= 255 &&
         [value rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound &&
@@ -75,6 +72,10 @@ bool signedBundle(NSString *path, NSString *binary, NSMutableDictionary *info) {
 }
 }
 
+bool validModelID(id value) {
+    return matches(value, @"[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*") && ![value isEqual:@"system"];
+}
+
 NSString *weightRegistry() {
 #ifdef FSR4_PLUGIN_TEST_REGISTRY
     return @FSR4_PLUGIN_TEST_REGISTRY;
@@ -112,7 +113,7 @@ NSArray<NSDictionary *> *receipts(NSString *folder) {
     NSMutableSet *ids = [NSMutableSet set], *models = [NSMutableSet set];
     for (NSDictionary *row in entries) {
         if (![row isKindOfClass:NSDictionary.class] || !bundleID(row[@"id"]) ||
-            !modelID(row[@"modelID"]) || !bundlePath(folder, row[@"sha256"]) ||
+            !validModelID(row[@"modelID"]) || !bundlePath(folder, row[@"sha256"]) ||
             [ids containsObject:row[@"id"]] || [models containsObject:row[@"modelID"]]) return nil;
         [ids addObject:row[@"id"]];
         [models addObject:row[@"modelID"]];
@@ -169,8 +170,8 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     NSDictionary *model = manifest[@"model"];
     if (!integer(manifest[@"schemaVersion"], 1) || !integer(manifest[@"abi"], MFXSWITCH_UPSCALER_ABI) ||
         ![manifest[@"type"] isEqual:@"upscaler"] || ![model isKindOfClass:NSDictionary.class] ||
-        !modelID(model[@"id"]) || !label(model[@"name"]) ||
-        (model[@"derivedFrom"] && (!modelID(model[@"derivedFrom"]) ||
+        !validModelID(model[@"id"]) || !label(model[@"name"]) ||
+        (model[@"derivedFrom"] && (!validModelID(model[@"derivedFrom"]) ||
           [model[@"derivedFrom"] isEqual:model[@"id"]]))) return {};
 
     NSString *binary = [[contents stringByAppendingPathComponent:@"MacOS"]
@@ -217,7 +218,7 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     NSMutableSet *seen = [NSMutableSet set];
     size_t remaining = 512 * 1024 * 1024;
     for (NSDictionary *file in files) {
-        if (![file isKindOfClass:NSDictionary.class] || !modelID(file[@"modelID"]) ||
+        if (![file isKindOfClass:NSDictionary.class] || !validModelID(file[@"modelID"]) ||
             !matches(file[@"sha256"], @"[a-f0-9]{64}") || !integer(file[@"bytes"], remaining) ||
             (file[@"fingerprint"] && !matches(file[@"fingerprint"], @"[a-f0-9]{16}")) ||
             (file[@"name"] && !label(file[@"name"])) || [seen containsObject:file[@"sha256"]]) return {};
@@ -226,12 +227,7 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
         remaining -= size;
         NSString *sha = file[@"sha256"];
         NSMutableDictionary *requirement = [file mutableCopy];
-        std::string marker = mfxswitch_weights::catalogFingerprint(sha.UTF8String);
-        if (NSString *declared = file[@"fingerprint"]) {
-            if (!marker.empty() && marker != declared.UTF8String) return {};
-            marker = declared.UTF8String;
-        }
-        if (!marker.empty()) requirement[@"fingerprint"] = @(marker.c_str());
+        std::string marker = [file[@"fingerprint"] UTF8String] ?: "";
         requirement[@"filename"] = @(mfxswitch_weights::weightName(sha.UTF8String, marker).c_str());
         [requirements addObject:requirement];
         NSData *data = mfxswitch_weights::resolve(nil, [file[@"modelID"] UTF8String], size, sha.UTF8String, registry, marker);
