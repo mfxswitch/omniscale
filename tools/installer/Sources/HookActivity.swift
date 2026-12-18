@@ -365,7 +365,7 @@ actor GameActivityScanner {
         return first.isEmpty ? nil : String(bytes: first, encoding: .utf8)
     }
 
-    static func contains(_ executable: String, in installation: URL, appID: UInt32, steamRoot: URL = NativeGames.steam) -> Bool {
+    static func contains(_ executable: String, in installation: URL, appID: UInt32, steamRoot: URL? = nil) -> Bool {
         let path = executable.replacingOccurrences(of: "\\", with: "/")
         guard path.lowercased().hasSuffix(".exe") else { return false }
         let file: URL
@@ -379,8 +379,15 @@ actor GameActivityScanner {
             let library = parent.deletingLastPathComponent()
             let suffix = "compatdata/\(appID)/pfx/dosdevices/\(drive.lowercased()):"
             let local = library.appendingPathComponent(suffix)
-            let mapping = parent.lastPathComponent == "common" && library.lastPathComponent == "steamapps"
-                && FileManager.default.fileExists(atPath: local.path) ? local : steamRoot.appendingPathComponent(suffix)
+            let mapping: URL
+            if parent.lastPathComponent == "common", library.lastPathComponent == "steamapps",
+               FileManager.default.fileExists(atPath: local.path) {
+                mapping = local
+            } else {
+                let root = steamRoot ?? FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support/Steam/steamapps")
+                mapping = root.appendingPathComponent(suffix)
+            }
             file = mapping.resolvingSymlinksInPath().appendingPathComponent(String(path.dropFirst(3)))
         }
         let root = installation.resolvingSymlinksInPath().standardizedFileURL.path
