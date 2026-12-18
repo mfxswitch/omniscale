@@ -4,7 +4,7 @@ import Foundation
 /// Stage a complete bundle on the destination volume before changing the installed app.
 struct AppInstallation {
     static func name(of bundle: Bundle?) -> String {
-        bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String == "FSR4Mac Local" ? "FSR4Mac Local" : "FSR4Mac"
+        bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String == "OmniScale Local" ? "OmniScale Local" : "OmniScale"
     }
 
     static let appName = name(of: .main)

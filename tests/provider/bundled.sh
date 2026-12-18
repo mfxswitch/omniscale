@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-app="$(cd "${1:?Pass a built FSR4Mac.app}" && pwd -P)"
+app="$(cd "${1:?Pass a built OmniScale.app}" && pwd -P)"
 cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

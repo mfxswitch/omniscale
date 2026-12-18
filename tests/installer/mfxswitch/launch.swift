@@ -13,19 +13,22 @@ import Foundation
         let game = fixture.appendingPathComponent("Contents/MacOS/Game")
         let support = home.appendingPathComponent("Library/Application Support")
         let registry = support.appendingPathComponent("MFXSwitch")
-        let provider = contents.appendingPathComponent("Resources/MFXSwitch")
+        let provider = MFXSwitch.bundledRuntime(in: contents.deletingLastPathComponent())
         let fm = FileManager.default
         let manager = MFXSwitch(support: support, runtime: provider, directory: registry)
         precondition(!fm.fileExists(atPath: registry.path))
-        try manager.registerAtLaunch()
+        try manager.registerOnInstall()
         precondition(manager.registration == .ours && manager.current == .ours)
-        try manager.installSharedWeights()
         let weights = registry.appendingPathComponent("weights/sha256")
+        for id in ["mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"] {
+            try fm.createDirectory(at: weights.appendingPathComponent(id), withIntermediateDirectories: true)
+        }
+        try manager.installSharedWeights()
         let models = try fm.contentsOfDirectory(at: weights, includingPropertiesForKeys: nil)
         precondition(Set(models.map(\.lastPathComponent)) == ["mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"])
         let files = try models.flatMap { try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
         precondition(files.count == 4)
-        precondition(files.allSatisfy { $0.lastPathComponent.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{64}/) != nil })
+        precondition(files.allSatisfy { $0.lastPathComponent.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{16}-[0-9a-f]{64}/) != nil })
         func target(_ file: URL) throws -> String {
             try fm.destinationOfSymbolicLink(atPath: file.path)
         }
@@ -51,32 +54,21 @@ import Foundation
         var corrupt = original
         corrupt[0] ^= 1
         try corrupt.write(to: alternate)
-        do {
-            try manager.installSharedWeights()
-            fatalError("Accepted a corrupt link target")
-        } catch CocoaError.fileReadCorruptFile {}
-        let untouched = try Data(contentsOf: alternate)
-        let retained = try target(file)
-        precondition(untouched == corrupt && retained == alternate.path)
-        try fm.removeItem(at: alternate)
-        do {
-            try manager.installSharedWeights()
-            fatalError("Replaced dangling link")
-        } catch CocoaError.fileReadCorruptFile {}
-        let dangling = try target(file)
-        precondition(dangling == alternate.path && !fm.fileExists(atPath: alternate.path))
-
-        try fm.removeItem(at: file)
-        try corrupt.write(to: file, options: .withoutOverwriting)
-        do {
-            try manager.installSharedWeights()
-            fatalError("Accepted conflicting shared weights")
-        } catch CocoaError.fileReadCorruptFile {}
-        let preserved = try Data(contentsOf: file)
-        precondition(preserved == corrupt)
-        try fm.removeItem(at: file)
         try manager.installSharedWeights()
-        print("Weight files installed, reused and protected against conflicts")
+        let untouched = try Data(contentsOf: alternate)
+        let repaired = try Data(contentsOf: file)
+        precondition(untouched == corrupt && repaired == original)
+        try fm.removeItem(at: alternate)
+        try fm.removeItem(at: file)
+        try fm.createSymbolicLink(at: file, withDestinationURL: alternate)
+        try manager.installSharedWeights()
+        let restored = try Data(contentsOf: file)
+        precondition(restored == original && !fm.fileExists(atPath: alternate.path))
+        try corrupt.write(to: file)
+        try manager.installSharedWeights()
+        let replaced = try Data(contentsOf: file)
+        precondition(replaced == original)
+        print("Weight files installed, reused and repaired without changing link targets")
         let plugin = NotProtonPlugin(home: home, source: launch.runtime)
         try plugin.install()
         let lines = try String(contentsOf: plugin.config, encoding: .utf8).split(separator: "\n")
@@ -101,6 +93,15 @@ import Foundation
             if route == "steam" {
                 task.executableURL = launch.helper
                 task.arguments = ["global", game.path, route, "argument with spaces"]
+            } else if route == "np-native" || route == "np-native-plugin" {
+                let runner = support.appendingPathComponent("Steam/compatibilitytools.d/np-native")
+                task.executableURL = launch.helper
+                task.arguments = ["global", runner.path + "/./run", "waitforexitandrun",
+                                  fixture.path, "steam", "argument with spaces"]
+                if route == "np-native-plugin" {
+                    env["NOTPROTON_PLUGIN_LIBS"] = "/other plugin.dylib:" + plugin.runtime.path + ":/another.dylib"
+                    env["MFXSWITCH_NOTPROTON"] = "1"
+                }
             } else if route == "provider" {
                 env["FSR4_PROFILE"] = nil
                 env["DYLD_INSERT_LIBRARIES"] = provider.appendingPathComponent("lib/libMFXSwitchProvider.dylib").path
@@ -135,6 +136,7 @@ import Foundation
         precondition(firstLaunch == lite, "Fresh install should request Lite and fall back when absent")
         print("First launch registered the provider and respected plugin availability")
         for (route, mode, expected) in [("direct", NativeMode.full, full), ("steam", .lite, lite),
+                                        ("np-native", .full, full), ("np-native-plugin", .lite, lite),
                                         ("registered", .full, full), ("registered", .lite, lite), ("registered", .system, native),
                                         ("notproton", .full, full), ("notproton", .lite, lite), ("notproton", .system, native),
                                         ("direct", .system, native), ("steam", .system, native)] {
@@ -158,7 +160,7 @@ import Foundation
         let standalone = try draw("provider", .full)
         precondition(standalone == full, "Direct provider injection must work without registration")
         print("Modeless fallback and standalone provider output passed without registration")
-        try manager.registerAtLaunch()
+        try manager.registerOnInstall()
         try fm.removeItem(at: binary)
         try fm.copyItem(at: contents.appendingPathComponent("Frameworks/libMFXSwitchProvider.dylib"), to: binary)
         try manager.unregister()

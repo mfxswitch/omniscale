@@ -92,7 +92,7 @@ Replace the bilinear kernel in `encode` with your model. Validate the model inde
 
 While following the provider’s default, the runtime calls `defaultModel()` on the rendering thread. Return a zero-based catalog index or `UINT32_MAX` for system MetalFX. Keep the callback fast. An explicit model selection bypasses this callback.
 
-For a manager mode outside the public catalog, return `MFXSWITCH_MANAGED_MODEL` and handle that value in `encode`. If you need the original scaler, check that `frame->structSize` covers `context` and that `encodeSystem` is available. Call it once synchronously with the supplied context, command buffer and reset flag, then return `true`.
+For a manager mode outside the public catalog, return `MFXSWITCH_MANAGED_MODEL` and handle that value in `encode`. When the combined catalog is empty, the runtime still follows a provider that supplies `defaultModel`, `encode` and `releaseState`. A bundled model remains the default when only the bundled runtime lists models. If you need the original scaler, check that `frame->structSize` covers `context` and that `encodeSystem` is available. Call it once synchronously with the supplied context, command buffer and reset flag, then return `true`.
 
 ### Denoised upscaling
 
@@ -134,12 +134,12 @@ Ship this directory with any required assets. The template uses an ad hoc signat
 
 ### Reference implementation
 
-The FSR4Mac checkout includes a complete provider. Start with `src/provider/FSR4Provider.cpp` for model selection, `src/provider/FSR4Temporal.m` for temporal encoding and `src/provider/FSR4Interpolation.mm` for frame generation.
+The OmniScale checkout includes a complete provider. Start with `src/provider/FSR4Provider.cpp` for model selection, `src/provider/FSR4Temporal.m` for temporal encoding and `src/provider/FSR4Interpolation.mm` for frame generation.
 
-To test the reference implementation on a Mac with Metal access, build the app using the [manager build instructions](https://github.com/pikandchute/fsr4-native-macos/blob/v5.0-beta.1/docs/NATIVE_RUNTIME.md#manager-build) and run this command from the FSR4Mac repository root.
+To test the reference implementation on a Mac with Metal access, build the app using the [manager build instructions](https://github.com/mfxswitch/omniscale/blob/main/docs/NATIVE_RUNTIME.md#manager-build) and run this command from the OmniScale repository root.
 
 ```sh
-bash tests/provider/test.sh /path/to/FSR4Mac.app
+bash tests/provider/test.sh /path/to/OmniScale.app
 ```
 
 The script uses a temporary registry to check all four FSR 4 models, selection changes and fallback. To exercise 2× and 3× frame generation, pass a prepared ANR V.B20 runtime directory as the second argument.

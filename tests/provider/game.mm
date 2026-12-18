@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Packaged FSR4Mac through the public static runtime. Use an isolated home.
+// Packaged OmniScale through the public static runtime. Use an isolated home.
 #import <MetalFX/MetalFX.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
@@ -176,7 +176,7 @@ int main(int argc, char **argv) {
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");
                 puts("Bundled and hybrid runtime passed");
-            } else puts("FSR4Mac provider passed");
+            } else puts("OmniScale provider passed");
         } catch (const std::exception &error) {
             fprintf(stderr,"%s\n",error.what());
             return 1;

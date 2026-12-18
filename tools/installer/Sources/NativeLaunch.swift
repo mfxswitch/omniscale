@@ -60,8 +60,12 @@ enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
     }
 
     static func saved(in support: URL = .applicationSupportDirectory) -> NativeMode {
-        guard let value = try? String(contentsOf: file(in: support), encoding: .utf8) else { return .lite }
-        return NativeMode(rawValue: value) ?? .lite
+        preference(in: support) ?? .lite
+    }
+
+    static func preference(in support: URL = .applicationSupportDirectory) -> NativeMode? {
+        guard let value = try? String(contentsOf: file(in: support), encoding: .utf8) else { return nil }
+        return NativeMode(rawValue: value)
     }
 
     var profile: String? {
@@ -93,7 +97,8 @@ struct NativeLaunch: Sendable {
     var ready: Bool { resolvedRuntime != nil }
     var steamOptions: String { "\"\(helper.path)\" global %command%" }
 
-    func environment(_ inherited: [String: String], steamID: String? = nil) -> [String: String] {
+    func environment(_ inherited: [String: String], steamID: String? = nil,
+                     notProtonNative: Bool = false) -> [String: String] {
         var env = inherited.filter { !$0.key.hasPrefix("FSR4_") }
         if let steamID {
             env["SteamAppId"] = steamID
@@ -106,8 +111,19 @@ struct NativeLaunch: Sendable {
             contents.appendingPathComponent("Frameworks/libMFXSwitchHost.dylib").path,
             contents.appendingPathComponent("Frameworks/libMFXSwitch.dylib").path,
             contents.appendingPathComponent("Resources/NativeRuntime/libfsr4hook.dylib").path]
-        let libraries = (env["DYLD_INSERT_LIBRARIES"] ?? "").split(separator: ":").map(String.init)
-        env["DYLD_INSERT_LIBRARIES"] = ([path] + libraries.filter { !ours.contains($0) }).joined(separator: ":")
+        // The runner merges Steam's overlay with its selected plugins for the game.
+        // DYLD_* on the runner itself would be stripped by the system shell.
+        // A saved plugin selection can survive a runner update that stops
+        // loading it. Supply our runtime once, keeping all other plugins.
+        if notProtonNative, let plugins = env["NOTPROTON_PLUGIN_LIBS"], let home = env["HOME"] {
+            let shared = URL(fileURLWithPath: home)
+                .appendingPathComponent("Library/Application Support/notproton/libMFXSwitchRuntime.dylib").path
+            env["NOTPROTON_PLUGIN_LIBS"] = plugins.split(separator: ":")
+                .filter { $0 != shared && !ours.contains(String($0)) }.joined(separator: ":")
+        }
+        let key = notProtonNative ? "STEAM_DYLD_INSERT_LIBRARIES" : "DYLD_INSERT_LIBRARIES"
+        let libraries = (env[key] ?? "").split(separator: ":").map(String.init)
+        env[key] = ([path] + libraries.filter { !ours.contains($0) }).joined(separator: ":")
         return env
     }
 }

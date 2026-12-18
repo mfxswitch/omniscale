@@ -98,8 +98,8 @@ final class InstallerModel {
             guard let self else { return }
             guard ok else { reportFailure(String(localized: "Installation failed")); return }
             let title = bottle.installed
-                ? String(localized: "MFXSwitch reinstalled in “\(bottle.name)”")
-                : String(localized: "MFXSwitch installed in “\(bottle.name)”")
+                ? String(localized: "OmniScale reinstalled in “\(bottle.name)”")
+                : String(localized: "OmniScale installed in “\(bottle.name)”")
             banner = Banner(style: .success, title: title,
                             message: String(localized: "Changes take effect the next time the bottle starts. If it’s running, quit all apps in the bottle before relaunching your game."))
         }
@@ -110,7 +110,7 @@ final class InstallerModel {
         runInstaller(String(localized: "Removing from “\(bottle.name)”"), bottle, .restore) { [weak self] ok in
             guard let self else { return }
             if ok {
-                self.banner = Banner(style: .success, title: String(localized: "MFXSwitch is removed from “\(bottle.name)”"),
+                self.banner = Banner(style: .success, title: String(localized: "OmniScale removed from “\(bottle.name)”"),
                                      message: String(localized: "The bottle uses CrossOver's own D3DMetal again from its next launch."))
             } else {
                 self.reportFailure(String(localized: "Removal failed"))
@@ -209,7 +209,7 @@ final class InstallerModel {
                     if error is FrameworkAccessError {
                         self.banner = Banner(style: .failure,
                             title: String(localized: "Can’t update CrossOver"),
-                            message: String(localized: "Quit CrossOver. In System Settings → Privacy & Security → App Management, allow FSR4Mac to update apps. Reopen FSR4Mac and try again. If it’s already allowed, check that you can write to the selected CrossOver app."),
+                            message: String(localized: "Quit CrossOver. In System Settings → Privacy & Security → App Management, allow OmniScale to update apps. Reopen OmniScale and try again. If it’s already allowed, check that you can write to the selected CrossOver app."),
                             showAppManagement: true)
                     } else {
                         completion(false)

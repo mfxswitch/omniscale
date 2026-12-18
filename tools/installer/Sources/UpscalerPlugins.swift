@@ -2,14 +2,16 @@ import Foundation
 import Observation
 
 /// The manager reads metadata through the same validator as the provider.
-/// Only the game process loads approved executable code.
+/// Only games and the separate benchmark helper load approved plugin code.
 struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     struct Weight: Decodable, Sendable {
         let modelID: String
         let sha256: String
         let filename: String
+        var words: String { filename.split(separator: "-").prefix(3).joined(separator: "-") }
         let bytes: Int
         let name: String?
+        let available: Bool?
     }
 
     let id: String
@@ -17,6 +19,7 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     let name: String
     let version: String?
     let sha256: String
+    let experimental: Bool?
     let bundled: Bool?
     let overridesBundle: Bool?
     let adHoc: Bool?
@@ -27,6 +30,27 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     let weights: [Weight]?
     let missing: [String]?
 
+    static let presetEID = "mfx.nvidia.dlss-sr.310.7.0.preset-e"
+
+    var isBenchmarkModel: Bool {
+        [.lite, .full, .liteRG, .fullRG].contains(mode) || modelID == Self.presetEID
+    }
+
+    static func recommendedModes(in installed: [UpscalerPlugin], hasNeuralAccelerators: Bool) -> [NativeMode] {
+        let fsr: [NativeMode] = hasNeuralAccelerators ? [.lite, .full] : []
+        return (fsr + [NativeMode.model(presetEID)]).filter { mode in
+            installed.contains { $0.mode == mode && $0.experimental != true }
+        }
+    }
+
+    static func modelName(_ id: String) -> String? {
+        switch id {
+        case "mfx.intel.xess.2.0.2.68", "x4r.xess.simd": "XeSS XMX"
+        default: nil
+        }
+    }
+
+    var displayName: String { Self.modelName(modelID) ?? name }
     var mode: NativeMode { .model(modelID) }
     var available: Bool { issue == nil }
     var status: String {
@@ -46,6 +70,29 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     }
 }
 
+struct WeightSet: Identifiable {
+    let id: String
+    let files: [UpscalerPlugin.Weight]
+    let plugins: [UpscalerPlugin]
+    var pluginNames: [String] { plugins.map(\.displayName).sorted() }
+    var noticeNames: [String] {
+        let missing = Set(files.filter { $0.available != true }.map(\.sha256))
+        return plugins.filter { plugin in
+            plugin.experimental != true && plugin.weights?.contains {
+                $0.modelID == id && missing.contains($0.sha256)
+            } == true
+        }.map(\.displayName).sorted()
+    }
+    var complete: Bool { files.allSatisfy { $0.available == true } }
+    var title: String {
+        switch id {
+        case "mfx.amd.fsr.4.1.1": "FSR 4 Full"
+        case "mfx.amd.fsr.4.1.2": "FSR 4 Lite"
+        default: UpscalerPlugin.modelName(id) ?? pluginNames.first ?? id
+        }
+    }
+}
+
 @MainActor @Observable
 final class UpscalerPlugins {
     struct Import: Identifiable {
@@ -55,7 +102,13 @@ final class UpscalerPlugins {
     }
 
     private(set) var installed: [UpscalerPlugin] = []
+    private(set) var hasInventory = false
+    private(set) var sets: [WeightSet] = []
+    var selectedSet: String?
+    private(set) var weightMessage: String?
+    private(set) var weightImportError: String?
     private(set) var busy = false
+    private(set) var writing = false
     private(set) var failure: String?
     var pending: Import?
     var showing = false
@@ -69,6 +122,19 @@ final class UpscalerPlugins {
 
     func plugin(for mode: NativeMode) -> UpscalerPlugin? {
         installed.first { $0.mode == mode }
+    }
+
+    func resolvedMode(for preference: NativeMode?) -> NativeMode {
+        let mode = preference ?? .lite
+        guard hasInventory else { return mode }
+        switch mode {
+        case .system, .v3, .v4, .bbr:
+            return mode
+        case .full, .lite, .fullRG, .liteRG, .plugin:
+            guard let item = plugin(for: mode), item.available,
+                  preference != nil || item.experimental != true else { return .system }
+            return mode
+        }
     }
 
     func refresh() {
@@ -110,9 +176,11 @@ final class UpscalerPlugins {
     private func change(_ arguments: [String]) {
         guard !busy else { return }
         busy = true
+        writing = true
         Task {
             defer { busy = false }
             let succeeded = await call(arguments) != nil
+            writing = false
             let operationError = failure
             // An archive may add some weights before hitting a conflict.
             if succeeded || arguments.first == "weights" {
@@ -122,14 +190,88 @@ final class UpscalerPlugins {
         }
     }
 
+    func clearWeightResult() {
+        weightMessage = nil
+        weightImportError = nil
+    }
+
+    func importFiles(_ urls: [URL], completion: (() -> Void)? = nil) {
+        let sources = urls.filter(\.isFileURL)
+        guard !busy, !sources.isEmpty else { return }
+        busy = true
+        writing = true
+        clearWeightResult()
+        Task {
+            var errors: [String] = []
+            for url in sources {
+                if await call(["weight-import", provider, url.path]) == nil, let failure {
+                    errors.append(url.lastPathComponent + " — " + failure)
+                }
+            }
+            writing = false
+            await reload()
+            if !errors.isEmpty { failure = errors.joined(separator: "\n") }
+            weightMessage = failure == nil ? String(localized: "Weights imported.") : nil
+            // App activation can refresh the inventory as the results window opens.
+            weightImportError = failure
+            busy = false
+            completion?()
+        }
+    }
+
+    func exportAllWeights(to destination: URL) {
+        guard !busy else { return }
+        busy = true
+        writing = true
+        failure = nil
+        clearWeightResult()
+        Task {
+            defer { busy = false; writing = false }
+            let success = await Task.detached(priority: .userInitiated) { [tool, provider] in
+                let fm = FileManager.default
+                let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                do {
+                    try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                    defer { try? fm.removeItem(at: folder) }
+                    guard runCommand(tool, ["weight-export", provider, folder.path]).ok else { return false }
+                    let archive = try Data(contentsOf: folder.appendingPathComponent("set.zip"), options: .mappedIfSafe)
+                    try archive.write(to: destination, options: .atomic)
+                    return true
+                } catch { return false }
+            }.value
+            if success { weightMessage = String(localized: "Weight set exported.") }
+            else { failure = String(localized: "Couldn’t export the weight set. Check the files and destination.") }
+        }
+    }
+
+    private struct Inventory: Decodable {
+        let plugins: [UpscalerPlugin]
+        let weights: [UpscalerPlugin.Weight]
+    }
+
     private func reload() async {
-        guard let data = await call(["list", provider]) else {
+        guard let data = await call(["weight-list", provider]) else {
+            hasInventory = false
+            sets = []
             installed = []
             return
         }
         do {
-            installed = try JSONDecoder().decode([UpscalerPlugin].self, from: data)
+            let inventory = try JSONDecoder().decode(Inventory.self, from: data)
+            installed = inventory.plugins
+            hasInventory = true
+            sets = Dictionary(grouping: inventory.weights, by: \.modelID).map { model, files in
+                let users = installed.filter { plugin in
+                    plugin.weights?.contains { $0.modelID == model } == true
+                }
+                return WeightSet(id: model, files: files, plugins: users)
+            }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            if !sets.contains(where: { $0.id == selectedSet }) {
+                selectedSet = sets.first(where: { !$0.complete })?.id ?? sets.first?.id
+            }
         } catch {
+            hasInventory = false
+            sets = []
             installed = []
             failure = String(localized: "Unable to read installed upscaler plugins.")
         }
@@ -142,6 +284,8 @@ final class UpscalerPlugins {
         }.value
         if result.ok { return Data(result.output.utf8) }
         switch result.output.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "dll":
+            failure = String(localized: "No matching weight set found. Check the DLL name and version.")
         case "weight":
             failure = String(localized: "No missing weight matched. Check the file size and SHA-256, or choose a weight set with files named by digest.")
         case "weightStore":
@@ -153,7 +297,7 @@ final class UpscalerPlugins {
         case "duplicate", "identity":
             failure = String(localized: "Another plugin uses this model or plugin ID. Remove it before installing this one.")
         case "permissions", "locked":
-            failure = String(localized: "Can’t update plugins. Check that the FSR4Mac installer has run and that your account can write to the plugin folder.")
+            failure = String(localized: "Can’t update plugins. Check that the OmniScale installer has run and that your account can write to the plugin folder.")
         case "catalog":
             failure = String(localized: "Unable to read installed upscaler plugins.")
         default:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install the MFXSwitch launcher or run the source-only FSR reference tests.
 
-Ordinary installs use the same Swift bottle tool as FSR4Mac. Explicit model
+Ordinary installs use the same Swift bottle tool as OmniScale. Explicit model
 experiments and --no-bottle retain the local developer build workflow.
 """
 import argparse
@@ -557,7 +557,7 @@ def require_writable(directory: Path):
         raise SystemExit(
             f"cannot write {directory}: {error}\n"
             "macOS may be blocking changes to CrossOver.app (App Management). "
-            "Allow Terminal or FSR4Mac in System Settings > Privacy & Security > "
+            "Allow Terminal or OmniScale in System Settings > Privacy & Security > "
             "App Management, quit CrossOver, and try again.") from error
     finally:
         remove_file(probe)

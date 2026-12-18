@@ -50,8 +50,10 @@ enum NativeGames {
 
     // Steam records per-game tool overrides in the client config, including
     // games installed on other volumes. A Mac bundle can outlive a depot switch.
-    static func compatibilityIDs(_ steam: URL) -> Set<String>? {
-        compatibilityTools(steam).map { Set($0.keys) }
+    // NotProton's Native (with plugins) keeps the Mac depot.
+    static func isNative(_ id: String, tools: [String: String]?) -> Bool {
+        guard let tools else { return false }
+        return tools[id] == nil || tools[id] == "np-native"
     }
 
     static func compatibilityTools(_ steam: URL) -> [String: String]? {
@@ -117,23 +119,12 @@ enum NativeGames {
     static func notProtonGames(_ steam: URL = steam, scanForDLSS: Bool = true) -> [NotProtonGame] {
         guard let tools = compatibilityTools(steam) else { return [] }
         var seen = Set<String>()
-        var builtIn = [String: Bool]()
         return installations(steam).compactMap { id, file, install -> NotProtonGame? in
             guard let tool = tools[id], isNotProtonTool(tool),
                   id != "0", FileManager.default.fileExists(atPath: install.path),
                   seen.insert(id).inserted else { return nil }
-            if builtIn[tool] == nil {
-                let runner = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
-                    .appendingPathComponent(tool).appendingPathComponent("run")
-                // v1 runners use the same function name but load the old provider directly.
-                let script = tool.contains("/") ? nil : try? String(contentsOf: runner, encoding: .utf8)
-                builtIn[tool] = script?.contains("np_mfxswitch()") == true &&
-                    script?.contains("libMFXSwitchRuntime.dylib") == true ||
-                    script?.contains("libMFXSwitchHost.dylib") == true
-            }
             return NotProtonGame(id: id, name: fields(file, "name").first ?? install.lastPathComponent,
-                                 installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install),
-                                 builtInMFXSwitch: builtIn[tool] == true)
+                                 installation: install, dlssDetected: scanForDLSS && detectsDLSS(in: install))
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -181,7 +172,7 @@ enum NativeGames {
 
     static func scan(roots: [URL] = standard, steamRoot: URL = steam, added: [String] = [], folders: [String] = []) -> [NativeGame] {
         let steamGames = steamApps(steamRoot)
-        let excluded = compatibilityIDs(steamRoot)
+        let tools = compatibilityTools(steamRoot)
         let manual = Set(added.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() })
         let folderApps = Set(folders.flatMap { apps(in: URL(fileURLWithPath: $0), depth: 2) }
             .map { $0.resolvingSymlinksInPath() })
@@ -196,7 +187,7 @@ enum NativeGames {
             else { return nil }
             let category = bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String ?? ""
             let steamID = steamGames[app]
-            if let steamID, excluded?.contains(steamID) != false { return nil }
+            if let steamID, !isNative(steamID, tools: tools) { return nil }
             let known = steamID != nil || manual.contains(app) || category.hasSuffix("-games") || category == "public.app-category.games"
             if !known && !folderApps.contains(app) {
                 // Uncategorized games may still import the framework in their Mach-O load commands.

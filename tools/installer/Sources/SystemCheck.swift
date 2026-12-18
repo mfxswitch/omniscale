@@ -179,6 +179,18 @@ enum Chip {
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 
+    static func benchmarkHeights(for chip: String) -> [Int] {
+        // MacBook Neo uses an A-series processor. Keep base M models distinct from Pro/Max.
+        if chip.hasPrefix("Apple A") || ["Apple M1", "Apple M2", "Apple M3"].contains(chip) {
+            return [900, 1080]
+        }
+        if let match = chip.wholeMatch(of: /Apple M([0-9]+) (Pro|Max|Ultra)/),
+           let generation = Int(match.1), generation >= 5 {
+            return [1080, 1440, 2160]
+        }
+        return [1080, 1440]
+    }
+
     /// Apple GPU family 10 (M5 and newer) runs FSR's INT8 network natively.
     static let hasNeuralAccelerators: Bool = {
         guard let device = MTLCreateSystemDefaultDevice(),

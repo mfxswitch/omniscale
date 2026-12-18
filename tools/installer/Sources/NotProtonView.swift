@@ -9,6 +9,7 @@ final class NotProtonController {
     var supported = false
     var state = NotProtonPlugin.State.absent
     private(set) var needsLegacyRemoval = false
+    private var attemptedLegacyCleanup = false
     var busy = false
     var error: String?
 
@@ -37,6 +38,16 @@ final class NotProtonController {
             let runner = try? String(contentsOf: tool.appendingPathComponent("run"), encoding: .utf8)
             return runner?.contains("NOTPROTON_PLUGIN_LIBS") == true
         }
+    }
+
+    func finishedScan() {
+        guard !busy else { return }
+        refresh()
+        guard needsLegacyRemoval, !attemptedLegacyCleanup,
+              !CommandLine.arguments.contains("--snapshot"),
+              plugin.canRetireLegacy else { return }
+        attemptedLegacyCleanup = true
+        change(.removeLegacy)
     }
 
     @discardableResult
@@ -86,11 +97,6 @@ final class NotProtonController {
                     library.refreshConfirmations()
                 }
                 refresh()
-                // The installation controls may disappear on success, including inside Setup.
-                let alert = NSAlert()
-                alert.messageText = String(localized: "Restart Steam")
-                alert.informativeText = String(localized: "Quit Steam completely, then reopen it to apply the NotProton plugin changes.")
-                alert.runModal()
             } catch let failure {
                 refresh()
                 error = failure.localizedDescription
@@ -110,39 +116,28 @@ struct NotProtonSection: View {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                        Text("FSR4Mac didn’t detect DLSS Super Resolution. You can continue setup, but upscaling requires a DLSS option in the game’s graphics settings.")
+                        Text("OmniScale didn’t detect DLSS Super Resolution. You can continue setup, but upscaling requires a DLSS option in the game’s graphics settings.")
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             if !plugin.ready(game) {
                 Section("NotProton") {
-                    if plugin.supported && plugin.state == .absent {
-                        Text("Install the shared MFXSwitch plugin once, then enable it for each game in Steam.")
-                    }
                     installationControls
                 }
             }
-            if (game.builtInMFXSwitch || plugin.supported) && plugin.state != .conflict {
-                Section("Enable MFXSwitch in Steam") {
-                    if !game.builtInMFXSwitch {
-                        Text("If you just changed the plugin, restart Steam before continuing.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            if plugin.supported && plugin.state != .conflict {
+                Section("Enable the plugin in Steam") {
                     step(1, Text("In your Steam Library, right-click \(game.name) and choose **Properties**."))
                     step(2, Text("Select **Compatibility** and scroll all the way to the bottom."))
-                    if game.builtInMFXSwitch {
-                        step(3, Text("Leave **Use the default MFXSwitch provider** enabled. Turn off any separate provider plugin."))
-                    } else {
-                        step(3, Text("Under **MFXSwitch (FSR4)**, turn on **Use default provider**."))
-                    }
-                    Text("To use FSR4Mac, select MFXSwitch → Make Default in the app menu.")
+                    step(3, Text("Under **OmniScale MFXSwitch Plugin**, turn on **Use default provider**."))
+                    Text("To use OmniScale, select Game Integration → Make Default in the app menu.")
                 }
             }
             if plugin.ready(game), let error = plugin.error {
                 Text(error).foregroundStyle(.red)
             }
-        } else if plugin.state == .conflict || (plugin.state == .repair && plugin.supported) {
+        } else if plugin.state == .conflict || (plugin.supported && (plugin.state == .absent || plugin.state == .repair)) {
             Section("NotProton") {
                 installationControls
             }
@@ -177,23 +172,29 @@ struct NotProtonSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { files in
                 let names = files.keys.map(\.lastPathComponent).sorted().joined(separator: ", ")
-                Text("FSR4Mac will back up \(names) in the same folder and install the included MFXSwitch plugin for all NotProton games.")
+                Text("OmniScale will back up \(names) in the same folder and install the plugin for all NotProton games.")
             }
             if plugin.replacement == nil {
                 Text("Existing plugin files are unmanaged. No files were changed.")
             }
-        } else if plugin.needsLegacyRemoval && (game?.builtInMFXSwitch == true ||
-            (!plugin.library.notProtonGames.isEmpty && plugin.library.notProtonGames.allSatisfy(\.builtInMFXSwitch))) {
-            Button("Remove Legacy Plugin") { plugin.change(.removeLegacy) }.disabled(plugin.busy)
         } else if !plugin.supported {
             Text("Install NotProton 1.3 or later to use the plugin.")
             Link("Get NotProton", destination: URL(string: "https://github.com/NotProtonNot/NotProton/releases")!)
         } else if plugin.supported {
             HStack {
-                if plugin.state == .repair {
-                    Text("NotProton plugin needs an update")
-                } else {
-                    Text("MFXSwitch plugin")
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if plugin.state == .repair {
+                            Text("The OmniScale plugin needs an update")
+                        } else {
+                            Text("The OmniScale plugin is not installed")
+                            Text("After installation, enable it for each game in Steam under Properties → Compatibility.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
                 }
                 Spacer()
                 if plugin.busy { ProgressView().controlSize(.small) }

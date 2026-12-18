@@ -9,7 +9,7 @@ let provider = MFXSwitch(support: home.appendingPathComponent("Library/Applicati
 let mode = NativeMode(rawValue: CommandLine.arguments[3])!
 precondition(URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path, "Home mismatch: \(NSHomeDirectory()) vs \(home.path)")
 precondition(getenv("FSR4_ROOT") == nil)
-try provider.registerAtLaunch()
+try provider.registerOnInstall()
 let lib = provider.selection.appendingPathComponent("lib/libMFXSwitchRuntime.dylib")
 precondition(lib.resolvingSymlinksInPath() == root.deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("Frameworks/libMFXSwitchRuntime.dylib").resolvingSymlinksInPath())

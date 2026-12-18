@@ -6,9 +6,8 @@ struct NotProtonGame: Identifiable, Sendable, Equatable {
     let name: String
     let installation: URL
     var dlssDetected = false
-    var builtInMFXSwitch = false
     func ready(supported: Bool, state: NotProtonPlugin.State) -> Bool {
-        builtInMFXSwitch ? state == .absent || state == .installed : supported && state == .installed
+        supported && state == .installed
     }
 
     var launchURL: URL? {
@@ -35,15 +34,16 @@ struct NotProtonPlugin: Sendable {
     private var marker: URL { root.appendingPathComponent(".fsr4-managed") }
     private var owned: Bool {
         (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false &&
-        (try? String(contentsOf: marker, encoding: .utf8)) == "org.fsr4mac.notproton.v1"
+        regularFile(marker) == Data("org.fsr4mac.notproton.v1".utf8)
     }
 
     private static let prefix = "# MFXSwitch NotProton plugin v"
-    private static let version = 7
-    private static func header(group: String) -> String {
+    private static let version = 8
+    private static let displayName = "OmniScale MFXSwitch Plugin"
+    private static func header(group: String, name: String = "MFXSwitch") -> String {
         """
         [NOTPROTON_MFXSWITCH_DEFAULT]
-        name = MFXSwitch
+        name = \(name)
         label = Use default provider
         description = Load the default MFXSwitch provider for MetalFX.
         group = \(group)
@@ -78,10 +78,12 @@ struct NotProtonPlugin: Sendable {
     // Bind the shared descriptor to its own copy of the launcher. Moving or
     // replacing a manager must not break games or claim an unrelated dylib.
     private static func configuration(_ digest: String, version: Int = Self.version, path: String = Self.runtimePath) -> Data {
-        Data("""
+        let legacyGroup = version == 2 ? "MFXSwitch" : "MFXSwitch (FSR4)"
+        let descriptor = version < 8 ? header(group: legacyGroup) : header(group: displayName, name: displayName)
+        return Data("""
         \(prefix)\(version)
         # SHA256 \(digest)
-        \(header(group: version == 2 ? "MFXSwitch" : "MFXSwitch (FSR4)"))
+        \(descriptor)
         requires = \(path)
         env = MFXSWITCH_NOTPROTON=1
 
@@ -167,16 +169,24 @@ struct NotProtonPlugin: Sendable {
         (2..<Self.version).contains { data.starts(with: "\(Self.prefix)\($0)\n".utf8) }
     }
 
-    var state: State {
-        let legacy = legacyState
-        guard legacy != .conflict else { return .conflict }
-        guard exists(config) else { return exists(runtime) ? .conflict : legacy }
+    private var sharedState: State {
+        guard exists(config) else { return exists(runtime) ? .conflict : .absent }
         guard let data = regularFile(config) else { return .conflict }
         if Self.descriptorOnly.contains(data) || compatible(data, previous: true) { return exists(runtime) ? .conflict : .repair }
         guard compatible(data) else { return .conflict }
         if needsRuntimeUpdate(data) { return .repair }
-        return legacy == .repair || !exists(runtime) ? .repair : .installed
+        return exists(runtime) ? .installed : .repair
     }
+
+    var state: State {
+        let legacy = legacyState
+        guard legacy != .conflict else { return .conflict }
+        let shared = sharedState
+        return legacy == .repair && shared != .conflict ? .repair : shared
+    }
+
+    // Only retire the private plugin once its replacement is installed.
+    var canRetireLegacy: Bool { needsLegacyRemoval && sharedState == .installed }
 
     var conflictLocation: URL {
         if exists(root) && !owned { return root }

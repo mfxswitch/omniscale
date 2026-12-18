@@ -18,8 +18,8 @@ The first command builds the static runtime, provider support archive and modele
 
 ## Bundled models
 
-This checkout builds independently of any model implementation. [FSR4Mac](https://github.com/pikandchute/fsr4-native-macos) pins this source and builds the Runtime Bundled SDK, its provider and the iOS library it registers for IPA builders. Model sources, resources and redistribution choices live there.
+This checkout builds independently of any model implementation. [OmniScale](https://github.com/mfxswitch/omniscale) pins this source and builds the Runtime Bundled SDK, its provider and the iOS library it registers for IPA builders. Model sources, resources and redistribution choices live there.
 
 For source integrations, include `runtime.mk` for the modeless libraries. The build helper in `tools/mfxsdk.py` accepts additional model sources and compiler flags. The model adapter defines `const MFXSwitchProviderAPI *mfxswitchBundledProvider()` and returns the bundled catalog or `nullptr` if resources are missing. This is a build-time interface. Games use the public runtime header.
 
-Extracted from [FSR4Mac v5.0 Beta 1](https://github.com/pikandchute/fsr4-native-macos/tree/669969064ae077645799088449487193f3d76fa2).
+Extracted from [FSR4Mac v5.0 Beta 1](https://github.com/mfxswitch/omniscale/tree/669969064ae077645799088449487193f3d76fa2).

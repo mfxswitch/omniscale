@@ -1,5 +1,15 @@
 # Releases
 
+## v5.0 (2026-12-17)
+
+- Rename FSR4Mac to OmniScale and update the app and menu bar icons. Offer to migrate native Steam launch options with a backup and a restore command in the app menu.
+- Bundle four FSR 4 plugins with Full and Lite weights, plus DLSS 3 Preset E, experimental DLSS 4 Preset K and experimental XeSS XMX with user-imported weights.
+- Add plugin management, DLL and weight-set import, and backups of all verified weights.
+- Benchmark installed upscalers without running a game.
+- Show game activity and setup notices above the game list. Switch unavailable selections to system MetalFX.
+- Use a package installer and machine-wide MFXSwitch registry. Refresh NotProton and CrossOver integrations.
+- [Upgrade instructions and compatibility](docs/releases/v5.0.md)
+
 ## v5.0 Beta 2 (2026-12-16)
 
 - Link shared model weights to verified files inside FSR4Mac for sandboxed games.

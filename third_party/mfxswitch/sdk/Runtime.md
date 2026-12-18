@@ -6,9 +6,9 @@ SDK version 2.0.0 uses provider ABI 3 and static runtime ABI 4. Use matching hea
 
 ## Before building
 
-To test with a provider on macOS, install and run [FSR4Mac](https://github.com/pikandchute/fsr4-native-macos) (v5 or later) or another compatible MFXSwitch provider before building your game or launcher.
+To test with a provider on macOS, install and run [OmniScale](https://github.com/mfxswitch/omniscale) (v5 or later) or another compatible MFXSwitch provider before building your game or launcher.
 
-For FSR4Mac, run the macOS installer and open the app from **Applications** once as an administrator to register the provider. Choose **MFXSwitch → Make Default** if prompted. You can then quit FSR4Mac.
+For OmniScale, run the macOS installer and open the app from **Applications** once as an administrator to register the provider. Choose **MFXSwitch → Make Default** if prompted. You can then quit OmniScale.
 
 Without a provider, macOS uses system MetalFX. Skip this step for iOS.
 

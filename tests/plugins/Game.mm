@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #import <MetalFX/MetalFX.h>
+#import "../../hook/fsr4_temporal.h"
 #include "MFXSwitchRuntime.h"
 #include "../../tools/bench/bench_gpu.h"
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
@@ -42,7 +43,7 @@ int main(int argc, char **argv) {
             td.storageMode = MTLStorageModePrivate;
             td.usage = scaler.outputTextureUsage | MTLTextureUsageShaderRead;
             auto output = [device newTextureWithDescriptor:td];
-            auto draw = [&](bool reset = false) {
+            auto render = [&](id<MTLFXTemporalScaler> scaler, bool reset) {
                 scaler.inputContentWidth = 1280; scaler.inputContentHeight = 720;
                 scaler.colorTexture = in.color; scaler.depthTexture = in.depth;
                 scaler.motionTexture = in.motion; scaler.outputTexture = output;
@@ -53,12 +54,30 @@ int main(int argc, char **argv) {
                 commit_timed(cb);
                 return readback(queue,output,8,true);
             };
+            auto draw = [&](bool reset = false) { return render(scaler, reset); };
             auto initial = draw(true);
             require(MFXSwitchSelectModel("system"), "system selection");
             auto system = draw(empty);
             if (empty) {
                 require(system == initial, "empty provider must use system MetalFX");
                 puts("Empty plugin catalog matched system MetalFX");
+                const char *home = getenv("FSR4_TEST_HOME");
+                require(home && [NSHomeDirectory() isEqualToString:@(home)], "expected isolated test home");
+                NSString *path = [@(home) stringByAppendingPathComponent:
+                    @"Library/Application Support/fsr4-native-macos/override-mode"];
+                for (NSString *variant in @[@"V3", @"V4", @"BBR"]) {
+                    auto reference = fsr4_temporal(variant, device, d);
+                    if (!reference) continue;
+                    auto expected = render(reference, true);
+                    require([variant writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil],
+                            "write test mode");
+                    usleep(300000);
+                    require(draw(true) == system, "explicit system selection must ignore manager");
+                    require(MFXSwitchSelectModel(nullptr), "follow provider");
+                    require(draw(true) == expected, "managed MetalFX output mismatch");
+                    printf("Empty plugin catalog matched MetalFX %s\n", variant.UTF8String);
+                    require(MFXSwitchSelectModel("system"), "restore system selection");
+                }
                 return 0;
             }
             require(system != initial, "initial model fell back to system");

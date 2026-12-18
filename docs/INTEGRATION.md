@@ -2,7 +2,7 @@
 
 [MFXSwitch](../third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use the Mac’s default MetalFX provider.
 On macOS, a separately installed provider lets developers support models whose weights they
-can’t redistribute. FSR4Mac registers as a provider when opened.
+can’t redistribute. The OmniScale installer registers the provider and selects it if no default exists.
 
 ## Mac launchers
 
@@ -36,7 +36,13 @@ Review [provider trust](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#prov
 
 ## Mac renderers
 
-Choose the game product from the local Swift package or link
+For a personal build, install and open OmniScale, then link
+`macOS/MFXSwitchRuntime.framework` from its registered provider directory directly
+into the game executable with **Do Not Embed**. If OmniScale is the default,
+the framework search path is `/Library/Application Support/MFXSwitch/default/macOS`.
+This static runtime loads the selected provider at launch and requires no model resources.
+
+For a standalone SDK build, choose the game product from the local Swift package or link
 `MFXSwitchRuntime.xcframework` directly into the game executable with **Do Not Embed**.
 For manual integration with bundled models, copy the Mac framework’s
 `Resources/MFXSwitch.bundle` into the game’s resources. SwiftPM handles this automatically.

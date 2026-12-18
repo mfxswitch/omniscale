@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// FSR4Mac supplies the model table. The provider runtime supplies activation.
+// OmniScale supplies the model table. The provider runtime supplies activation.
 #include "../../third_party/mfxswitch/src/runtime/ABI3Layout.h"
 #include "FSR4Plugins.h"
 #include <cstring>
@@ -40,7 +40,11 @@ const MFXSwitchProviderModel *catalogModel(uint32_t index) {
 uint32_t defaultModel() {
     int profile = fsr4_provider_mode();
     if (profile >= pluginProfile) return profile - pluginProfile;
-    if (profile > 0) {
+    // ModeUnmanaged means no saved selection. Explicit Lite still uses profile 5.
+    if (profile == 0) {
+        for (uint32_t i = 0; i < catalog->size(); ++i)
+            if (!(*catalog)[i].experimental && !strcmp(catalogModel(i)->identifier, "mfx.amd.fsr.4.1.2")) return i;
+    } else if (profile > 0) {
         for (uint32_t i = 0; i < catalog->size(); ++i)
             if (activityProfile(catalogModel(i)->identifier) == profile) return i;
     }

@@ -8,7 +8,7 @@ Players can install a **provider** once on their Mac and use new models across c
 
 ## How it works
 
-A **manager** such as FSR4Mac registers a **provider** for all accounts on this Mac. A provider can handle temporal upscaling, frame generation or both.
+A **manager** such as OmniScale registers a **provider** for all accounts on this Mac. A provider can handle temporal upscaling, frame generation or both.
 
 The **MFXSwitch Runtime** connects a game to the player’s chosen provider. The provider installs the MetalFX hooks unless the runtime bundles models. Developers can link the runtime into a game or recompilation using the **Runtime SDK**. For an existing MetalFX game, a **launcher** can inject the provider directly, use a small loader to find the default provider, or supply a runtime with bundled models. The game’s security settings must allow injection.
 

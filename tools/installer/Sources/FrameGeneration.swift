@@ -3,6 +3,14 @@ import SwiftUI
 private enum FrameMode: String {
     case metalfx, anr, anr3x
 
+    var detail: Text {
+        switch self {
+        case .metalfx: Text("MetalFX frame interpolation")
+        case .anr: Text("One generated frame")
+        case .anr3x: Text("Two generated frames")
+        }
+    }
+
     var title: Text {
         switch self {
         case .metalfx: Text("Use system default")
@@ -20,7 +28,7 @@ struct FrameGenerationPicker: View {
     let overrides: MFXSwitchController
     @Binding var showSetup: Bool
     let busy: Bool
-    @State private var importing = false
+    private var importing: Bool { overrides.importingANR }
     @State private var failure: String?
     private let settings = Payload.installRoot.appendingPathComponent("dist/crossover/fg-settings.conf")
 
@@ -56,22 +64,16 @@ struct FrameGenerationPicker: View {
     }
 
     private var picker: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Frame Generation").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            SelectorHeading(title: Text("Frame Generation"), symbol: "square.stack.3d.forward.dottedline")
             Button { expanded.toggle() } label: {
-                HStack {
-                    mode.title.lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
+                SelectorValue(title: mode.title, detail: mode.detail)
             }
             .buttonStyle(.bordered)
             .accessibilityLabel("Frame Generation")
             .accessibilityValue(mode.title)
         }
-        .frame(width: 212, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .popover(isPresented: $expanded, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach([FrameMode.metalfx, .anr, .anr3x], id: \.self) { option in
@@ -82,7 +84,10 @@ struct FrameGenerationPicker: View {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
                                 .opacity(mode == option ? 1 : 0).accessibilityHidden(true)
-                            option.title
+                            VStack(alignment: .leading, spacing: 2) {
+                                option.title
+                                option.detail.font(.caption).foregroundStyle(.secondary)
+                            }
                             Spacer()
                         }
                         .padding(8)
@@ -137,11 +142,11 @@ struct FrameGenerationPicker: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         guard panel.runModal() == .OK, let source = panel.url else { return }
-        importing = true
+        overrides.importingANR = true
         failure = nil
         let destination = overrides.provider.anrDirectory
         Task {
-            defer { importing = false; refresh() }
+            defer { overrides.importingANR = false; refresh() }
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try ANRRuntime.install(from: source, into: destination)

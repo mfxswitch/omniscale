@@ -1,13 +1,13 @@
 # FSR4 вместо DLSS в CrossOver
 
-[Установка через FSR4Mac](GUIDE.md) · [Утилита для Терминала](../tools/crossover/INSTALL.md)
+[Установка через OmniScale](GUIDE.md) · [Утилита для Терминала](../tools/crossover/INSTALL.md)
 
 Установщик подключает `libMFXSwitchRuntimeOptIn.dylib` к D3DMetal.
 В выбранной бутылке он задаёт `MFXSWITCH_ENABLED=1` и `D3DM_ENABLE_METALFX=1`.
-При запуске игры библиотека загружает провайдер MFXSwitch по умолчанию.
+При запуске игры библиотека загружает выбранное приложение для масштабирования.
 
 Ниже описана экспериментальная сборка с собственным хуком из исходников
-(`install --profile …`). Перед её использованием удалите интеграцию MFXSwitch
+(`install --profile …`). Перед её использованием удалите интеграцию OmniScale
 из этой копии CrossOver.
 
 ## Почему не `DYLD_INSERT_LIBRARIES`
@@ -55,7 +55,7 @@ Wine в CrossOver — x86_64 под Rosetta, с hardened runtime. Флага `al
 
 Запись в `CrossOver.app` на macOS 26 может требовать разрешения **App
 Management**. Установщик проверяет запись до долгой сборки и при отказе
-просит разрешить Терминал (или **FSR4Mac**) в
+просит разрешить Терминал (или **OmniScale**) в
 **Системные настройки → Конфиденциальность и безопасность → App Management**.
 
 Установщик читает `BottlePath` из `CrossOver.conf` и `CX_BOTTLE_PATH`,

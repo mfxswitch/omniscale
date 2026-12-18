@@ -1,22 +1,24 @@
-# FSR4Mac
+# OmniScale for Mac
 
-Use AMD FSR 4 on your Mac even when the game only offers MetalFX or DLSS. Choose **Full** for
-image quality or **Lite** for speed. Set up each game once, then just launch it from Steam or
-CrossOver.
+**AI upscaling and frame generation for Mac**
 
-FSR4Mac is a fork of [fsr4-mac](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos).
-Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Apple Silicon with Metal.
+Choose an upscaler for Apple Silicon games that use MetalFX Temporal, including Windows games that translate DLSS to MetalFX. Compare GPU time, switch models during play and check which upscaler is active.
 
-**[Download v5.0 Beta 2](https://github.com/pikandchute/fsr4-native-macos/releases/tag/v5.0-beta.2)** · [Upgrade to the beta](docs/releases/v5.0-beta.2.md#upgrading) · [Set up a game](docs/PLAY.md)
+**Apple Silicon · macOS 26 or later**
 
-For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4-native-macos/releases/tag/crossover-v4.8.3).
+OmniScale (formerly FSR4Mac) is a fork of [fsr4-mac](https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos). Thanks to UzenUPoZiTiV4ik and the upstream contributors for bringing FSR 4 to Apple Silicon with Metal.
 
-**Apple Silicon · macOS 26 or later.** The published beta includes FSR 4. This branch supports [bundled and manually installed upscaler plugins](docs/UPSCALER_PLUGINS.md).
+**[Download OmniScale](https://github.com/mfxswitch/omniscale/releases/latest)** · [Set up a game](docs/PLAY.md) · [Release history](CHANGELOG.md)
 
-<p align="center">
-  <img src="docs/images/fsr4mac.png" width="520" alt="FSR4Mac showing active FSR 4 Full upscaling and ANR 2× frame generation in Clair Obscur: Expedition 33"><br>
-  <em>Simulated game activity and performance data.</em>
-</p>
+Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you used FSR4Mac with a native Mac game on Steam, quit Steam and choose **Update Launch Options…** above the game list in OmniScale. See the [Steam upgrade guide](docs/PLAY.md#steam-games) for custom commands and backup restoration.
+
+## Choosing an upscaler
+
+**FSR 4 Full and Lite** include their weights and are ready to use after setup. Both have Reduced Grid variants.
+
+For **DLSS 3 Preset E**, drag a compatible `nvngx_dlss.dll` or a saved weight set onto the OmniScale window.
+
+**DLSS 4 Preset K** and **XeSS XMX** are experimental. Import their weights from a compatible `nvngx_dlss.dll` or `libxess.dll`, respectively. [Learn more about plugins and weights](docs/UPSCALER_PLUGINS.md)
 
 ## Which games work?
 
@@ -28,33 +30,28 @@ For the stable release, see [FSR4Mac v4.8.3](https://github.com/pikandchute/fsr4
 
 ## What you can do
 
-- **Set up and launch games with FSR 4 enabled.** Launch native Mac games directly from
-  FSR4Mac or configure games you play through Steam or CrossOver.
-- **Compare upscalers in the same scene.** Switch between FSR 4 Full, Lite, their Reduced Grid
-  variants and the system default without restarting the game.
-- **Monitor upscaling.** See whether FSR4Mac has loaded into the game and whether upscaling is
-  active. Compare input and output resolution, FPS and the GPU time spent upscaling each
-  frame.
-- **Try experimental frame generation.** [ANR](tools/anr/README.md) offers 2× and 3× modes in
-  games that use MetalFX frame interpolation. It requires a separate build.
+- **Set up and launch games.** Launch native Mac games directly from OmniScale or configure games you play through Steam or CrossOver.
+
+- **Compare upscalers.** Choose [Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
+
+- **Monitor upscaling.** See whether OmniScale has loaded into the game and whether upscaling is active. Compare input and output resolution, FPS and the GPU time spent upscaling each frame.
+
+- **Try experimental frame generation.** [ANR](tools/anr/README.md) offers 2× and 3× modes in games that use MetalFX frame interpolation. It requires a separate build.
 
 ## For developers
 
-[MFXSwitch v2](third_party/mfxswitch/docs/MFXSWITCH.md) lets games and launchers use FSR4Mac or another
-provider through MetalFX. See the [architecture diagrams](third_party/mfxswitch/docs/MFXSWITCH_ARCHITECTURE.md)
-to compare integration options. The Runtime Bundled SDK includes Full and Full RG
-for games and launchers. It defaults to Full RG without a provider. Lite and Lite RG are available through FSR4Mac’s macOS provider and the iOS library included in the app.
+OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a standard that promotes interoperability between upscalers, frame generators, games, recompilations, launchers and system-wide managers like OmniScale. See the [architecture diagrams](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_ARCHITECTURE.md) to compare integration options.
 
-- **Games and recompilations** — Link the [Runtime SDK](third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md) and
-  call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime
-  can load the player’s default provider. On iOS, the app uses its bundled models.
-- **Mac launchers** — [Inject the runtime](third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md) at launch.
-  The runtime loads the provider inside the game process.
-- **Providers** — Use the [Provider SDK](third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) to implement
-  upscaling, denoising or frame generation.
+- **Games and recompilations** — Link the [Runtime SDK](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime can load the player’s default provider. On iOS, the app uses its bundled models.
 
-[Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](third_party/mfxswitch/docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
+- **Mac launchers** — [Inject the runtime](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_LAUNCHER.md) at launch. The runtime loads the provider inside the game process.
+
+- **Providers** — Use the [Provider SDK](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PROVIDER.md) to implement upscaling, denoising or frame generation.
+
+[Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
 
 ## Credits
+
+The macOS app bundles four [FSR 4 plugins](https://github.com/pikandchute/fsr4-mfxplugin), [DLSS3 Preset E](https://github.com/mfxswitch/dlss3-mfxplugin), DLSS 4 Preset K and XeSS XMX. See `Contents/Resources/MFXSwitch/Notices` in the app for model provenance, licenses and the macOS Preset E source archive.
 
 The Lossy network follows the numerical policy of the [FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides) (`dll-2026-10-07`), implemented independently from MIT sources. [Model sources](third_party/fsr411/README.md) · [Quality improvements](docs/FSR411_QUALITY_UPDATE.md)

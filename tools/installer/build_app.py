@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Build FSR4Mac with a prebuilt CrossOver installer and shared Mac runtime."""
+"""Build OmniScale with a prebuilt CrossOver installer and shared Mac runtime."""
 
 from __future__ import annotations
 import argparse
+import hashlib
+import zipfile
 import json
 import plistlib
 import os
@@ -19,10 +21,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "crossover"))
 sys.path.insert(0, str(ROOT / "tools" / "native"))
+sys.path.insert(0, str(ROOT / "third_party/mfxswitch/tools"))
+import mfxsdk  # noqa: E402
 from model_notices import write_notices  # noqa: E402
 import package_release  # noqa: E402
 
-APP_NAME = "FSR4Mac"
+APP_NAME = "OmniScale"
 BUNDLE_ID = "org.fsr4mac.installer"
 MIN_MACOS = "26.0"
 REGISTERED_LIBRARIES = {
@@ -45,7 +49,7 @@ def build_crossover(resources: Path, scratch: Path):
          "-framework", "AppKit", "-o", icon])
     iconset = scratch / "AppIcon.iconset"
     iconset.mkdir()
-    run([icon, iconset])
+    run([icon, iconset, resources])
     write_icon(iconset, resources / "AppIcon.icns")
     probe = tools / "dlopen_test"
     run(["xcrun", "clang", "-arch", "x86_64", ROOT / "tools/crossover/dlopen_test.c", "-o", probe])
@@ -106,7 +110,7 @@ def info_plist(version: str, name: str = APP_NAME) -> str:
   <key>LSMinimumSystemVersion</key><string>{MIN_MACOS}</string>
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>MIT License. AMD FSR is a trademark of AMD.</string>
+  <key>NSHumanReadableCopyright</key><string>See MFXSwitch/Notices in the app resources for licenses and credits.</string>
 </dict></plist>
 """
 
@@ -198,6 +202,9 @@ def provider_id(*, release: bool):
     base = os.environ.get("MFXSWITCH_PROVIDER_ID")
     if base is None and "GITHUB_REPOSITORY" not in os.environ:
         base = local_provider_id()
+        if base is None and not release:
+            # Keep an existing developer installation across repository renames.
+            base = git_value("config", "--local", "--get", "omniscale.localProviderBase")
     # GH_REPO is an explicit publication target, including when cross-publishing in CI.
     destination = os.environ.get("GH_REPO") if release else None
     if destination is not None:
@@ -254,9 +261,12 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
 def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
     frameworks = resources.parent / "Frameworks"
     frameworks.mkdir(exist_ok=True)
-    run(["make", "mfxswitch-launcher", "mfxswitch-provider"], cwd=ROOT)
+    run(["make", "mfxswitch-runtime", "mfxswitch-launcher", "mfxswitch-provider"], cwd=ROOT)
     provider = resources / "MFXSwitch"
     provider.mkdir()
+    # Use the same modeless static archive and versioned layout as the Runtime SDK.
+    archive = mfxsdk.static_framework(provider / "macOS", ios=False, provider_header=True)
+    mfxsdk.copy(ROOT / "build/MFXSwitchRuntime/lib/libMFXSwitchRuntime.a", archive)
     (runtime / "iOS").rename(provider / "iOS")
     shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", provider / "anr_helpers.metal")
     (provider / "lib").mkdir()
@@ -266,6 +276,7 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
     write_notices(provider / "Notices", include_lite=True)
     # Keep the original initializer files available to the manager independently
     # of the generated GPU graph layout and the iOS package.
+    shutil.copyfile(ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json", provider / "WeightCatalog.json")
     weights = resources / "SharedWeights"
     weights.mkdir()
     catalog = json.loads((provider / "Notices/mfxswitch_weights.json").read_text())
@@ -282,9 +293,17 @@ def package_anr(resources: Path):
     shutil.copyfile(ROOT / "tools/anr/README.md", resources / "ANR-README.txt")
 
 
+def build_benchmark(output: Path):
+    run(["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", "arm64",
+         f"-mmacosx-version-min={MIN_MACOS}", "-framework", "Foundation", "-framework", "Metal",
+         "-framework", "MetalFX", "-framework", "Security", ROOT / "src/provider/PluginCatalog.mm",
+         ROOT / "src/provider/FSR4Plugins.mm", HERE / "Benchmark.mm", "-o", output])
+
+
 def build_helpers(contents: Path):
     helper = contents / "Helpers" / "FSR4Steam"
     helper.parent.mkdir()
+    build_benchmark(helper.parent / "UpscalerBenchmark")
     run(["xcrun", "clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", "arm64",
          f"-mmacosx-version-min={MIN_MACOS}", "-framework", "Foundation", "-framework", "Metal",
          "-framework", "Security", ROOT / "src/provider/PluginCatalog.mm", HERE / "UpscalerTool.mm",
@@ -306,6 +325,34 @@ def build_sdk_resources(runtime: Path):
          "--presets", "normal", "ultraperformance", "--variants", *variants])
 
 
+PRESET_E = "mfx.nvidia.dlss-sr.310.7.0.preset-e"
+PRESET_K = "mfx.nvidia.dlss-sr.310.8.0.preset-k"
+XESS = "mfx.intel.xess.2.0.2.68"
+EXPERIMENTAL_MODELS = {PRESET_K, XESS}
+PLUGIN_NOTICES = ("PresetK-LICENSE", "PresetK-THIRD_PARTY_NOTICES.md", "X4R-LICENSE", "X4R-THIRD_PARTY.md")
+RELEASE_MODELS = {FSR_FULL: FSR_FULL, FSR_LITE: FSR_LITE, "fsr.4.1.1.rg": FSR_FULL,
+                  "fsr.4.1.2.rg": FSR_LITE, PRESET_E: PRESET_E, PRESET_K: PRESET_K, XESS: XESS}
+
+
+def validate_release_models(rows):
+    if len(rows) != len(RELEASE_MODELS) or {r["modelID"] for r in rows} != RELEASE_MODELS.keys():
+        raise ValueError("Expected Full, Lite, both RG plugins, DLSS 3 Preset E, DLSS 4 Preset K and XeSS XMX")
+
+
+def package_preset_source(directory, notices, rows):
+    validate_release_models(rows)
+    name = "PresetE-source.zip"
+    hashes = json.loads((directory / "PresetE.json").read_text())
+    digest = next(r["sha256"] for r in rows if r["modelID"] == PRESET_E)
+    if (hashes["PresetE.mfxplugin/Contents/MacOS/PresetE"] != digest or
+            hashes[name] != hashlib.sha256((directory / name).read_bytes()).hexdigest()):
+        raise ValueError("Restage Preset E and its matching source with stage_plugins.py")
+    shutil.copyfile(directory / name, notices / name)
+    with zipfile.ZipFile(notices / name) as archive:
+        for file in ("LICENSE", "NOTICE"):
+            (notices / f"PresetE-{file}.txt").write_bytes(archive.read(file))
+
+
 def bundle_plugins(contents: Path, directory: Path, *, release: bool):
     """Seal the selected builds into the app, independently of the machine's plugin store."""
     helper = contents / "Helpers/UpscalerTool"
@@ -319,6 +366,8 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
         if source.is_symlink():
             raise ValueError(f"Expected a plugin bundle at {source}")
         info = json.loads(subprocess.check_output([helper, "inspect", source.resolve()]))
+        if release and info["experimental"] != (info["modelID"] in EXPERIMENTAL_MODELS):
+            raise ValueError(f"Unexpected experimental flag in {source}")
         row = {key: info[key] for key in ("id", "modelID", "sha256")}
         if any(row[key] == prior[key] for prior in rows for key in row):
             raise ValueError(f"Duplicate plugin, model or binary in {source}")
@@ -326,8 +375,11 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
         shutil.copytree(source, target, symlinks=True)
         run(["codesign", "--verify", "--strict", "--all-architectures", target])
         rows.append(row)
-    if release and not any(row["modelID"] == FSR_LITE for row in rows):
-        raise ValueError("The release needs the default FSR Lite plugin")
+    if release:
+        notices = destination.parent / "Notices"
+        package_preset_source(directory, notices, rows)
+        for name in PLUGIN_NOTICES:
+            shutil.copyfile(directory / name, notices / name)
     (destination / "active.json").write_text(json.dumps({"version": 1, "plugins": rows}, indent=2) + "\n")
 
 
@@ -348,6 +400,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
     (app / "Contents" / "Info.plist").write_text(info_plist(version, manifest["name"]))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
+    shutil.copyfile(HERE / "Resources/DLLCatalog.json", resources / "DLLCatalog.json")
     build_helpers(app / "Contents")
     with tempfile.TemporaryDirectory() as scratch:
         build_crossover(resources, Path(scratch))
@@ -357,6 +410,8 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
         run([sys.executable, ROOT / "tools/native/build_ios.py", runtime / "iOS",
              "--runtime", runtime, "--include-lite"])
         package_mfxswitch(resources, runtime, manifest)
+    if release and plugins is None:
+        raise ValueError("Release plugins are required")
     if plugins is not None:
         bundle_plugins(app / "Contents", plugins, release=release)
     package_anr(resources)
@@ -366,9 +421,27 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
     return app
 
 
+def build_registry_tool(app: Path, scripts: Path):
+    if app.name not in ("OmniScale.app", "OmniScale Local.app"):
+        raise ValueError("Unexpected registry installation destination")
+    provider = app / "Contents/Resources/MFXSwitch"
+    identifier = json.loads((provider / "manifest.json").read_text())["id"]
+    if len(identifier) > 255 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)+", identifier):
+        raise ValueError("Invalid registry provider ID")
+    config = scripts.parent / "InstalledProvider.swift"
+    config.write_text(f'''import Foundation
+let installedID = "{identifier}"
+let installedRuntime = URL(fileURLWithPath: "/Applications/{app.name}/Contents/Resources/MFXSwitch")
+let installedTool = MFXSwitch.registryTool(for: "{app.stem}")
+''')
+    run(["xcrun", "swiftc", "-O", "-swift-version", "6", "-target", f"arm64-apple-macos{MIN_MACOS}",
+         HERE / "Sources/MFXSwitch.swift", HERE / "Sources/NativeLaunch.swift", config,
+         HERE / "Registry/main.swift", "-o", scripts / "registry-tool"])
+
+
 def build_pkg(app: Path, version: str, out: Path) -> Path:
     suffix = "" if app.stem == APP_NAME else "-Local"
-    package = out / f"FSR4-Installer-{version}{suffix}.pkg"
+    package = out / f"OmniScale-Installer-{version}{suffix}.pkg"
     identifier = "org.fsr4mac.installer.pkg" + (".local" if suffix else "")
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
@@ -377,6 +450,8 @@ def build_pkg(app: Path, version: str, out: Path) -> Path:
         payload.mkdir()
         scripts.mkdir()
         shutil.copy2(HERE / "preinstall", scripts / "preinstall")
+        shutil.copy2(HERE / "postinstall", scripts / "postinstall")
+        build_registry_tool(app, scripts)
         run(["ditto", app, payload / app.name])
         # pkgbuild maps payload ownership to root. Generated model files can
         # arrive as 0600, so set read/traverse access on the staged copy only.
@@ -404,7 +479,7 @@ def main():
     p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", default=str(ROOT / "dist" / "local"))
     p.add_argument("--plugins", type=Path, help="Directory of .mfxplugin bundles to include")
-    p.add_argument("--pkg", action="store_true", help="also build FSR4-Installer-<version>-Local.pkg")
+    p.add_argument("--pkg", action="store_true", help="also build OmniScale-Installer-<version>-Local.pkg")
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)

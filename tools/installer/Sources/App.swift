@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 @main
-struct FSR4MacApp: App {
+struct OmniScaleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
     @State private var showANRSetup = false
@@ -14,6 +14,9 @@ struct FSR4MacApp: App {
 
     var body: some Scene {
         let _ = delegate.openLauncher = openWindow
+        let _ = delegate.hasPendingChanges = { [model, plugin] in
+            model.activity != nil || plugin.busy || plugin.library.upscalers.writing
+        }
         Window(AppInstallation.appName, id: "main") {
             ContentView(model: model, activity: delegate.activity, overrides: overrides, showANRSetup: $showANRSetup, plugin: plugin)
                 .onChange(of: delegate.activity.hosts.map(\.session), initial: true) {
@@ -26,7 +29,7 @@ struct FSR4MacApp: App {
                     Button("Uninstall", role: .destructive) { plugin.change(.remove) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This removes the plugin for all NotProton games and providers. Your games and NotProton will stay installed.")
+                    Text("This removes the plugin for all NotProton games. Your games and NotProton will stay installed.")
                 }
                 .frame(minWidth: 600, minHeight: 560)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -46,19 +49,34 @@ struct FSR4MacApp: App {
                     set: { delegate.login.setEnabled($0) }
                 ))
                 Divider()
-                Button("Upscaler Plugins…") {
+                Button("Manage Upscaler Plugins…") {
                     delegate.openLauncher?(id: "main")
                     plugin.library.upscalers.showing = true
                 }
+                Button("Manage Weights…") { delegate.openLauncher?(id: "weights") }
+                Button("Benchmark Upscalers…") { delegate.openLauncher?(id: "benchmark") }
                 Button("Copy Steam Launch Option") { plugin.library.copySteamOption() }
                     .disabled(!plugin.library.launch.ready)
+                if !plugin.library.steamBackups.isEmpty {
+                    Menu("Restore Steam Launch Options") {
+                        ForEach(plugin.library.steamBackups) { backup in
+                            Button("Steam account \(backup.account) · \(backup.date.formatted(date: .abbreviated, time: .standard))…") {
+                                plugin.library.reviewSteamOptions(account: backup.account, restore: backup)
+                            }
+                        }
+                        Divider()
+                        Button("Show Backups in Finder") {
+                            NSWorkspace.shared.open(plugin.library.steamMigration.backups)
+                        }
+                    }
+                }
                 Button("Uninstall NotProton Plugin…") {
                     delegate.openLauncher?(id: "main")
                     confirmUninstall = true
                 }
                 .disabled(!plugin.canUninstall || plugin.busy || model.busy)
                 Divider()
-                Menu("MFXSwitch") {
+                Menu("Game Integration") {
                     if overrides.isDefault {
                         Text("\(AppInstallation.appName) Is the Default")
                     } else {
@@ -70,8 +88,8 @@ struct FSR4MacApp: App {
                         }
                         .disabled(!overrides.canMakeDefault)
                     }
-                    Button("Unregister from MFXSwitch") {
-                        overrides.perform { try overrides.provider.unregister() }
+                    Button("Unregister OmniScale") {
+                        overrides.unregister()
                     }
                     .disabled(overrides.registration != .ours || !overrides.canManageRegistry)
                 }
@@ -82,9 +100,21 @@ struct FSR4MacApp: App {
                 .disabled(showANRSetup || model.busy)
             }
             CommandGroup(replacing: .help) {
-                Link(String(localized: "FSR4Mac Guide"), destination: ContentView.guideURL)
+                Link(String(localized: "OmniScale Guide"), destination: ContentView.guideURL)
             }
         }
+        Window("Upscaler Benchmark", id: "benchmark") {
+            BenchmarkView(plugins: plugin.library.upscalers)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .windowResizability(.contentSize)
+        Window("Weight Manager", id: "weights") {
+            WeightManager(plugins: plugin.library.upscalers)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 820, height: 520)
     }
 }
 
@@ -129,6 +159,7 @@ final class ActivityMonitor {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var openLauncher: OpenWindowAction?
+    var hasPendingChanges: () -> Bool = { false }
     let login = LoginItem()
     let overrides = MFXSwitchController()
     let activity = ActivityMonitor()
@@ -189,13 +220,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.setAccessibilityLabel(summary.isEmpty ? AppInstallation.appName : AppInstallation.appName + ". " + summary)
     }
 
+    @objc private func dialogBecameKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window.isSheet || window === NSApp.modalWindow,
+              !(window is NSSavePanel) else { return }
+        window.preventsApplicationTerminationWhenModal = false
+    }
+
+    // Let Quit finish automatically once an in-flight installation or file write completes.
+    private var quitPending = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard hasPendingChanges() || overrides.importingANR else { return .terminateNow }
+        // Keep the normal event loop running so main-actor completion handlers
+        // can finish even while the sheet is open.
+        if !quitPending {
+            quitPending = true
+            finishQuitWhenIdle()
+        }
+        return .terminateCancel
+    }
+
+    private func finishQuitWhenIdle() {
+        let pending = withObservationTracking {
+            hasPendingChanges() || overrides.importingANR
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.finishQuitWhenIdle() }
+        }
+        if !pending {
+            quitPending = false
+            NSApp.terminate(nil)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         login.refresh()
-        overrides.syncRegistration()
+        overrides.refresh()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -205,7 +268,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = Self.menuBarIcon()
+        let icon = NSImage(named: "ControllerTemplate") ?? NSImage(systemSymbolName: "gamecontroller", accessibilityDescription: nil)
+        icon?.isTemplate = true
+        item.button?.image = icon
         if let button = item.button {
             // Keep the glyph a template so the system can adapt it to the wallpaper.
             let dot = StatusDot()
@@ -217,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 dot.widthAnchor.constraint(equalToConstant: 6),
                 dot.heightAnchor.constraint(equalToConstant: 6),
                 dot.centerXAnchor.constraint(equalTo: button.centerXAnchor, constant: 8),
-                dot.centerYAnchor.constraint(equalTo: button.centerYAnchor, constant: button.isFlipped ? 5 : -5)
+                dot.centerYAnchor.constraint(equalTo: button.centerYAnchor, constant: button.isFlipped ? -5 : 5)
             ])
             statusDot = dot
         }
@@ -225,31 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(showLauncher)
         statusItem = item
         updateIndicator()
-    }
-
-    private static func menuBarIcon() -> NSImage {
-        // Center the visible glyphs, excluding the font's ascent and descent padding.
-        let size = NSSize(width: 20, height: 20)
-        let image = NSImage(size: size, flipped: false) { _ in
-            NSColor.black.setFill()
-            for (text, bottom, height) in [("FSR", 11.0, 8.0), ("4", 0.0, 10.0)] {
-                let font = NSFont.systemFont(ofSize: 32, weight: .heavy)
-                let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
-                let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-                let scale = min(size.width / bounds.width, height / bounds.height)
-                guard let context = NSGraphicsContext.current?.cgContext else { return false }
-                context.saveGState()
-                context.translateBy(x: size.width / 2, y: bottom + height / 2)
-                context.scaleBy(x: scale, y: scale)
-                context.textMatrix = .identity
-                context.textPosition = CGPoint(x: -bounds.midX, y: -bounds.midY)
-                CTLineDraw(line, context)
-                context.restoreGState()
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
     }
 
     @objc private func showLauncher() {
@@ -260,6 +300,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `--snapshot <png>`: render the window once the checks finish, then quit
     /// (README screenshots).
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NotificationCenter.default.addObserver(self, selector: #selector(dialogBecameKey(_:)),
+                                               name: NSWindow.didBecomeKeyNotification, object: nil)
         let arguments = CommandLine.arguments
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.eventID == kAEOpenApplication &&
@@ -347,8 +389,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 @Observable
 final class MFXSwitchController {
+    var importingANR = false
     let provider = MFXSwitch(support: .applicationSupportDirectory,
-        runtime: Bundle.main.resourceURL!.appendingPathComponent("MFXSwitch"))
+        runtime: MFXSwitch.bundledRuntime(in: Bundle.main.bundleURL))
     private(set) var registration = MFXSwitch.Entry.missing
     private(set) var current = MFXSwitch.Entry.missing
     private(set) var failure: String?
@@ -363,7 +406,9 @@ final class MFXSwitchController {
     }
     var isDefault: Bool { current == .ours && registration == .ours }
     var canManageRegistry: Bool {
-        FileManager.default.isWritableFile(atPath: provider.directory.path)
+        let tool = MFXSwitch.registryTool(for: AppInstallation.appName)
+        return provider.registryProtected && MFXSwitch.protectedItem(tool, type: S_IFREG) &&
+            provider.runtime.path == "/Applications/\(AppInstallation.appName).app/Contents/Resources/MFXSwitch"
     }
     var canMakeDefault: Bool {
         started && canManageRegistry && !conflict && current != .blocked && !isDefault
@@ -373,20 +418,12 @@ final class MFXSwitchController {
         guard !started else { return }
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
-        guard canManageRegistry else {
-            refresh()
-            return
+        refresh()
+        #if !MFXSWITCH_TEST_EMPTY_WEIGHTS
+        if FileManager.default.isWritableFile(atPath: provider.directory.appendingPathComponent("weights/sha256").path) {
+            perform { try provider.installSharedWeights() }
         }
-        perform {
-            try provider.registerAtLaunch()
-            try provider.installSharedWeights()
-        }
-    }
-
-    func syncRegistration() {
-        guard started, canManageRegistry, !CommandLine.arguments.contains("--snapshot"), provider.registration == .ours
-        else { refresh(); return }
-        perform { try provider.register() }
+        #endif
     }
 
     func refresh() {
@@ -406,10 +443,29 @@ final class MFXSwitchController {
             pending = path
             return
         }
-        perform {
-            if registration == .missing { try provider.register() }
-            try provider.makeDefault(replacing: approved)
+        authorize(select: true, previous: approved)
+    }
+
+    func unregister() {
+        authorize(select: false, previous: nil)
+    }
+
+    // Execute only the installed root-owned command. No untrusted path is
+    // interpolated into AppleScript or the shell, even for a foreign default.
+    private func authorize(select: Bool, previous: String?) {
+        guard canManageRegistry else { refresh(); return }
+        let tool = MFXSwitch.registryTool(for: AppInstallation.appName)
+        let token = previous.map { Data($0.utf8).base64EncodedString() } ?? "-"
+        let action = select ? "select " + token : "unregister"
+        let source = "do shell script \"'\(tool.path)' \(action)\" with administrator privileges"
+        var error: NSDictionary?
+        failure = nil
+        if NSAppleScript(source: source)?.executeAndReturnError(&error) == nil,
+           (error?["NSAppleScriptErrorNumber"] as? Int) != -128 {
+            failure = error?["NSAppleScriptErrorMessage"] as? String ??
+                String(localized: "Couldn’t update game integration. Run the OmniScale installer again.")
         }
+        refresh()
     }
 
     func reveal() {

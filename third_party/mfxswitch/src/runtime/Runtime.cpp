@@ -76,6 +76,10 @@ bool snapshot(T &out, const T *in, size_t required, std::initializer_list<size_t
     return true;
 }
 
+bool hasTemporalCallbacks(const Provider *api) {
+    return api && api->defaultModel && api->encode && api->releaseState;
+}
+
 std::unique_ptr<Provider> readProvider(const MFXSwitchProviderAPI *api) {
     auto p = std::make_unique<Provider>();
     if (!snapshot<MFXSwitchProviderAPI>(*p, api, MFXSWITCH_FIELD_END(MFXSwitchProviderAPI, releaseState),
@@ -101,8 +105,8 @@ std::unique_ptr<Provider> readProvider(const MFXSwitchProviderAPI *api) {
             !p->dn.encode || !p->dn.releaseState) return nullptr;
         p->denoising = &p->dn;
     }
-    if (!p->modelCount && !p->interpolation && !p->denoising) return nullptr;
-    if (p->modelCount && (!p->getModel || !p->defaultModel || !p->encode || !p->releaseState)) return nullptr;
+    if (!p->modelCount && !p->interpolation && !p->denoising && !hasTemporalCallbacks(p.get())) return nullptr;
+    if (p->modelCount && (!p->getModel || !hasTemporalCallbacks(p.get()))) return nullptr;
     std::set<std::string_view> ids;
     for (uint32_t i = 0; i < p->modelCount; ++i) {
         MFXSwitchProviderModel m{};
@@ -246,8 +250,14 @@ bool MFXSwitchSelectModelEx(MFXSwitchSource source, const char *identifier) {
     if (!identifier || !strcmp(identifier, "system")) {
         if (source != MFXSwitchSourceAutomatic) return false;
         if (!identifier) {
-            auto api = h.external && h.external->modelCount ? h.external.get() : h.bundled.get();
-            if (api && api->modelCount) next = {api, UINT32_MAX};
+            // Preserve the bundled default when only it has listed models.
+            // With no listed models a manager can still route private modes.
+            for (auto api : {h.external.get(), h.bundled.get()}) {
+                if (hasTemporalCallbacks(api) && (api->modelCount || h.catalog.empty())) {
+                    next = {api, UINT32_MAX};
+                    break;
+                }
+            }
         } else identifier = "system";
     } else {
         for (uint32_t i = 0; i < MFXSwitchGetModelCountEx(source); ++i) {

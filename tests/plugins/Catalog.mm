@@ -23,9 +23,17 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *) { ret
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        assert(argc == 2);
+        assert(argc == 2 || argc == 3);
         auto p = mfxswitch_get_provider(MFXSWITCH_PROVIDER_ABI, argv[1]);
         assert(p && !p->getModel(p->modelCount));
+        if (argc == 3) {
+            assert(p->modelCount == 1);
+            mode = 0;
+            assert(p->defaultModel() == (!strcmp(argv[2], "experimental") ? MFXSWITCH_MANAGED_MODEL : 0));
+            mode = 5;
+            assert(p->defaultModel() == 0);
+            return 0;
+        }
         assert(p->defaultModel() == MFXSWITCH_MANAGED_MODEL);
         assert(!dlsym(RTLD_DEFAULT, "mfxswitch_get_upscaler"));
         mode = fsr4_plugin_mode("missing");

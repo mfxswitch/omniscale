@@ -8,7 +8,7 @@ import shutil
 
 
 def package_resources(runtime, dest, *, include_lite=False):
-    """Only the iOS package embedded in FSR4Mac opts into Lite assets."""
+    """Only the iOS package embedded in OmniScale opts into Lite assets."""
     graphs, models, shaders = (dest / name for name in ("Graphs", "Models", "Shaders"))
     for folder in (graphs, models, shaders):
         folder.mkdir(parents=True)
@@ -81,6 +81,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--runtime", type=Path, help="Include iOS resources from a prepared installer runtime")
-    parser.add_argument("--include-lite", action="store_true", help="Include Lite for the FSR4Mac app only")
+    parser.add_argument("--include-lite", action="store_true", help="Include Lite for the OmniScale app only")
     args = parser.parse_args()
     build(args.output.resolve(), args.runtime, include_lite=args.include_lite)

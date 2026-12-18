@@ -30,7 +30,7 @@ struct Instance {
 };
 }
 
-std::vector<Implementation> load(const char *directory) {
+std::vector<Implementation> load(const char *directory, const char *digest) {
     std::vector<Implementation> result;
     @autoreleasepool {
         // Foundation may shorten /private/var to /var at standalone startup.
@@ -39,6 +39,7 @@ std::vector<Implementation> load(const char *directory) {
         char root[PATH_MAX];
         if (!realpath(directory, root)) return result;
         for (NSDictionary *row in catalog(@(root))) @autoreleasepool {
+            if (digest && ![row[@"sha256"] isEqual:@(digest)]) continue;
             Candidate candidate = inspect(row[@"path"], row);
             if (!candidate.ready()) continue;
             // Only an approved version with a valid seal and all weights can reach dlopen.
@@ -60,7 +61,7 @@ std::vector<Implementation> load(const char *directory) {
             }
             // MetalFX objects can outlive static destructors. Pin this handle and its
             // immutable context, including verified weight bytes, until process exit.
-            result.push_back({&instance->model, api});
+            result.push_back({&instance->model, api, bool([candidate.info[@"experimental"] boolValue])});
             instance.release();
         }
     }

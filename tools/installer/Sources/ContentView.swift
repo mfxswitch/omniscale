@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var model: InstallerModel
     let activity: ActivityMonitor
@@ -14,12 +15,7 @@ struct ContentView: View {
     @State private var confirmRunning: Bottle?
     @State private var confirmRemove: Bottle?
 
-    static var guideURL: URL {
-        let russian = Locale.preferredLanguages.first?.hasPrefix("ru") == true
-        return URL(string: russian
-            ? "https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos/blob/main/docs/GUIDE.md"
-            : "https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos#readme")!
-    }
+    static let guideURL = URL(string: "https://github.com/mfxswitch/omniscale/blob/main/docs/PLAY.md")!
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,12 +33,36 @@ struct ContentView: View {
             }
             Divider()
             Form {
+                ForEach(library.steamUpdates) { plan in
+                    HStack {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Some Steam games are still using FSR4Mac. Update them to use OmniScale?")
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if library.steamUpdates.count > 1 {
+                                    Text("Steam account \(plan.account)").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: { Image(systemName: "exclamationmark.triangle") }
+                        Spacer()
+                        Button("Update Launch Options…") { library.reviewSteamOptions(account: plan.account) }
+                            .disabled(!library.launch.ready)
+                    }
+                }
                 NotProtonSection(plugin: plugin)
-                HookActivitySection(activity: activity)
-                if overrides.canMakeDefault {
-                    Section("MFXSwitch") {
+                if let bottle = model.bottles.first(where: \.needsRuntimeUpdate) {
+                    HStack {
+                        Label("Update OmniScale support for CrossOver", systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button("Setup") { openSetup(.bottle(bottle)) }
+                    }
+                }
+                if !overrides.canManageRegistry {
+                    Text("Run the OmniScale installer to finish setting up game integration.")
+                } else if overrides.canMakeDefault {
+                    Section("Game Integration") {
                         HStack(spacing: 12) {
-                            Text("Make \(AppInstallation.appName) your default MFXSwitch provider?")
+                            Text("Use \(AppInstallation.appName) by default for compatible games on this Mac?")
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             Button("Make Default") { overrides.makeDefault() }
@@ -50,23 +70,37 @@ struct ContentView: View {
                         }
                     }
                 } else if overrides.conflict {
-                    Section("MFXSwitch") {
-                        Text("Another entry uses the FSR4Mac provider ID. Check the registration in Finder.")
+                    Section("Game Integration") {
+                        Text("Another app is registered as OmniScale. Check its location in Finder.")
                         Button("Show in Finder") { overrides.reveal() }
                     }
                 } else if overrides.current == .blocked {
                     Text("The default path is occupied by a file or folder. It will be left alone.")
                 }
                 if let failure = overrides.failure { Text(failure).foregroundStyle(.red) }
+                ForEach(library.upscalers.sets.filter { !$0.noticeNames.isEmpty }) { set in
+                    HStack {
+                        Label("Missing weights for \(set.noticeNames.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Manage Weights…") {
+                            library.upscalers.selectedSet = set.id
+                            openWindow(id: "weights")
+                        }
+                    }
+                }
                 librarySection
             }
             .formStyle(.grouped)
         }
-        .alert("Make \(AppInstallation.appName) your default MFXSwitch provider?", isPresented: Binding(get: { overrides.pending != nil }, set: { if !$0 { overrides.pending = nil } }), presenting: overrides.pending) { path in
+        .modifier(WeightDropTarget(plugins: library.upscalers) {
+            openWindow(id: "weights")
+        })
+        .alert("Use \(AppInstallation.appName) by default for compatible games on this Mac?", isPresented: Binding(get: { overrides.pending != nil }, set: { if !$0 { overrides.pending = nil } }), presenting: overrides.pending) { path in
             Button("Make Default") { overrides.makeDefault(replacing: path) }
             Button("Cancel", role: .cancel) {}
         } message: { path in
-            Text("Replace the current default (\(path)) for compatible apps? The previous provider will stay installed.")
+            Text("This replaces the current default (\(path)) for all users. The other app will stay installed.")
         }
         .sheet(isPresented: Binding(get: { library.upscalers.showing },
                                      set: { library.upscalers.showing = $0 })) {
@@ -84,62 +118,75 @@ struct ContentView: View {
                 setupSheet(item)
             }
         }
-        .onChange(of: library.scanning) { if !plugin.busy { plugin.refresh() } }
+        .onChange(of: unavailablePreference, initial: true) { _, previous in
+            // Do not overwrite a newer selection made while discovery was running.
+            guard let previous, NativeMode.preference() == previous,
+                  !CommandLine.arguments.contains("--snapshot") else { return }
+            selectMode(.system)
+        }
+        .onChange(of: library.scanning) { _, scanning in
+            if !scanning { plugin.finishedScan() }
+        }
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("org.fsr4mac.settingsChanged"))) { _ in
-            library.mode = .saved()
+            library.preference = .preference()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            library.mode = .saved()
+            library.refreshSteamOptions()
+            library.preference = .preference()
             if !library.upscalers.showing { library.upscalers.refresh() }
             if !plugin.busy { plugin.refresh() }
         }
-        .task { library.upscalers.refresh(); plugin.refresh(); library.refresh(); model.refresh(); await library.probeModes() }
+        .task { library.refreshSteamOptions(); library.upscalers.refresh(); plugin.refresh(); library.refresh(); model.refresh(); await library.probeModes() }
     }
 
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 56, height: 56)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: AppInstallation.appName)
-                    .font(.title2.bold())
-                Text("AMD FSR 4 upscaling on Apple Silicon")
-                    .foregroundStyle(.secondary)
-                Text(chipLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
+        VStack(spacing: 16) {
+            HStack(alignment: .top, spacing: 20) {
                 modePicker
                 FrameGenerationPicker(overrides: overrides, showSetup: $showANRSetup, busy: model.busy || plugin.busy)
             }
+            GameActivityStatus(activity: activity)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .frame(maxWidth: 580)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 30)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .background {
+            LinearGradient(colors: [Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.065),
+                                    Color.primary.opacity(0.015)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .overlay(alignment: .topTrailing) {
+            if let version = model.payload?.version {
+                Text(verbatim: version)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                    .padding(.trailing, 10)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var unavailablePreference: NativeMode? {
+        guard let preference = library.preference, preference != library.mode else { return nil }
+        return preference
+    }
+
+    private func selectMode(_ mode: NativeMode) {
+        overrides.perform {
+            try overrides.provider.setMode(mode)
+            library.preference = mode
+            library.notice = nil
+        }
     }
 
     private var modePicker: some View {
-        UpscalerPicker(library: library) { mode in
-            overrides.perform {
-                try overrides.provider.setMode(mode)
-                library.mode = mode
-                library.notice = nil
-            }
-        }
-        .disabled(model.busy || plugin.busy)
-    }
-
-    private var chipLine: String {
-        let version = model.payload?.version ?? "—"
-        let backend = Chip.hasNeuralAccelerators
-            ? String(localized: "native INT8 on the neural accelerators")
-            : String(localized: "half-matrix INT8 backend")
-        return "\(version) · \(Chip.name) · \(backend)"
+        UpscalerPicker(library: library, select: selectMode)
+            .disabled(model.busy || plugin.busy)
     }
 
     // MARK: Games and bottles
@@ -201,12 +248,7 @@ struct ContentView: View {
                     .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
             }
         } header: {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Games and bottles")
-                Text("In the game’s graphics settings, select **MetalFX Temporal** for native Mac games or **DLSS Super Resolution** for Windows games. Your compatibility tool must translate DLSS to MetalFX.")
-                    .font(.callout).fontWeight(.regular).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Games and bottles")
         }
     }
 
@@ -278,7 +320,7 @@ struct ContentView: View {
                         Text("CrossOver bottle")
                         fieldSeparator
                         Text(status(of: bottle))
-                            .foregroundStyle(bottle.installed ? (bottle.usesMFXSwitch ? Color.green : .orange) : .secondary)
+                            .foregroundStyle(bottle.installed ? (bottle.runtimeCurrent ? Color.green : .orange) : .secondary)
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
@@ -358,11 +400,11 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     if selected.installed {
-                                        StatusIcon(ok: selected.usesMFXSwitch)
+                                        StatusIcon(ok: selected.runtimeCurrent)
                                     }
                                     Text(status(of: selected)).font(.headline)
                                 }
-                                Text("Games use the default MFXSwitch provider when available. Otherwise, they use system MetalFX.")
+                                Text("Enable DLSS Super Resolution in the game to use your selected upscaler.")
                                     .foregroundStyle(.secondary)
                             }
                             actionRow(for: selected)
@@ -400,7 +442,7 @@ struct ContentView: View {
             Text("Quit the game and close its bottle first: a bottle reads its settings only when it starts.")
         }
         .alert(item: $confirmRemove) { bottle in
-            Alert(title: Text("Remove MFXSwitch from “\(bottle.name)”?"),
+            Alert(title: Text("Remove OmniScale from “\(bottle.name)”?"),
                   message: Text("The bottle goes back to CrossOver's own D3DMetal. Games and saves are not touched."),
                   primaryButton: .destructive(Text("Remove")) { model.restore(bottle) },
                   secondaryButton: .cancel())
@@ -441,8 +483,9 @@ struct ContentView: View {
     // MARK: Bottles
 
     private func status(of bottle: Bottle) -> String {
-        guard bottle.installed else { return String(localized: "MFXSwitch not installed") }
-        return bottle.usesMFXSwitch ? String(localized: "MFXSwitch installed") :
+        guard bottle.installed else { return String(localized: "OmniScale not installed") }
+        if bottle.needsRuntimeUpdate { return String(localized: "CrossOver integration needs an update") }
+        return bottle.usesMFXSwitch ? String(localized: "OmniScale installed") :
             String(localized: "Legacy FSR 4 installation · Upgrade available")
     }
 
@@ -470,10 +513,13 @@ struct ContentView: View {
                     Button("Remove…", role: .destructive) { confirmRemove = bottle }
                 }
                 Group {
-                    if bottle.installed && bottle.usesMFXSwitch {
+                    if bottle.needsRuntimeUpdate {
+                        Button("Update Integration") { startInstall() }
+                            .buttonStyle(.borderedProminent)
+                    } else if bottle.installed && bottle.usesMFXSwitch {
                         Button("Reinstall") { startInstall() }
                     } else {
-                        Button(bottle.installed ? String(localized: "Upgrade to MFXSwitch") :
+                        Button(bottle.installed ? String(localized: "Upgrade to OmniScale") :
                             String(localized: "Install in “\(bottle.name)”")) { startInstall() }
                             .buttonStyle(.borderedProminent)
                             .keyboardShortcut(.defaultAction)
@@ -485,7 +531,7 @@ struct ContentView: View {
     }
 
     private var installHint: String? {
-        if model.payload == nil { return String(localized: "This build has no MFXSwitch runtime. Build it with tools/installer/build_app.py.") }
+        if model.payload == nil { return String(localized: "CrossOver support is missing. Reinstall OmniScale.") }
         if model.selected == nil { return String(localized: "Pick a bottle.") }
         return nil
     }
@@ -605,11 +651,63 @@ private struct BannerView: View {
     }
 }
 
-private struct HookActivitySection: View {
+private struct GameActivityStatus: View {
     let activity: ActivityMonitor
+    @State private var gamesHeight: CGFloat = 36
+    @State private var showHelp = false
 
     var body: some View {
-        Section {
+        VStack(spacing: 14) {
+            Divider()
+            if activity.hosts.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Circle().fill(.secondary).frame(width: 9, height: 9).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text("No game detected").fontWeight(.medium)
+                            Spacer()
+                            detectionHelp
+                        }
+                        Text("Any game that is actively using \(AppInstallation.appName) will appear here.")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                ScrollView {
+                    games.frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { gamesHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(gamesHeight.rounded(.up), 150))
+            }
+        }
+    }
+
+    private var detectionHelp: some View {
+        Button { showHelp.toggle() } label: {
+            HStack(spacing: 4) {
+                Text("Troubleshoot").font(.callout)
+                Image(systemName: "questionmark.circle").accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.link)
+        .help("Game detection help")
+        .popover(isPresented: $showHelp, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Game detection").font(.headline)
+                Text("If your game is running but doesn’t appear here, it probably isn’t using \(AppInstallation.appName). Check the game’s setup below and relaunch it.")
+                Text("Games must be launched through NotProton, CrossOver, or \(AppInstallation.appName).")
+                Text("To use \(AppInstallation.appName) for upscaling, enable MetalFX Temporal in Mac games or DLSS Super Resolution in compatible Windows games.")
+            }
+            .frame(width: 300, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
+        }
+    }
+
+    private var games: some View {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(activity.hosts) { host in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Group {
@@ -721,13 +819,13 @@ private struct SigningHelp: View {
         guard case let .blocked(_, missing) = game.signing else { return "" }
         let keys = missing.joined(separator: "\n")
         return [
-            String(localized: "Check the installed game for FSR 4 compatibility. Leave the original app untouched."),
+            String(localized: "Check the installed game for OmniScale compatibility. Leave the original app untouched."),
             game.executable.path,
-            String(localized: "1. Check whether you have permission to modify a local test copy. Inspect the app’s signature and entitlements. FSR4Mac found these missing exceptions:"),
+            String(localized: "1. Check whether you have permission to modify a local test copy. Inspect the app’s signature and entitlements. OmniScale found these missing exceptions:"),
             keys,
             String(localized: "2. A separate test copy may be possible without source code. If the game requires the publisher’s signature or restricted entitlements you cannot retain, request a compatible build from the publisher."),
             String(localized: "3. If authorized, prepare a separately signed test copy. Keep Hardened Runtime enabled and limit any exceptions to those listed above. These exceptions allow external code to load."),
-            String(localized: "4. Verify the copy’s signature and entitlements. Choose Add → Add Game… in FSR4Mac, select the copy, then launch it. Enable MetalFX Temporal in the game and check the log for an FSR 4 frame.")
+            String(localized: "4. Verify the copy’s signature and entitlements. Choose Add → Add Game… in OmniScale, select the copy, then launch it. Enable MetalFX Temporal in the game and check the activity row in OmniScale.")
         ].joined(separator: "\n\n")
     }
 
@@ -747,7 +845,7 @@ private struct SigningHelp: View {
                     }
                 }
             }
-            Text("This game’s signing settings prevent FSR 4 from loading. A developer or coding agent can try to follow the instructions below to create a compatible build.")
+            Text("This game’s signing settings prevent OmniScale from loading. A developer or coding agent can try to follow the instructions below to create a compatible build.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 HStack {
@@ -793,6 +891,40 @@ private struct SigningHelp: View {
     }
 }
 
+struct SelectorHeading: View {
+    let title: Text
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(.tint).accessibilityHidden(true)
+            title
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(height: 16)
+    }
+}
+
+struct SelectorValue: View {
+    let title: Text
+    let detail: Text
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                title.font(.body.weight(.medium))
+                detail.font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
+        }
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct UpscalerPicker: View {
     let library: NativeLibrary
     let select: (NativeMode) -> Void
@@ -801,101 +933,128 @@ private struct UpscalerPicker: View {
     @FocusState private var keyboardActive: Bool
 
     private var plugins: [UpscalerPlugin] {
-        library.upscalers.installed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        library.upscalers.installed.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
     }
 
-    private let metalFX: [NativeMode] = [.system, .v3, .v4, .bbr]
+    @State private var contentHeight: CGFloat = 0
+
+    private struct Section {
+        let title: LocalizedStringKey
+        let modes: [NativeMode]
+    }
+
+    private var sections: [Section] {
+        let installed = plugins
+        let recommended = UpscalerPlugin.recommendedModes(in: installed, hasNeuralAccelerators: Chip.hasNeuralAccelerators)
+        let reduced = [NativeMode.liteRG, .fullRG].filter { mode in
+            installed.contains { $0.mode == mode }
+        }
+        let others = installed.map(\.mode).filter { !recommended.contains($0) && !reduced.contains($0) }
+        return [
+            Section(title: "Recommended Upscalers", modes: recommended + [.system]),
+            Section(title: "Reduced Grid", modes: reduced),
+            Section(title: "Other Upscalers", modes: others),
+            Section(title: "MetalFX", modes: [.v3, .v4, .bbr])
+        ].filter { !$0.modes.isEmpty }
+    }
 
     private func available(_ mode: NativeMode) -> Bool {
         if mode == .system { return true }
         if [.v3, .v4, .bbr].contains(mode) {
-            return library.variants.contains(mode) && library.upscalers.installed.contains { $0.available }
+            return library.variants.contains(mode)
         }
         return library.upscalers.plugin(for: mode)?.available == true
     }
 
     private func title(_ mode: NativeMode) -> Text {
         if mode == .system { return Text("Use system default") }
-        return Text(verbatim: library.upscalers.plugin(for: mode)?.name ?? mode.name)
+        return Text(verbatim: library.upscalers.plugin(for: mode)?.displayName ?? mode.name)
     }
 
-    @ViewBuilder
-    private func detail(_ mode: NativeMode) -> some View {
+    private func detail(_ mode: NativeMode) -> Text {
         if let plugin = library.upscalers.plugin(for: mode) {
-            if !plugin.available { Text(plugin.status) }
-            if plugins.contains(where: { $0.name == plugin.name && $0.id != plugin.id }) {
-                Text(verbatim: plugin.id)
+            if !plugin.available { return Text(plugin.status) }
+            if plugins.contains(where: { $0.displayName == plugin.displayName && $0.id != plugin.id }) {
+                return Text(verbatim: plugin.id)
             }
         } else if !available(mode) {
-            Text(library.probing ? "Checking GPU…" : "Unavailable")
-        } else if mode == .system {
-            if let system = library.systemVariant { Text(verbatim: system.name) }
-            else { Text("Let macOS choose the upscaler") }
-        } else if mode == library.systemVariant {
-            Text("Current system default")
-        } else if mode == .bbr {
-            Text("Neural reconstruction")
+            return Text(library.probing ? "Checking GPU…" : "Unavailable")
+        }
+        switch mode {
+        case .full: return Text("Full neural model")
+        case .lite: return Text("Compact neural model")
+        case .fullRG: return Text("Full model on a smaller grid")
+        case .liteRG: return Text("Compact model on a smaller grid")
+        case .system:
+            if let system = library.systemVariant { return Text(verbatim: system.name) }
+            return Text("Let macOS choose the upscaler")
+        case .v3, .v4, .bbr:
+            if mode == library.systemVariant { return Text("Current system default") }
+            return mode == .bbr ? Text("Neural reconstruction") : Text("Temporal reconstruction")
+        case .plugin(let id):
+            switch id {
+            case UpscalerPlugin.presetEID:
+                let plugin = library.upscalers.plugin(for: mode)
+                if plugin?.id == "io.github.mfxswitch.dlss3-mfxplugin",
+                   let version = Int(plugin?.version ?? ""), version >= 21 {
+                    return Text("Variable scaling")
+                }
+                return Text(verbatim: "2×")
+            case "mfx.intel.xess.2.0.2.68":
+                let plugin = library.upscalers.plugin(for: mode)
+                if plugin?.id == "io.github.mfxswitch.xess-x4r-mfxplugin",
+                   let version = Int(plugin?.version ?? "") {
+                    if version >= 12 { return Text("Variable scaling") }
+                    if version == 11 { return Text(verbatim: "720p / 1200p / 1440p") }
+                }
+                return Text(verbatim: "720p / 1440p")
+            case "x4r.xess.simd": return Text(verbatim: "720p / 1440p")
+            default: return Text(verbatim: library.upscalers.plugin(for: mode)?.id ?? id)
+            }
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Upscaler").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            SelectorHeading(title: Text("Upscaler"), symbol: "arrow.up.left.and.arrow.down.right")
             Button { expanded.toggle() } label: {
-                HStack {
-                    title(library.mode).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
-                }
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
+                SelectorValue(title: title(library.mode),
+                              detail: library.upscalers.plugin(for: library.mode)?.experimental == true
+                                ? Text("Experimental") : detail(library.mode))
             }
             .buttonStyle(.bordered)
             .accessibilityLabel("Upscaler")
             .accessibilityValue(title(library.mode))
-            if !available(library.mode) {
-                Text(library.probing ? "Checking GPU…" : "Unavailable · Using system MetalFX")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
         }
-        .frame(width: 212)
-        .popover(isPresented: $expanded, attachmentAnchor: .point(UnitPoint(x: 0.04, y: 1)), arrowEdge: .bottom) {
+        .frame(maxWidth: .infinity)
+        .popover(isPresented: $expanded, arrowEdge: .bottom) {
             choices
         }
     }
 
     private var choices: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Upscaler Plugins").font(.caption.weight(.semibold))
+        let groups = sections
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(groups.indices, id: \.self) { index in
+                        if index > 0 { Divider().padding(.vertical, 4) }
+                        Text(groups[index].title)
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary).padding(.leading, 30)
-                        if plugins.isEmpty {
-                            Text("No upscaler plugins installed").foregroundStyle(.secondary).padding(.leading, 30)
-                        }
-                        ForEach(plugins) { plugin in row(plugin.mode).id(plugin.mode) }
-                        Divider().padding(.vertical, 4)
-                        Text("MetalFX").font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary).padding(.leading, 30)
-                        ForEach(metalFX, id: \.self) { mode in row(mode).id(mode) }
+                        ForEach(groups[index].modes, id: \.self) { mode in row(mode).id(mode) }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxHeight: 420)
-                .onChange(of: highlighted) { _, mode in
-                    if let mode { reader.scrollTo(mode) }
-                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            Divider()
-            Button("Manage Upscaler Plugins…") {
-                expanded = false
-                library.upscalers.showing = true
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: contentHeight > 0 ? min(contentHeight.rounded(.up), 560) : 420)
+            .onChange(of: highlighted) { _, mode in
+                if let mode { reader.scrollTo(mode) }
             }
-            .buttonStyle(.link).padding(.leading, 30).padding(.vertical, 4)
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 14)
         .frame(width: 300)
         .focusable()
         .focused($keyboardActive)
@@ -911,7 +1070,7 @@ private struct UpscalerPicker: View {
         .onExitCommand { expanded = false }
         .onMoveCommand { direction in
             guard direction == .up || direction == .down else { return }
-            let modes = (plugins.map(\.mode) + metalFX).filter(available)
+            let modes = groups.flatMap(\.modes).filter(available)
             let index = modes.firstIndex(of: highlighted ?? library.mode) ?? (direction == .up ? 0 : -1)
             highlighted = modes[(index + (direction == .up ? -1 : 1) + modes.count) % modes.count]
         }
@@ -933,6 +1092,7 @@ private struct UpscalerPicker: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         title(mode)
+                        if library.upscalers.plugin(for: mode)?.experimental == true { ExperimentalBadge() }
                         Spacer()
                         if mode.profile != nil && !Chip.hasNeuralAccelerators {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)

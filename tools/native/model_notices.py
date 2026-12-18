@@ -30,8 +30,7 @@ def write_notices(dest, *, include_lite=False):
             "FSR 4 Lite and Lite RG use AMD FSR 4.1.2 INT8 Lite. The Lite shaders "
             "were translated from the Vulkan provider with SPIRV-Cross.\n"
             f"Source amdvkffx64.dll SHA-256 {source}\n"
-            "The Windows DLL is not included. The 4.1.1 notices do not establish "
-            "redistribution rights for Lite.\n\n"
+            "The Windows DLL is not included.\n\n"
         )
     text += (
         "Reduced-grid variants use their base model's parameters. "

@@ -186,6 +186,11 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     if (model[@"derivedFrom"]) info[@"derivedFrom"] = model[@"derivedFrom"];
     if (!signedBundle(path, binary, info)) return {};
 
+    NSNumber *experimental = manifest[@"experimental"];
+    if (experimental && (![experimental isKindOfClass:NSNumber.class] ||
+        CFGetTypeID((__bridge CFTypeRef)experimental) != CFBooleanGetTypeID())) return {};
+    info[@"experimental"] = experimental ?: @NO;
+
     NSString *os = manifest[@"minimumOSVersion"];
     if (os) {
         if (!matches(os, @"[0-9]{1,3}([.][0-9]{1,3}){0,2}")) return {};
@@ -214,15 +219,22 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     for (NSDictionary *file in files) {
         if (![file isKindOfClass:NSDictionary.class] || !modelID(file[@"modelID"]) ||
             !matches(file[@"sha256"], @"[a-f0-9]{64}") || !integer(file[@"bytes"], remaining) ||
+            (file[@"fingerprint"] && !matches(file[@"fingerprint"], @"[a-f0-9]{16}")) ||
             (file[@"name"] && !label(file[@"name"])) || [seen containsObject:file[@"sha256"]]) return {};
         [seen addObject:file[@"sha256"]];
         size_t size = [file[@"bytes"] unsignedIntegerValue];
         remaining -= size;
         NSString *sha = file[@"sha256"];
         NSMutableDictionary *requirement = [file mutableCopy];
-        requirement[@"filename"] = @(mfxswitch_weights::weightName(sha.UTF8String).c_str());
+        std::string marker = mfxswitch_weights::catalogFingerprint(sha.UTF8String);
+        if (NSString *declared = file[@"fingerprint"]) {
+            if (!marker.empty() && marker != declared.UTF8String) return {};
+            marker = declared.UTF8String;
+        }
+        if (!marker.empty()) requirement[@"fingerprint"] = @(marker.c_str());
+        requirement[@"filename"] = @(mfxswitch_weights::weightName(sha.UTF8String, marker).c_str());
         [requirements addObject:requirement];
-        NSData *data = mfxswitch_weights::resolve(nil, [file[@"modelID"] UTF8String], size, sha.UTF8String, registry);
+        NSData *data = mfxswitch_weights::resolve(nil, [file[@"modelID"] UTF8String], size, sha.UTF8String, registry, marker);
         if (data) weights[sha] = data;
         else [missing addObject:sha];
     }

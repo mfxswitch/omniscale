@@ -251,6 +251,9 @@ static UpscalerMode parse_mode(NSString *name) {
     if ([name isEqualToString:@"full"]) return ModeFull;
     if ([name isEqualToString:@"liteRG"]) return ModeLiteRG;
     if ([name isEqualToString:@"fullRG"]) return ModeFullRG;
+#ifdef FSR4_PROVIDER_PLUGINS
+    if (![name isEqualToString:@"lite"]) return ModeUnmanaged;
+#endif
     return ModeLite;
 }
 

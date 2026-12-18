@@ -1,6 +1,6 @@
 # Build the ANR frame generation runtime
 
-FSR4Mac imports a finished FG-V.B20 runtime folder. Build it once
+OmniScale imports a finished FG-V.B20 runtime folder. Build it once
 on a Mac, then import the entire folder. Only the build step needs developer
 tools. Keep the generated model files and shaders local.
 
@@ -54,14 +54,14 @@ open -R out/anr_runtime_v20
 
 ## 4. Import into FSR 4
 
-1. Choose **FSR4Mac → Set Up ANR… → Import Runtime Folder…**.
-2. Select **anr_runtime_v20** itself. FSR4Mac looks for manifest.json
+1. Choose **OmniScale → Set Up ANR… → Import Runtime Folder…**.
+2. Select **anr_runtime_v20** itself. OmniScale looks for manifest.json
    directly inside the selected folder, validates the files and saves a
    local copy under `~/Library/Application Support/fsr4-native-macos/ANR`.
-   FSR4Mac no longer needs the output folder after import.
+   OmniScale no longer needs the output folder after import.
 3. Choose ANR 2× or experimental ANR 3× under Frame Generation. Enable frame
    generation in the game’s graphics settings. A running game using the
-   current FSR4Mac provider can pick up the first import without a restart.
+   current OmniScale provider can pick up the first import without a restart.
 
 The game or compatibility layer must request MetalFX frame interpolation.
 Choose **Use system default** to return to Apple's implementation.

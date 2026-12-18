@@ -7,6 +7,7 @@ namespace fsr4_plugins {
 struct Implementation {
     const MFXSwitchProviderModel *model;
     const MFXSwitchUpscalerAPI *api;
+    bool experimental;
 };
-std::vector<Implementation> load(const char *directory);
+std::vector<Implementation> load(const char *directory, const char *digest = nullptr);
 }

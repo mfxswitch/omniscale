@@ -40,7 +40,9 @@ Use the absolute path on macOS, including in sandboxed games. Earlier previews l
 let registry = URL(fileURLWithPath: "/Library/Application Support/MFXSwitch", isDirectory: true)
 ```
 
-The first manager’s installer creates the registry, `providers/` and `weights/sha256/` with owner `root`, group `admin` and mode `0775`. Subsequent managers running as an administrator can register providers and update the default without a privileged helper. Preserve existing registrations, weights and the default during installation. Standard accounts can read the registry and use the selected provider.
+The installer creates the registry and `providers/` as root-owned directories with mode `0755`. All accounts can read registrations. Register the provider during installation and select it only if `default` is absent. Preserve other registrations, shared weights and any existing default, including a dangling link. Upgrades from an admin-writable registry should remove group write access from both directories.
+
+Changing the default or removing a registration after installation requires administrator authorization. A manager can request authorization for a single operation. Checking the registry at launch needs no prompt. The [shared weight store](MFXSWITCH_WEIGHTS.md#installing-shared-weights) has separate permissions.
 
 Changing the default affects every account. Publish providers from locations that standard accounts cannot modify. A game still needs permission to read the resources and load the selected library.
 
@@ -159,9 +161,10 @@ The `mfx.` prefix is reserved for models that applications can recognize across 
 | --- | --- |
 | `mfx.amd.fsr.4.1.1` | AMD FSR 4.1.1 |
 | `mfx.amd.fsr.4.1.2` | AMD FSR 4.1.2 |
+| `mfx.intel.xess.2.0.2.68` | Intel XeSS Super Resolution, XMX network from `libxess.dll` 2.0.2.68 (SDK 3.0.2) |
 | `mfx.nvidia.dlss-sr.310.7.0.preset-e` | NVIDIA DLSS Super Resolution, Preset E (CNN), NGX 310.7.0 |
 
-The [weight catalog](mfxswitch_weights.json) uses BIP39–SHA filenames as keys under each model ID. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
+The [weight catalog](mfxswitch_weights.json) uses filenames containing three BIP39 words, a rolling fingerprint and the full SHA-256 as keys under each model ID. See [MFXSwitch Weights](MFXSWITCH_WEIGHTS.md) for the shared directory layout.
 
 ### Choosing a model ID
 
@@ -189,12 +192,12 @@ A variant can identify its base model with `derivedFrom`. Select the variant by 
 
 Document each model shipped in the Runtime Bundled SDK here unless it already has a well-known ID. Use a stable ID outside `mfx.` that identifies the model family, base revision and variant. Keep the ID independent of the app name and internal profile.
 
-The reduced-grid (RG) variants trade image quality for performance. Both use private IDs. Full RG ships in the Runtime Bundled SDK. FSR4Mac supplies both variants through its macOS provider and registered iOS library.
+The reduced-grid (RG) variants trade image quality for performance. Both use private IDs. Full RG ships in the Runtime Bundled SDK. OmniScale supplies both variants through its macOS provider and registered iOS library.
 
 | Model | ID | `derivedFrom` | Available in |
 | --- | --- | --- | --- |
-| FSR 4 Full RG | `fsr.4.1.1.rg` | `mfx.amd.fsr.4.1.1` | Runtime Bundled SDK and FSR4Mac (macOS and iOS) |
-| FSR 4 Lite RG | `fsr.4.1.2.rg` | `mfx.amd.fsr.4.1.2` | FSR4Mac (macOS and iOS) |
+| FSR 4 Full RG | `fsr.4.1.1.rg` | `mfx.amd.fsr.4.1.1` | Runtime Bundled SDK and OmniScale (macOS and iOS) |
+| FSR 4 Lite RG | `fsr.4.1.2.rg` | `mfx.amd.fsr.4.1.2` | OmniScale (macOS and iOS) |
 
 ### Matching models across providers
 

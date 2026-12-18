@@ -1,22 +1,19 @@
-# MFXSwitch for CrossOver
+# OmniScale for CrossOver
 
-Use CrossOver 24 or later with D3DMetal. The installer enables the model-free
-MFXSwitch launcher for the bottles you select. It ships no models. Install a
-compatible x86_64 or universal provider and select it as the MFXSwitch default
-for your account. In FSR4Mac, choose **MFXSwitch → Make Default**.
+Use CrossOver 24 or later with D3DMetal. In OmniScale, choose **Game Integration → Make Default** to use your selected upscaler.
 
 ## Install or upgrade
 
 1. Quit the games and close all bottles sharing the CrossOver app.
-2. In FSR4Mac, choose **Install** or **Reinstall** for each bottle you want to
+2. In OmniScale, choose **Install** or **Update Integration** for each bottle you want to
    enable. When upgrading a shared framework, older FSR-only bottles need to
    be reinstalled individually. Other bottles remain on system MetalFX.
 3. Start the game in CrossOver and enable **DLSS Super Resolution**. Change
    models and frame generation in the provider’s manager. Restart the game
    after changing the default provider or importing ANR.
 
-Without a compatible default provider, the game uses system MetalFX. Switching
-providers does not require reinstalling the bottle. Reinstall after a CrossOver
+Without a compatible upscaling app, the game uses system MetalFX. Switching
+apps does not require reinstalling the bottle. Reinstall after a CrossOver
 update replaces its framework. To disable integration, choose **Remove…**.
 
 ## Standalone ZIP
@@ -39,7 +36,7 @@ To remove the integration, close all affected bottles and run
 
 The installer sets `MFXSWITCH_ENABLED=1` and `D3DM_ENABLE_METALFX=1` in the
 chosen bottle. D3DMetal loads `libMFXSwitchRuntimeOptIn.dylib`. The runtime stays
-inactive unless explicitly enabled. It follows the account’s
+inactive unless explicitly enabled. It follows the Mac’s
 `/Library/Application Support/MFXSwitch/default` symlink inside the game.
 
 - CrossOver 24/25 normally supports `D3DMETAL_FRAMEWORK_PATH`. The installer

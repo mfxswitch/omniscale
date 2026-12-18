@@ -8,12 +8,12 @@ trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
 game="$home/Fixture.app"
 mkdir -p "$game/Contents/MacOS" "$game/Contents/Resources"
-ditto "$app" "$game/Contents/Resources/FSR4Mac.app"
-app="$game/Contents/Resources/FSR4Mac.app"
+ditto "$app" "$game/Contents/Resources/OmniScale.app"
+app="$game/Contents/Resources/OmniScale.app"
 registry="$game/Contents/Resources/Registry"
 provider="$app/Contents/Resources/MFXSwitch"
 id=$(plutil -extract id raw "$provider/manifest.json")
-mkdir -p "$registry/providers"
+mkdir -p "$registry/providers" "$registry/weights/sha256"/mfx.amd.fsr.4.1.{1,2}
 ln -s "$provider" "$registry/providers/$id"
 ln -s "providers/$id" "$registry/default"
 

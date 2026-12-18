@@ -429,8 +429,8 @@ clean:
 # Installer app (tools/installer): SwiftUI launcher with the shared Swift bottle installer.
 # Swift 6.4 can omit Observation macros from its default search paths.
 INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
-INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= v5.0-beta.2
+INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
+INSTALLER_VERSION ?= v5.0
 
 .PHONY: release
 release:
@@ -457,7 +457,7 @@ test-fsr411-chroma:
 
 .PHONY: all clean test test-gpu test-input test-settings test-fsr411-math test-fsr411-layout test-installer build-fsr411-tests test-fsr411-gpu test-fsr411-native test-fsr411-runtime test-fsr411-scalar test-fsr411-simd test-fsr411-lossy test-fsr411-autoexposure test-fsr411-cadence test-fsr411-live test-fsr411-cli test-fsr411-snapshot test-fsr411-reset test-fsr411-cache test-fsr411-cache-gpu test-fsr411-quantize test-fsr411-chroma test-fsr411-simd-quantize test-fsr411-mpp-policy test-fsr411-mpp-fast bench-fsr-m5 test-fsr411-simd-winograd bench-fsr-pre-m5 test-fsr411-simd-lossy412 test-fsr-pre-m5 test-fsr411-live-simd test-fsr412-optimization test-fsr412-simd test-fsr412-options test-fsr412-neural-tiles test-fsr412-lossy test-fsr41x-rg-gpu test-fsr412-new-look bench-fsr412-modes test-netal-input netal-source-check test-anr-input test-anr-live test-anr-ui test-anr-motion test-anr-startup lite-lossy-weights lossy2-weights installer test-installer
 
-# FSR4Mac provider with standalone MetalFX support.
+# OmniScale provider with standalone MetalFX support.
 MFX_PROVIDER := build/MFXSwitchProvider
 MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/FSR4Temporal.m \
     src/provider/FSR4Plugins.mm src/provider/PluginCatalog.mm \
@@ -498,6 +498,6 @@ test-mfxswitch-sdks: mfxswitch-sdks
 test-upscaler-plugins:
 	python3 tests/plugins/test.py
 
-PLUGIN_TEST_APP ?= dist/local/FSR4Mac Local.app
+PLUGIN_TEST_APP ?= dist/local/OmniScale Local.app
 test-upscaler-plugins-gpu:
 	bash tests/plugins/gpu.sh "$(PLUGIN_TEST_APP)"

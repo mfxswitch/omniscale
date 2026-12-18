@@ -4,7 +4,7 @@
 # No writes to the real plugin store or registry.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-app="$(cd "${1:-dist/local/FSR4Mac Local.app}" && pwd -P)"
+app="$(cd "${1:-dist/local/OmniScale Local.app}" && pwd -P)"
 make mfxswitch-runtime
 sdk=build/MFXSwitchRuntime
 out=$(mktemp -d "$PWD/build/plugin-gpu.XXXXXX")
@@ -42,7 +42,7 @@ for arch in x86_64 arm64; do
     done
 done
 game() {
-    env -i HOME="$out/home" CFFIXED_USER_HOME="$out/home" "$out/game" "$provider" "$1"
+    env -i HOME="$out/home" CFFIXED_USER_HOME="$out/home" FSR4_TEST_HOME="$out/home" "$out/game" "$provider" "$1"
 }
 game empty
 for bundle in "$out/"*.mfxplugin; do

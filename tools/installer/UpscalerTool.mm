@@ -3,6 +3,7 @@
 // versions in a small atomic index and retain old resources for running games.
 #include "../../src/provider/PluginCatalog.h"
 #include "../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
+#include "WeightDLL.h"
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -24,9 +25,9 @@ NSString *canonical(const char *path) {
     return realpath(path, resolved) ? @(resolved) : nil;
 }
 
-int list(NSString *provider) {
+NSArray *plugins(NSString *provider) {
     NSArray *entries = catalog(provider);
-    if (!entries) return fail("catalog");
+    if (!entries) return nil;
     NSMutableArray *models = [NSMutableArray array];
     for (NSDictionary *row in entries) @autoreleasepool {
         auto item = inspect(row[@"path"], row);
@@ -36,7 +37,7 @@ int list(NSString *provider) {
         info[@"overridesBundle"] = row[@"overridesBundle"];
         [models addObject:info];
     }
-    return output(models);
+    return models;
 }
 
 // Reject links and special files before copying. Keep the installed bundle
@@ -101,14 +102,18 @@ NSData *member(NSString *source, NSString *name, NSString *digest, NSUInteger si
 }
 
 // Publish only complete files under an already validated manifest's model ID.
-// No overwrites, including broken symlinks and destinations changed mid-import.
+// Stage in the sticky parent so another account cannot swap in a different file.
+// The final rename repairs bad entries without writing through a symlink.
 bool publish(int root, NSDictionary *file, NSData *bytes) {
     const char *model = [file[@"modelID"] UTF8String];
-    if (mkdirat(root, model, 0775) && errno != EEXIST) return false;
+    const bool created = mkdirat(root, model, 0777) == 0;
+    if (!created && errno != EEXIST) return false;
     int dir = openat(root, model, O_DIRECTORY | O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (dir < 0) return false;
+    // The process umask can strip write permissions from newly created folders.
+    if (created && fchmod(dir, 0777)) { close(dir); return false; }
     NSString *stage = [@"." stringByAppendingString:NSUUID.UUID.UUIDString];
-    int fd = openat(dir, stage.UTF8String, O_WRONLY | O_EXCL | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    int fd = openat(root, stage.UTF8String, O_WRONLY | O_EXCL | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     bool ok = false;
     if (fd >= 0) {
         size_t offset = 0;
@@ -120,45 +125,151 @@ bool publish(int root, NSDictionary *file, NSData *bytes) {
         }
         ok = offset == bytes.length && fchmod(fd, 0644) == 0;
         if (close(fd)) ok = false;
-        if (ok) ok = !renameatx_np(dir, stage.UTF8String, dir, [file[@"filename"] UTF8String], RENAME_EXCL);
-        if (!ok) unlinkat(dir, stage.UTF8String, 0);
+        if (ok) ok = !renameat(root, stage.UTF8String, dir, [file[@"filename"] UTF8String]);
+        if (!ok) unlinkat(root, stage.UTF8String, 0);
     }
     close(dir);
     return ok;
 }
 
-int importWeights(NSString *provider, NSString *approved, NSString *source) {
+NSData *stored(NSDictionary *file) {
+    return mfxswitch_weights::resolve(nil, [file[@"modelID"] UTF8String],
+        [file[@"bytes"] unsignedIntegerValue], [file[@"sha256"] UTF8String], weightRegistry(),
+        [file[@"fingerprint"] UTF8String] ?: "");
+}
+
+// Known models remain manageable before plugin installation. Additional
+// requirements come only from validated, installed plugin manifests.
+NSArray *inventory(NSString *provider, NSArray *models) {
+    NSMutableDictionary *items = [NSMutableDictionary dictionary];
+    NSData *data = [NSData dataWithContentsOfFile:[provider stringByAppendingPathComponent:@"WeightCatalog.json"]];
+    NSDictionary *known = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : @{};
+    if (![known isKindOfClass:NSDictionary.class]) return nil;
+    NSPredicate *valid = [NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*"];
+    for (NSString *model in known) {
+        if (![valid evaluateWithObject:model] || ![known[model] isKindOfClass:NSDictionary.class]) return nil;
+        for (NSString *filename in known[model]) {
+            NSDictionary *entry = known[model][filename];
+            if (![entry isKindOfClass:NSDictionary.class]) return nil;
+            NSString *sha = entry[@"sha256"];
+            if (![sha isKindOfClass:NSString.class] || sha.length != 64 ||
+                ![entry[@"fingerprint"] isKindOfClass:NSString.class] || [entry[@"fingerprint"] length] != 16 ||
+                !filename.length || ![filename isEqual:@(mfxswitch_weights::weightName(
+                    sha.UTF8String, [entry[@"fingerprint"] UTF8String]).c_str())] ||
+                ![entry[@"bytes"] isKindOfClass:NSNumber.class] || ![entry[@"bytes"] unsignedIntegerValue] ||
+                [entry[@"bytes"] unsignedIntegerValue] > 512 * 1024 * 1024) return nil;
+            NSMutableDictionary *file = [entry mutableCopy];
+            file[@"filename"] = filename;
+            file[@"modelID"] = model;
+            file[@"known"] = @YES;
+            items[[model stringByAppendingPathComponent:sha]] = file;
+        }
+    }
+    for (NSDictionary *plugin in models) {
+        for (NSDictionary *file in plugin[@"weights"]) {
+            NSString *key = [file[@"modelID"] stringByAppendingPathComponent:file[@"sha256"]];
+            if (!items[key]) {
+                NSMutableDictionary *copy = [file mutableCopy];
+                copy[@"known"] = @NO;
+                items[key] = copy;
+            }
+        }
+    }
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSString *key in [items.allKeys sortedArrayUsingSelector:@selector(compare:)]) @autoreleasepool {
+        NSMutableDictionary *file = items[key];
+        file[@"available"] = @(stored(file) != nil);
+        [result addObject:file];
+    }
+    return result;
+}
+
+int exportAllWeights(NSArray *files, NSString *folder) {
+    if (!folder) return fail("export");
+    NSTask *zip = [NSTask new];
+    zip.executableURL = [NSURL fileURLWithPath:@"/usr/bin/zip"];
+    zip.environment = @{};
+    zip.currentDirectoryURL = [NSURL fileURLWithPath:folder];
+    NSMutableArray *args = [NSMutableArray arrayWithArray:@[@"-q", @"-0", @"-X", @"set.zip"]];
+    // The same bytes can satisfy several models. The flat ZIP needs one copy.
+    NSMutableSet *included = [NSMutableSet set];
+    for (NSDictionary *file in files) @autoreleasepool {
+        if (![file[@"available"] boolValue] || [included containsObject:file[@"sha256"]]) continue;
+        [included addObject:file[@"sha256"]];
+        NSData *bytes = stored(file);
+        if (!bytes) return fail("export");
+        NSString *name = @(mfxswitch_weights::weightName([file[@"sha256"] UTF8String],
+            weight_dll::marker(bytes).UTF8String).c_str());
+        NSString *path = [folder stringByAppendingPathComponent:name];
+        if (![bytes writeToFile:path options:NSDataWritingWithoutOverwriting error:nil]) return fail("export");
+        [args addObject:name];
+    }
+    if (args.count == 4 || [NSFileManager.defaultManager fileExistsAtPath:
+        [folder stringByAppendingPathComponent:@"set.zip"]]) return fail("export");
+    zip.arguments = args;
+    zip.standardOutput = zip.standardError = NSFileHandle.fileHandleWithNullDevice;
+    if (![zip launchAndReturnError:nil]) return fail("export");
+    [zip waitUntilExit];
+    return zip.terminationStatus ? fail("export") : 0;
+}
+
+int importWeights(NSArray *files, NSString *source) {
+    // Multi-model archives can exceed the single-file limit. member() bounds each read.
+    bool archive = source && [@[@"zip", @"weightset"] containsObject:source.pathExtension.lowercaseString];
     struct stat st;
     if (!source || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) ||
-        st.st_size <= 0 || st.st_size > 600 * 1024 * 1024) return fail("weight");
-    NSDictionary *info = nil;
-    for (NSDictionary *row in catalog(provider)) {
-        if (![row[@"sha256"] isEqual:approved]) continue;
-        info = inspect(row[@"path"], row).info;
-        break;
+        st.st_size <= 0 || (!archive && st.st_size > 600 * 1024 * 1024)) return fail("weight");
+    NSDictionary *extracted = nil;
+    if ([source.pathExtension.lowercaseString isEqual:@"dll"]) {
+        extracted = weight_dll::extract([NSData dataWithContentsOfFile:source], files);
+        // Verify a complete supported set before publishing any of its files.
+        NSMutableSet *complete = [NSMutableSet set], *incomplete = [NSMutableSet set];
+        for (NSDictionary *file in files) {
+            if (!weight_dll::supported(file)) continue;
+            NSData *bytes = extracted[file[@"sha256"]];
+            if (bytes && bytes.length == [file[@"bytes"] unsignedIntegerValue] &&
+                (!file[@"fingerprint"] || [weight_dll::marker(bytes) isEqual:file[@"fingerprint"]]))
+                [complete addObject:file[@"modelID"]];
+            else [incomplete addObject:file[@"modelID"]];
+        }
+        [complete minusSet:incomplete];
+        if (!complete.count) return fail("dll");
+        files = [files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"modelID IN %@", complete]];
     }
-    if (!info) return fail("changed");
     NSString *root = [weightRegistry() stringByAppendingPathComponent:@"weights/sha256"];
     int dir = open(root.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC);
     if (dir < 0) return fail("weightStore");
-    bool archive = [@[@"zip", @"weightset"] containsObject:source.pathExtension.lowercaseString];
     bool found = false, conflict = false;
-    for (NSDictionary *file in info[@"weights"]) @autoreleasepool {
+    for (NSDictionary *file in files) @autoreleasepool {
         NSString *sha = file[@"sha256"];
-        if (![info[@"missing"] containsObject:sha]) continue;
+        if (stored(file)) {
+            if (extracted) found = true;
+            continue;
+        }
         NSUInteger size = [file[@"bytes"] unsignedIntegerValue];
         NSData *data = nil;
-        if (archive) {
-            data = member(source, file[@"filename"], sha, size) ?: member(source, sha, sha, size);
+        if (extracted) {
+            data = extracted[sha];
+            if (data.length != size) continue;
+        } else if (archive) {
+            NSString *legacy = @(mfxswitch_weights::legacyWeightName(sha.UTF8String).c_str());
+            NSString *current = file[@"filename"];
+            // An old plugin may supply only a digest. Match a 16-character
+            // marker in a flat ZIP entry and verify the bytes before use.
+            if (!file[@"fingerprint"]) {
+                NSString *hex = [@"" stringByPaddingToLength:16 * 8 withString:@"[0-9a-f]" startingAtIndex:0];
+                current = [[legacy substringToIndex:legacy.length - 64] stringByAppendingFormat:@"%@-%@", hex, sha];
+            }
+            data = member(source, current, sha, size) ?: member(source, legacy, sha, size)
+                ?: member(source, sha, sha, size);
         } else {
             data = mfxswitch_weights::readAndClose(
                 open(source.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
                 size, sha.UTF8String);
         }
-        if (!data) continue;
+        if (!data || (file[@"fingerprint"] && ![weight_dll::marker(data) isEqual:file[@"fingerprint"]])) continue;
         found = true;
         if (!publish(dir, file, data)) conflict = true;
-        if (!archive) break;
     }
     close(dir);
     if (conflict) return fail("weightStore");
@@ -223,9 +334,25 @@ int main(int argc, char **argv) {
         NSString *provider = canonical(argv[2]);
         NSString *folder = provider ? store(providerID(provider)) : nil;
         if (!folder) return fail("provider");
-        if (argc == 3 && !strcmp(argv[1], "list")) return list(provider);
-        if (argc == 5 && !strcmp(argv[1], "weights"))
-            return importWeights(provider, @(argv[3]), canonical(argv[4]));
+        if (!strcmp(argv[1], "list") || !strncmp(argv[1], "weight", 6)) {
+            NSArray *models = plugins(provider);
+            if (!models) return fail("catalog");
+            if (argc == 3 && !strcmp(argv[1], "list")) return output(models);
+            if (argc == 5 && !strcmp(argv[1], "weights")) {
+                for (NSDictionary *item in models)
+                    if ([item[@"sha256"] isEqual:@(argv[3])] && item[@"weights"])
+                        return importWeights(item[@"weights"], canonical(argv[4]));
+                return fail("changed");
+            }
+            NSArray *files = inventory(provider, models);
+            if (!files) return fail("catalog");
+            if (argc == 3 && !strcmp(argv[1], "weight-list"))
+                return output(@{@"plugins": models, @"weights": files});
+            if (argc == 4 && !strcmp(argv[1], "weight-import"))
+                return importWeights(files, canonical(argv[3]));
+            if (argc == 4 && !strcmp(argv[1], "weight-export"))
+                return exportAllWeights(files, canonical(argv[3]));
+        }
         if (argc == 5 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "remove")))
             return change(provider, !strcmp(argv[1], "install"), argv[3], @(argv[4]));
         return fail("usage");

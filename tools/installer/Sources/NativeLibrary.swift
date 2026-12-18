@@ -9,7 +9,10 @@ final class NativeLibrary {
     private(set) var folders = UserDefaults.standard.stringArray(forKey: NativeGames.folderKey) ?? []
     var scanning = false
     var showAll = false
-    var mode: NativeMode = .saved()
+    var preference: NativeMode? = .preference()
+    var mode: NativeMode {
+        upscalers.resolvedMode(for: preference)
+    }
     let upscalers = UpscalerPlugins()
     private(set) var variants: Set<NativeMode> = []
     private(set) var systemVariant: NativeMode?
@@ -42,6 +45,75 @@ final class NativeLibrary {
     var visibleNotProtonGames: [NotProtonGame] { notProtonGames.filter { showAll || $0.dlssDetected } }
     var visible: [NativeGame] { games.filter { showAll || $0.suggested } }
     var launch: NativeLaunch { NativeLaunch(contents: Bundle.main.bundleURL.appendingPathComponent("Contents")) }
+
+    var steamMigration: SteamMigration {
+        SteamMigration(userdata: NativeGames.steam.deletingLastPathComponent().appendingPathComponent("userdata"),
+                       backups: URL.applicationSupportDirectory.appendingPathComponent(AppInstallation.appName + "/Steam Backups"),
+                       command: launch.steamOptions)
+    }
+    private(set) var steamUpdates = [SteamMigration.Plan]()
+    private(set) var steamBackups = [SteamMigration.Backup]()
+    private var steamScan: Task<Void, Never>?
+
+    func refreshSteamOptions() {
+        steamScan?.cancel()
+        let migration = steamMigration
+        steamScan = Task {
+            let result = await Task.detached(priority: .utility) { migration.scan() }.value
+            guard !Task.isCancelled else { return }
+            (steamUpdates, steamBackups) = result
+        }
+    }
+
+    func reviewSteamOptions(account: String, restore: SteamMigration.Backup? = nil) {
+        defer { refreshSteamOptions() }
+        let migration = steamMigration
+        do {
+            let plan = try migration.plan(account: account, restore: restore)
+            let alert = NSAlert()
+            let quitSteam = String(localized: "Quit Steam before continuing.")
+            if restore == nil {
+                alert.messageText = String(localized: "Update Steam launch options?")
+                alert.informativeText = quitSteam
+            } else {
+                alert.messageText = String(localized: "Restore Steam launch options?")
+                let names = plan.games.map { id in
+                    games.first(where: { $0.steamID == id })?.name ?? "App ID " + id
+                }
+                let detail = String(localized: "Only games still using this OmniScale command will be changed. They may fail to launch if you removed FSR4Mac.")
+                let warning = plan.changedSinceUpdate ?
+                    String(localized: "Steam’s configuration file has changed since the update. Restoring these launch options will preserve your other changes.") + "\n\n" : ""
+                if plan.changedSinceUpdate { alert.alertStyle = .warning }
+                alert.informativeText = warning + detail + "\n\n" + String(localized: "Steam account \(account)") +
+                    "\n" + names.joined(separator: "\n") + "\n\n" + quitSteam
+            }
+            alert.addButton(withTitle: restore == nil ? String(localized: "Update") : String(localized: "Restore"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            try migration.apply(plan) {
+                NSWorkspace.shared.runningApplications.contains {
+                    $0.bundleIdentifier == "com.valvesoftware.steam" || $0.executableURL?.lastPathComponent == "steam_osx"
+                }
+            }
+            if restore != nil {
+                for id in plan.games {
+                    UserDefaults.standard.removeObject(forKey: SteamSetupRoute.native.key(id))
+                    for game in games where game.steamID == id {
+                        UserDefaults.standard.removeObject(forKey: SteamSetupRoute.native.key(game.executable.resolvingSymlinksInPath().path))
+                    }
+                }
+                refreshConfirmations()
+            }
+            let done = NSAlert()
+            done.messageText = restore == nil ? String(localized: "Steam launch options updated") :
+                String(localized: "Steam launch options restored")
+            done.alertStyle = .informational
+            done.icon = NSApp.applicationIconImage
+            done.runModal()
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
 
     private(set) var confirmedGames = Set<String>()
 
@@ -127,9 +199,12 @@ final class NativeLibrary {
     // A game may have updated since the last scan.
     private func checkedGame(_ target: NativeGame) -> NativeGame? {
         guard let game = visible.first(where: { $0.id == target.id }), !game.signing.unsupported, launch.ready else { return nil }
-        if let id = game.steamID, NativeGames.compatibilityIDs(NativeGames.steam)?.contains(id) != false {
-            refresh()
-            return nil
+        if let id = game.steamID {
+            let steam = NativeGames.steam
+            guard NativeGames.isNative(id, tools: NativeGames.compatibilityTools(steam)) else {
+                refresh()
+                return nil
+            }
         }
         guard GameSigning.inspect(game.executable) == game.signing else {
             refresh(validate: game.id)
@@ -154,7 +229,7 @@ final class NativeLibrary {
         guard running[game.id] == nil, !NSWorkspace.shared.runningApplications.contains(where: {
             $0.executableURL?.resolvingSymlinksInPath() == game.executable.resolvingSymlinksInPath()
         }) else {
-            notice = String(localized: "Quit the running game before launching it with FSR 4.")
+            notice = String(localized: "Quit the running game before launching it with OmniScale.")
             return
         }
         let task = Process()

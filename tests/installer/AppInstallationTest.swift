@@ -6,14 +6,14 @@ import Foundation
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
         let apps = root.appendingPathComponent("Applications")
-        let source = root.appendingPathComponent("Downloads/FSR4Mac.app")
-        let target = apps.appendingPathComponent("FSR4Mac.app")
+        let source = root.appendingPathComponent("Downloads/OmniScale.app")
+        let target = apps.appendingPathComponent("OmniScale.app")
         try fm.createDirectory(at: apps, withIntermediateDirectories: true)
-        func create(_ url: URL, _ version: String, name: String = "FSR4Mac") throws {
+        func create(_ url: URL, _ version: String, name: String = "OmniScale") throws {
             let contents = url.appendingPathComponent("Contents")
             try fm.createDirectory(at: contents, withIntermediateDirectories: true)
             let plist = ["CFBundleName": name, "CFBundleIdentifier": "org.fsr4mac.installer", "CFBundleVersion": version,
-                         "CFBundlePackageType": "APPL", "CFBundleExecutable": "FSR4Mac"]
+                         "CFBundlePackageType": "APPL", "CFBundleExecutable": "OmniScale"]
             try PropertyListEncoder().encode(plist).write(to: contents.appendingPathComponent("Info.plist"))
             try Data(version.utf8).write(to: contents.appendingPathComponent("payload"))
             try fm.createSymbolicLink(atPath: url.appendingPathComponent("link").path,
@@ -33,9 +33,9 @@ import Foundation
         let installed = try AppInstallation(source: target, applications: apps)
         precondition(installed == nil)
         let local = root.appendingPathComponent("Downloads/Renamed.app")
-        try create(local, "local", name: "FSR4Mac Local")
+        try create(local, "local", name: "OmniScale Local")
         let localInstall = try AppInstallation(source: local, applications: apps)!
-        precondition(!localInstall.replacesApp && localInstall.destination.lastPathComponent == "FSR4Mac Local.app")
+        precondition(!localInstall.replacesApp && localInstall.destination.lastPathComponent == "OmniScale Local.app")
         try await localInstall.installAndOpen(recycle: recycle) { url in
             precondition(version(url) == "local" && version(target) == "1")
         }

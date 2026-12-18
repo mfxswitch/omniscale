@@ -14,7 +14,11 @@ guard args.count >= 3, ["global", "full", "lite"].contains(args[1]),
       let tool = Bundle.main.executableURL else { fail("expected global followed by %command%") }
 let launch = NativeLaunch(contents: tool.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent())
 guard launch.ready else { fail("Missing MFXSwitch runtime") }
-let target = URL(fileURLWithPath: args[2]).resolvingSymlinksInPath()
+// Native (with plugins) wraps the Mac game in a runner and a Steam verb.
+// Validate the game, but keep the runner in charge of launching it.
+let wrapped = args.count >= 5 && ["run", "waitforexitandrun"].contains(args[3]) &&
+    URL(fileURLWithPath: args[2]).standardizedFileURL.path.hasSuffix("/compatibilitytools.d/np-native/run")
+let target = URL(fileURLWithPath: args[wrapped ? 4 : 2]).resolvingSymlinksInPath()
 let app = target.pathExtension == "app" ? target : target.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 guard app.pathExtension == "app", let bundle = Bundle(url: app), let executable = bundle.executableURL,
       target == app || executable.resolvingSymlinksInPath() == target,
@@ -28,11 +32,12 @@ let blocked = GameSigning.inspect(executable).unsupported
 if blocked {
     FileHandle.standardError.write(Data("FSR 4 unsupported by game signing policy. Starting normally.\n".utf8))
 }
-var env = blocked ? inherited : launch.environment(inherited)
+var env = blocked ? inherited : launch.environment(inherited, notProtonNative: wrapped)
 if !blocked { env["FSR4_STEAM_NATIVE"] = "1" }
 for key in inherited.keys where !blocked && key.hasPrefix("FSR4_") { unsetenv(key) }
 for (key, value) in env where inherited[key] != value { setenv(key, value, 1) }
-var argv = ([executable.path] + args.dropFirst(3)).map { strdup($0) }
+let command = wrapped ? Array(args.dropFirst(2)) : [executable.path] + args.dropFirst(3)
+var argv = command.map { strdup($0) }
 argv.append(nil)
-execv(executable.path, &argv)
+execv(command[0], &argv)
 fail(String(cString: strerror(errno)))

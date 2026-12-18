@@ -1,8 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct ExperimentalBadge: View {
+    var body: some View {
+        Text("Experimental")
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.orange.opacity(0.16), in: Capsule())
+            .fixedSize()
+    }
+}
+
 struct UpscalerPluginView: View {
     @Bindable var plugins: UpscalerPlugins
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var removing: UpscalerPlugin?
 
@@ -23,7 +34,10 @@ struct UpscalerPluginView: View {
                 ForEach(plugins.installed) { item in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: item.name).font(.headline)
+                            HStack {
+                                Text(verbatim: item.displayName).font(.headline)
+                                if item.experimental == true { ExperimentalBadge() }
+                            }
                             Text(verbatim: item.id + (item.version.map { " · v" + $0 } ?? ""))
                                 .foregroundStyle(.secondary).textSelection(.enabled)
                             Text(verbatim: item.modelID)
@@ -34,7 +48,7 @@ struct UpscalerPluginView: View {
                                 DisclosureGroup("Required weights") {
                                     ForEach(weights, id: \.sha256) { weight in
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Label(String(weight.filename.dropLast(65)), systemImage:
+                                            Label(weight.words, systemImage:
                                                 item.missing?.contains(weight.sha256) == true ? "exclamationmark.triangle" : "checkmark")
                                             Text(verbatim: [weight.name, weight.modelID].compactMap { $0 }.joined(separator: " · ") + " · " + weight.bytes.formatted(.byteCount(style: .file, includesActualByteCount: true)))
                                                 .font(.caption).foregroundStyle(.secondary)
@@ -44,7 +58,11 @@ struct UpscalerPluginView: View {
                                         .padding(.vertical, 3)
                                     }
                                     if item.missing?.isEmpty == false {
-                                        Button("Import Weights…") { chooseWeights(for: item) }
+                                        Button("Manage Weights…") {
+                                            plugins.selectedSet = weights.first { item.missing?.contains($0.sha256) == true }?.modelID
+                                            dismiss()
+                                            openWindow(id: "weights")
+                                        }
                                             .buttonStyle(.bordered).disabled(plugins.busy)
                                     }
                                 }
@@ -82,7 +100,7 @@ struct UpscalerPluginView: View {
             } message: { item in
                 let plugin = item.plugin
                 let identity = plugin.id + " · v" + (plugin.version ?? "?") + "\n" + plugin.modelID
-                Text("\(plugin.name) · \(identity)\n\(plugin.signer)\n\nThis plugin can run code in games for all accounts. Install only if you trust the source. It will replace any installed version with the same ID.")
+                Text("\(plugin.displayName) · \(identity)\n\(plugin.signer)\n\nThis plugin can run code in games for all accounts. Install only if you trust the source. It will replace any installed version with the same ID.")
             }
         .alert("Remove upscaler plugin?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -93,20 +111,9 @@ struct UpscalerPluginView: View {
                 if item.overridesBundle == true {
                     Text("Removing this version restores the bundled plugin the next time you launch a game.")
                 } else {
-                    Text("Disable \(item.name) for future launches? Running games keep their current files. Shared weights stay installed.")
+                    Text("Disable \(item.displayName) for future launches? Running games keep their current files. Shared weights stay installed.")
                 }
             }
-    }
-
-    private func chooseWeights(for plugin: UpscalerPlugin) {
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Import Weights…")
-        panel.message = String(localized: "Choose a weight file or a ZIP weight set. Matching weights will be shared with all accounts.")
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            plugins.importWeights(for: plugin, from: url)
-        }
     }
 
     private func choose() {

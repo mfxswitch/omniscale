@@ -19,6 +19,15 @@ Example.mfxplugin/
 
 Set `CFBundlePackageType` to `BNDL`, `CFBundleExecutable` to the executable filename, `CFBundleVersion` to a build version string and `CFBundleIdentifier` to a stable reverse-DNS plugin ID. Keep that ID across updates. The model ID identifies the renderer in the game’s catalog and may differ from the plugin ID.
 
+For GitHub projects, use `io.github.<owner>.<repo>` as the plugin bundle ID.
+For example, `mfxswitch/xess-x4r-mfxplugin` produces
+`io.github.mfxswitch.xess-x4r-mfxplugin`. When one repository produces
+multiple plugins, append a stable suffix for each plugin, such as
+`io.github.owner.repo.full` and `io.github.owner.repo.lite`.
+Keep published IDs stable across updates and repository transfers.
+Return the same ID in the plugin ABI. Choose the model ID separately
+using the [model ID rules](MFXSWITCH_REGISTRY.md#upscaler-models).
+
 This example declares a model that uses one shared initializer. List every required weight, including ones needed only for certain quality modes.
 
 ```json
@@ -26,6 +35,7 @@ This example declares a model that uses one shared initializer. List every requi
   "schemaVersion": 1,
   "type": "upscaler",
   "abi": 1,
+  "experimental": true,
   "model": {
     "id": "com.example.upscaler.rg",
     "name": "Example RG",
@@ -36,6 +46,7 @@ This example declares a model that uses one shared initializer. List every requi
   "weights": [
     {
       "modelID": "mfx.amd.fsr.4.1.1",
+      "fingerprint": "056009e9906edc52",
       "sha256": "a54e552ff69a3f7199861417f7ae461d1f67f636ab532c6ec9d8ea5d2963735a",
       "bytes": 131072,
       "name": "initializers.bin"
@@ -46,8 +57,9 @@ This example declares a model that uses one shared initializer. List every requi
 
 * Require the exact schema version, type and ABI above. Ignore unknown optional fields.
 * Use a case-sensitive `model.id` and a nonempty display `model.name`. Follow the [model ID rules](MFXSWITCH_REGISTRY.md#upscaler-models). Use letters, digits, underscores or hyphens in nonempty dot-separated components. Reserve `system` for MetalFX. Optional `derivedFrom` names a different model and never causes an automatic substitution.
+* Optional top-level `experimental` is a JSON Boolean. Omission means `false`. When true, managers should label the plugin as experimental and exclude it from automatic recommendations and default selection. Honor explicit choices, including saved selections, subject to the usual compatibility and weight checks. This flag does not change the plugin ABI or model identity.
 * Optional `minimumOSVersion` is a string of one to three decimal components. Optional `minimumAppleGPUFamily` is a positive integer. Check the corresponding Metal family with `supportsFamily:`. A plugin can still decline an unsupported device or input at encode time.
-* Omitting `weights` means the plugin requires no shared files. Each entry identifies a [weight directory](MFXSWITCH_WEIGHTS.md), a unique lowercase SHA-256 digest and an exact positive byte count. Providers derive the [BIP39–SHA filename](MFXSWITCH_WEIGHTS.md#bip39-sha-filenames) from `sha256`. Both the manifest and the weight callback use the bare digest. The optional `name` is a display hint. Never interpret it as a path. Managers import shared weights separately. Installing a plugin must leave the shared weight store unchanged.
+* Omitting `weights` means the plugin requires no shared files. Each entry identifies a [weight directory](MFXSWITCH_WEIGHTS.md), a unique lowercase SHA-256 digest and an exact positive byte count. The optional `fingerprint` is the [rolling fingerprint](MFXSWITCH_WEIGHTS.md#rolling-fingerprint) of the installed file. Include it for uncataloged weights so providers can open the current filename directly. Providers can obtain omitted fingerprints from the weight catalog by digest. If neither source provides one, use the legacy lookup order described in [Reading weights](MFXSWITCH_WEIGHTS.md#reading-weights). Both the manifest and the weight callback use the bare digest. The optional `name` is a display hint. Never interpret it as a path. Managers import shared weights separately. Installing a plugin must leave the shared weight store unchanged.
 
 ## Implement the entry point
 

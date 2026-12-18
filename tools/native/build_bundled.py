@@ -11,7 +11,7 @@ import mfxsdk
 
 def build_runtime(out, ios=False, *, launcher=False, include_lite=False, test_registry=None):
     if include_lite and (not ios or launcher):
-        raise ValueError("Lite is only supported in FSR4Mac's embedded iOS runtime")
+        raise ValueError("Lite is only supported in OmniScale's embedded iOS runtime")
     src = ROOT / "src"
     sources = [src / "bundled/FSR4.mm", src / "live/fsr4_live.mm", src / "fsr41x/fsr411_live.mm"]
     flags = [f"-I{src / folder}" for folder in ("", "common", "live", "fsr402", "fsr41x")]

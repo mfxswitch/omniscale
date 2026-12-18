@@ -10,12 +10,31 @@ extension Notification.Name {
 }
 
 final class MFXSwitch {
+    static func bundledRuntime(in app: URL) -> URL {
+        app.appendingPathComponent("Contents/Resources/MFXSwitch")
+    }
+
     private let id: String
     let support: URL
     let runtime: URL
     let directory: URL
 
     static let machineDirectory = URL(fileURLWithPath: "/Library/Application Support/MFXSwitch", isDirectory: true)
+
+    static func registryTool(for app: String) -> URL {
+        machineDirectory.appendingPathComponent(app == "OmniScale Local" ? ".omniscale-local-registry" : ".omniscale-registry")
+    }
+
+    static func protectedItem(_ url: URL, type: mode_t) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == type &&
+            info.st_uid == 0 && info.st_mode & 0o022 == 0
+    }
+
+    var registryProtected: Bool {
+        Self.protectedItem(directory, type: S_IFDIR) &&
+            Self.protectedItem(directory.appendingPathComponent("providers"), type: S_IFDIR)
+    }
 
     init(support: URL, runtime: URL, directory: URL = MFXSwitch.machineDirectory) {
         self.directory = directory
@@ -107,12 +126,16 @@ final class MFXSwitch {
         NotificationCenter.default.post(name: .sandboxModeChanged, object: nil)
     }
 
-    func registerAtLaunch() throws {
+    func registerOnInstall() throws {
         switch registration {
         case .blocked, .other: return
         case .missing, .ours, .previousCopy: try register()
         }
-        if current == .missing { try makeDefault() }
+        // Creation is exclusive. Preserve even a dangling or concurrently created default.
+        if current == .missing {
+            do { try makeDefault() }
+            catch { if current == .missing { throw error } }
+        }
     }
 
     func installSharedWeights() throws {
@@ -120,64 +143,61 @@ final class MFXSwitch {
             let name: String
             let bytes: Int
             let sha256: String
+            let fingerprint: String
         }
         let source = runtime.deletingLastPathComponent().appendingPathComponent("SharedWeights")
         let catalog = try Data(contentsOf: runtime.appendingPathComponent("Notices/mfxswitch_weights.json"))
         let models = try JSONDecoder().decode([String: [String: Weight]].self, from: catalog)
+        let store = directory.appendingPathComponent("weights/sha256")
+        let root = open(store.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard root >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(root) }
         for (model, files) in models {
             guard model.wholeMatch(of: /[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*/) != nil else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let folder = directory.appendingPathComponent("weights/sha256/\(model)")
-            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            let dir = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            let dir = openat(root, model, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard dir >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             defer { close(dir) }
             for (filename, weight) in files {
-                guard filename.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{64}/) != nil,
-                      filename.hasSuffix("-" + weight.sha256),
+                guard filename.wholeMatch(of: /[a-z]+-[a-z]+-[a-z]+-[0-9a-f]{16}-[0-9a-f]{64}/) != nil,
+                      filename.hasSuffix("-" + weight.fingerprint + "-" + weight.sha256),
                       weight.name.wholeMatch(of: /[a-zA-Z0-9_-]+[.]bin/) != nil else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 let input = source.appendingPathComponent(weight.name)
                 let data = try Data(contentsOf: input)
-                guard data.count == weight.bytes,
+                let marker = data.prefix(64).reduce(UInt64(0)) { ($0 &* 1_000_003) &+ UInt64($1) }
+                guard String(format: "%016llx", marker) == weight.fingerprint,
+                      data.count == weight.bytes,
                       SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == weight.sha256
                 else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: input.path]) }
-                try installWeight(data, filename: filename, folder: folder, dir: dir)
+                try installWeight(data, filename: filename, root: root, dir: dir)
             }
         }
     }
 
-    // Publish complete files without following or overwriting existing entries.
-    private func installWeight(_ data: Data, filename: String, folder: URL, dir: Int32) throws {
-        let path = folder.appendingPathComponent(filename).path
-        let conflict = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
-        func reuse() throws -> Bool {
-            let fd = openat(dir, filename, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
-            guard fd >= 0 else {
-                if errno == ENOENT { return false }
-                throw conflict
-            }
-            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    // Keep a matching file or symlink. Publish verified bytes from the sticky
+    // staging parent and replace only the entry, never the target of a link.
+    private func installWeight(_ data: Data, filename: String, root: Int32, dir: Int32) throws {
+        let existing = openat(dir, filename, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY)
+        if existing >= 0 {
+            let file = FileHandle(fileDescriptor: existing, closeOnDealloc: true)
             defer { try? file.close() }
             var target = stat()
-            guard fstat(fd, &target) == 0, target.st_mode & S_IFMT == S_IFREG,
-                  target.st_size == data.count, try file.read(upToCount: data.count + 1) == data
-            else { throw conflict }
-            return true
+            if fstat(existing, &target) == 0, target.st_mode & S_IFMT == S_IFREG,
+               target.st_size == data.count, try file.read(upToCount: data.count + 1) == data { return }
         }
-        if try reuse() { return }
         let temp = "." + UUID().uuidString
-        let fd = openat(dir, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o644)
+        let fd = openat(root, temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { _ = unlinkat(dir, temp, 0) }
+        defer { _ = unlinkat(root, temp, 0) }
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         try output.write(contentsOf: data)
+        guard fchmod(fd, 0o644) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         try output.close()
-        if linkat(dir, temp, dir, filename, 0) != 0 {
-            guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            guard try reuse() else { throw conflict }
+        guard renameat(root, temp, dir, filename) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
     }
 

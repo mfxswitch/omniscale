@@ -67,7 +67,8 @@ class WeightStoreTests(unittest.TestCase):
                                  import_model.LITE_UP_SHA),
         }
         catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
-        self.assertEqual(catalog.keys(), set(expected) | {"mfx.nvidia.dlss-sr.310.7.0.preset-e"})
+        self.assertEqual(catalog.keys(), set(expected) | {"mfx.nvidia.dlss-sr.310.7.0.preset-e",
+                                                         "mfx.nvidia.dlss-sr.310.8.0.preset-k"})
         rows = subprocess.check_output([self.reader], text=True).splitlines()
         self.assertEqual(len(rows), len(expected))
         for row in rows:

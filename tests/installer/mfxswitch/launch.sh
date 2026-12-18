@@ -24,5 +24,25 @@ xcrun clang++ -std=c++17 -fobjc-arc -O2 -DLAUNCH_FIXTURE tests/provider/launcher
     -framework Foundation -framework Metal -framework MetalFX -o "$game/Contents/MacOS/Game"
 xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,NotProton,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/launch.swift -o "$home/check"
+runner="$home/Library/Application Support/Steam/compatibilitytools.d/np-native"
+mkdir -p "$runner"
+if [ -n "${2:-}" ]; then
+    cp "$2" "$runner/run"
+else
+    cat >"$runner/run" <<'RUN'
+#!/bin/sh
+set -eu
+test "$1" = waitforexitandrun
+test "$2" = "$HOME/Fixture Game.app"
+if [ -n "${MFXSWITCH_NOTPROTON:-}" ]; then
+    test "$NOTPROTON_PLUGIN_LIBS" = "/other plugin.dylib:/another.dylib"
+fi
+export DYLD_INSERT_LIBRARIES="$STEAM_DYLD_INSERT_LIBRARIES"
+game="$2/Contents/MacOS/Game"
+shift 2
+exec "$game" "$@"
+RUN
+fi
+chmod +x "$runner/run"
 models=$(python3 tests/provider/available_models.py "$app")
 env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$game" "$models"

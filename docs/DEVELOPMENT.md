@@ -1,9 +1,9 @@
-# Build and benchmark FSR4Mac
+# Build and benchmark OmniScale
 
 For the prebuilt manager, see [game setup](PLAY.md). For a launcher, game
 engine or IPA builder, see the [integration guide](INTEGRATION.md).
 
-See [Testing upscaler plugins](UPSCALER_PLUGINS.md) for the Local preview, weight import and Metal comparison tests.
+See [Upscalers and weights](UPSCALER_PLUGINS.md) for plugin installation, weight import and the in-app GPU benchmark.
 
 ## Build from source
 
@@ -59,10 +59,9 @@ make test-fsr-pre-m5        # forced SIMD and exact Winograd
 ```
 
 See the [test environment and release checks](NATIVE_RUNTIME.md#release-checks).
-Build `FSR4Mac Local.app` and its development package under `dist/local/` with `make installer INSTALLER_VERSION=v5.0-beta.1`. Use `make release` for the release package in `dist/release/`.
-For the [verified release package](NATIVE_RUNTIME.md#release-build), including
-the app package, two MFXSwitch SDK archives and checksums, run
-`GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.1` from a clean, prepared checkout.
+Follow the [release build instructions](NATIVE_RUNTIME.md#release-build) to prepare the model inputs and stage the seven plugins. Build a local package with `python3 tools/installer/build_app.py v5.0 --plugins build/ReleasePlugins --pkg`. The Local provider has its own ID. Omitting `--plugins` produces a manager for testing manual plugin installation.
+
+From a clean, prepared checkout run `GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0` for the verified installer, both MFXSwitch SDK archives and checksums in `dist/release/`.
 
 ---
 

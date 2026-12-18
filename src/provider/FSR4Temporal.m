@@ -14,7 +14,7 @@ void fsr4_provider_start(void) {
         start_activity();
         NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:
                                @"Library/Application Support/fsr4-native-macos"];
-        watch_global_mode(directory, @"lite");
+        watch_global_mode(directory, @"auto");
         announce_activity();
     }
 }

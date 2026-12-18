@@ -6,6 +6,8 @@ struct Bottle: Identifiable, Hashable, Sendable {
     let conf: URL
     let installed: Bool
     let usesMFXSwitch: Bool
+    var needsRuntimeUpdate = false
+    var runtimeCurrent: Bool { usesMFXSwitch && !needsRuntimeUpdate }
 
     var id: String { conf.path }
 }
@@ -88,15 +90,34 @@ enum Bottles {
         return result
     }
 
+    // The opt-in filename stayed the same when the registry moved. A bottle
+    // flag alone cannot distinguish a launcher still using the old registry.
+    static func runtimeMatches(_ values: [String: String], bundled: URL) -> Bool {
+        guard values["D3DM_ENABLE_METALFX"] == "1",
+              let path = values["D3DMETAL_FRAMEWORK_PATH"] ?? values["MFXSWITCH_FRAMEWORK"],
+              path.hasPrefix("/"), path.hasSuffix("/D3DMetal") else { return false }
+        let binary = URL(fileURLWithPath: path)
+        let hook = "libMFXSwitchRuntimeOptIn.dylib"
+        let installed = binary.deletingLastPathComponent().appendingPathComponent(hook)
+        guard (try? installed.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              FileManager.default.contentsEqual(atPath: installed.path, andPath: bundled.path),
+              (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let data = try? Data(contentsOf: binary, options: .mappedIfSafe) else { return false }
+        return data.range(of: Data("@loader_path/\(hook)".utf8)) != nil
+    }
+
     static func bottle(conf: URL) -> Bottle? {
         guard let data = try? Data(contentsOf: conf) else { return nil }
         let values = values(in: String(decoding: data, as: UTF8.self))
+        let enabled = values["MFXSWITCH_ENABLED"] == "1"
+        let runtime = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks/libMFXSwitchRuntime.dylib")
         return Bottle(
             name: conf.deletingLastPathComponent().lastPathComponent,
             conf: conf,
             installed: values["D3DMETAL_FRAMEWORK_PATH"] != nil || values["FSR4_FRAMEWORK"] != nil ||
                 values["MFXSWITCH_FRAMEWORK"] != nil,
-            usesMFXSwitch: values["MFXSWITCH_ENABLED"] == "1")
+            usesMFXSwitch: enabled,
+            needsRuntimeUpdate: enabled && !runtimeMatches(values, bundled: runtime))
     }
 
     static func list(in directory: URL? = nil, apps: [URL]? = nil) -> [Bottle] {

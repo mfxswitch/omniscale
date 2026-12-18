@@ -66,6 +66,15 @@ class ProviderIDTests(unittest.TestCase):
         del os.environ["MFXSWITCH_PROVIDER_ID"]
         self.assertEqual(self.identifier(), "io.github.fork.project")
 
+    def test_local_identity_after_rename(self):
+        self.git("config", "--local", "omniscale.localProviderBase", "io.github.original.project")
+        self.git("remote", "rename", "origin", "upstream")
+        self.git("remote", "add", "origin", "https://github.com/Fork/Renamed.git")
+        self.assertEqual(self.identifier(False), "io.github.original.project.local")
+        self.assertEqual(self.identifier(), "io.github.fork.renamed")
+        os.environ["GITHUB_REPOSITORY"] = "CI/Project"
+        self.assertEqual(self.identifier(False), "io.github.ci.project.local")
+
     def test_checkout_override(self):
         (self.root / ".env.local").write_text(
             '# local settings\nOTHER=value\nMFXSWITCH_PROVIDER_ID="io.github.fork.project"\n')
@@ -123,12 +132,14 @@ class ProviderIDTests(unittest.TestCase):
 
     def test_build_names(self):
         os.environ["GH_REPO"] = "Original/Project"
-        for release_build, name in [(True, "FSR4Mac"), (False, "FSR4Mac Local")]:
+        for release_build, name in [(True, "OmniScale"), (False, "OmniScale Local")]:
             manifest = build_app.mfxswitch_manifest("v5.0-beta.1", release=release_build)
             self.assertEqual(manifest["name"], name)
             info = plistlib.loads(build_app.info_plist("v5.0-beta.1", manifest["name"]).encode())
             self.assertEqual(info["CFBundleName"], name)
             self.assertEqual(info["CFBundleDisplayName"], name)
+            self.assertEqual(info["CFBundleExecutable"], "OmniScale")
+            self.assertEqual(info["CFBundleIdentifier"], "org.fsr4mac.installer")
 
     def test_beta_version(self):
         info = plistlib.loads(build_app.info_plist("v5.0-beta.1").encode())
@@ -136,6 +147,44 @@ class ProviderIDTests(unittest.TestCase):
         self.assertEqual(info["CFBundleVersion"], "5.0")
         self.assertEqual(info["FSR4ReleaseVersion"], "5.0-beta.1")
         self.assertEqual(build_app.mfxswitch_manifest("v5.0-beta.1")["version"], "5.0-beta.1")
+
+    def test_release_plugin_set(self):
+        rows = [{"modelID": key} for key in ("mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2",
+                                             "fsr.4.1.1.rg", "fsr.4.1.2.rg", "mfx.nvidia.dlss-sr.310.7.0.preset-e",
+                                             "mfx.nvidia.dlss-sr.310.8.0.preset-k", "mfx.intel.xess.2.0.2.68")]
+        build_app.validate_release_models(rows)
+        for invalid in (rows[:-2], rows[:-1], rows + rows[:1], rows[:-1] + [{"modelID": "x4r.xess.simd"}]):
+            with self.assertRaises(ValueError):
+                build_app.validate_release_models(invalid)
+
+    def test_release_shared_weights(self):
+        directory = self.root / "SharedWeights"
+        notices = self.root / "MFXSwitch/Notices"
+        directory.mkdir()
+        notices.mkdir(parents=True)
+        catalog = {}
+        for model in (build_app.FSR_FULL, build_app.FSR_LITE):
+            catalog[model] = {}
+            for preset in ("common", "ultra"):
+                name = f"{model}-{preset}.bin"
+                data = name.encode()
+                (directory / name).write_bytes(data)
+                catalog[model][preset] = dict(name=name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+        (notices / "mfxswitch_weights.json").write_text(json.dumps(catalog))
+        (notices.parent / "WeightCatalog.json").write_text(json.dumps(catalog))
+        release.check_weights(self.root, catalog)
+        extra = directory / "body.bin"
+        extra.write_bytes(b"unexpected")
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            release.check_weights(self.root, catalog)
+        extra.unlink()
+        path = next(directory.iterdir())
+        path.write_bytes(bytes(path.stat().st_size))
+        with self.assertRaisesRegex(ValueError, "Invalid FSR weights"):
+            release.check_weights(self.root, catalog)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            release.check_weights(self.root, catalog)
 
     def test_release_checksums_include_only_runtime_sdks(self):
         pkg = self.root / "test.pkg"
@@ -151,9 +200,11 @@ class ProviderIDTests(unittest.TestCase):
 
     def make_volume(self, identifier, *, omit=None, redirect=None):
         volume = Path(tempfile.mkdtemp(dir=self.root))
-        contents = volume / "FSR4Mac.app/Contents"
+        contents = volume / "OmniScale.app/Contents"
         provider = contents / "Resources/MFXSwitch"
         (provider / "lib").mkdir(parents=True)
+        archive = build_app.mfxsdk.static_framework(provider / "macOS", ios=False, provider_header=True)
+        archive.write_bytes(b"static runtime")
         (contents / "Frameworks").mkdir()
         (provider / "manifest.json").write_text(json.dumps({"id": identifier, "schemaVersion": 2}))
         for name in ("libMFXSwitchRuntime.dylib", "libMFXSwitchProvider.dylib"):
@@ -164,10 +215,21 @@ class ProviderIDTests(unittest.TestCase):
             (contents / "Frameworks" / name).write_bytes(b"binary")
         return volume
 
+    def test_pkg_requires_modeless_mac_framework(self):
+        expected = "io.github.fork.project"
+        volume = self.make_volume(expected)
+        framework = volume / "OmniScale.app/Contents/Resources/MFXSwitch/macOS/MFXSwitchRuntime.framework"
+        (framework / "Resources/MFXSwitch.bundle").mkdir()
+        with self.assertRaisesRegex(ValueError, "modeless"):
+            release.check_pkg_layout(volume, expected)
+        (framework / "Versions/Current").unlink()
+        with self.assertRaisesRegex(ValueError, "framework link"):
+            release.check_pkg_layout(volume, expected)
+
     def test_pkg_rejects_owner_only_resources(self):
         expected = "io.github.fork.project"
         volume = self.make_volume(expected)
-        model = volume / "FSR4Mac.app/Contents/Resources/weights.bin"
+        model = volume / "OmniScale.app/Contents/Resources/weights.bin"
         model.write_bytes(b"test")
         model.chmod(0o600)
         with self.assertRaisesRegex(ValueError, "inaccessible"):

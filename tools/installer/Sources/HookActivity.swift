@@ -259,7 +259,7 @@ final class SandboxDiscovery: NSObject {
 
 private struct SandboxSession {
     let directory: String
-    var published: NativeMode?
+    var published: String?
 
     init?(pid: pid_t) {
         // A directly launched game can announce before NSWorkspace knows it.
@@ -279,7 +279,7 @@ private struct SandboxSession {
         directory = String(cString: root) + "/" + id + "/fsr4-native-macos/activity-v1"
     }
 
-    mutating func read(_ session: String, mode: NativeMode) -> HookActivity? {
+    mutating func read(_ session: String, mode: NativeMode?) -> HookActivity? {
         // Never follow links through a game-controlled cache, or write through
         // a pre-existing file. Keep operations relative to the verified directory.
         let fd = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
@@ -288,14 +288,15 @@ private struct SandboxSession {
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_uid == getuid(),
               let host = HookActivity.record(session, in: fd, sandboxed: true) else { return nil }
-        if mode != published {
+        let selection = mode?.rawValue ?? "auto"
+        if selection != published {
             let tmp = UUID().uuidString
             let out = openat(fd, tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
             guard out >= 0 else { return host }
             defer { close(out) }
-            let bytes = Array(mode.rawValue.utf8)
+            let bytes = Array(selection.utf8)
             if write(out, bytes, bytes.count) == bytes.count, renameat(fd, tmp, fd, session + ".mode") == 0 {
-                published = mode
+                published = selection
             } else {
                 unlinkat(fd, tmp, 0)
             }
@@ -310,14 +311,14 @@ actor GameActivityScanner {
 
     fileprivate func discover(_ session: String, pid: pid_t) {
         guard sandbox[session] == nil, var candidate = SandboxSession(pid: pid),
-              candidate.read(session, mode: .saved()) != nil else { return }
+              candidate.read(session, mode: .preference()) != nil else { return }
         sandbox[session] = candidate
     }
 
     @discardableResult
     func refreshSandboxModes() -> [HookActivity] {
         guard !sandbox.isEmpty else { return [] }
-        let mode = NativeMode.saved()
+        let mode = NativeMode.preference()
         var hosts = [HookActivity]()
         for key in sandbox.keys {
             if let host = sandbox[key]?.read(key, mode: mode) {

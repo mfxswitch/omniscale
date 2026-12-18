@@ -5,7 +5,7 @@ relocatable folder. It requires Apple Silicon and macOS 26 or later.
 The game must allow loading the hook. Upscaling requires MetalFX Temporal. Frame generation independently requires MetalFX interpolation.
 The [CrossOver installer](../tools/crossover/INSTALL.md) installs the model-free
 launcher as `libMFXSwitchRuntimeOptIn.dylib`. Only enabled bottles load the
-account’s default provider. The provider supplies models and shaders.
+Mac’s default provider. The provider supplies models and shaders.
 Metal compiles device-specific pipelines at runtime without external developer tools.
 
 ## Manager build
@@ -16,20 +16,29 @@ The loader resolves the default provider inside the game using the machine-wide
 MFXSwitch registry. The provider installs the hooks. A game with a
 static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
-FSR4Mac packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
+OmniScale packages a [v2 provider](../third_party/mfxswitch/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.0-beta.2 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
-The development app is named `FSR4Mac Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
+Run `python3 tools/installer/build_app.py v5.0 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Omit `--plugins` to test a local provider with only manually installed plugins.
+The development app is named `OmniScale Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
 offers a per-game Steam helper under `Contents/Helpers/FSR4Steam`. The helper
-replaces its process with the game and passes through Steam’s arguments. FSR4Mac can be closed
+replaces its process with the game and passes through Steam’s arguments.
+With NotProton **Native (with plugins)**, the helper validates the Mac game
+and runs the original Steam command through `np-native/run`. It passes the
+runtime alongside the Steam overlay and skips the duplicate OmniScale plugin
+for that launch. Other plugins stay enabled.
+OmniScale can be closed
 once setup is complete. See [Steam setup](PLAY.md#steam-games).
+
+For the complete set of seven upscalers, follow the [release staging instructions](#release-build) and pass `--plugins build/ReleasePlugins` to the local build.
 
 Development builds derive the MFXSwitch ID from `GITHUB_REPOSITORY` or the
 GitHub fetch URL of `origin` and append `.local`. Without either, the ID is
 derived from the checkout path. Set `MFXSWITCH_PROVIDER_ID` to override the
 base ID before the suffix is added.
+
+To retain an existing Local identity after a repository rename, run `git config --local omniscale.localProviderBase io.github.owner.previous-name` with the previous base ID, omitting the `.local` suffix. This checkout setting only affects local builds without an explicit provider ID.
 
 ## Release build
 
@@ -37,19 +46,17 @@ Use a clean Git checkout on Apple Silicon, macOS 26 or later, Xcode with
 the macOS and iPhoneOS SDKs, and Python 3. Import the verified Lite inputs
 once per checkout. Keep generated data under the ignored `build/` folder.
 
-Stage the exact signed `.mfxplugin` bundles to ship in `build/ReleasePlugins`.
-The example assumes a sibling FSR plugin checkout with all four plugins built.
-Add the desired Preset E bundle to that directory separately. Keep private
-weight sets outside it. The release builder requires the default Lite plugin,
-checks plugin identities and signatures, and includes only the selected bundles.
-It never copies plugins from the machine’s active catalog or checks for updates.
+Build the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) first. Use a reviewed checkout of the [Preset E project](https://github.com/mfxswitch/dlss3-mfxplugin) for the macOS sources. Build the experimental Preset K and XeSS XMX plugins in the sibling `Netal` and `x4r` checkouts. Use the plugin version and build number that match that checkout. The manager version is separate.
+
+The staging tool verifies the FSR, Preset K and XeSS bundles and builds Preset E from the source archive that ships under `Contents/Resources/MFXSwitch/Notices`. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
-mkdir -p build/ReleasePlugins
-cp -R ../fsr4-mfxplugin/build/plugins/{Full,FullRG,Lite,LiteRG}.mfxplugin build/ReleasePlugins/
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0-beta.2
-python3 tools/installer/release.py v5.0-beta.2 --check-repo OWNER/REPO
+make -C ../fsr4-mfxplugin plugins-all
+python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins \
+  --netal ../Netal --x4r ../x4r --preset ../d4r --version 0.1.1 --build 21
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.0
+python3 tools/installer/release.py v5.0 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -89,24 +96,23 @@ a temporary test package and tests the SDKs.
 
 The release writes four files under `dist/release/` for the example version.
 
-- `FSR4-Installer-v5.0-beta.2.pkg`
-- `MFXSwitchRuntime-v5.0-beta.2.zip`
-- `MFXSwitchRuntimeBundled-v5.0-beta.2.zip`
+- `OmniScale-Installer-v5.0.pkg`
+- `MFXSwitchRuntime-v5.0.zip`
+- `MFXSwitchRuntimeBundled-v5.0.zip`
 - `SHA256SUMS`
 
-The app in the package includes the iOS SDK. ANR assets are imported
-separately. Signing is ad hoc. The command does not notarize, tag or publish.
+The package contains all seven upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the shared catalog and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. DLSS and XeSS weights and ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
 
 ### Updating MFXSwitch
 
 The runtime, launcher, provider support library, template, tests and specification
-come from [MFXSwitch](https://github.com/pikandchute/mfxswitch). This repository
+come from [MFXSwitch](https://github.com/mfxswitch/mfxswitch). This repository
 pins a complete source snapshot under [third_party/mfxswitch](../third_party/mfxswitch).
-A normal clone includes it. Building FSR4Mac requires no second checkout or GitHub access.
+A normal clone includes it. Building OmniScale requires no second checkout or GitHub access.
 
 Make shared changes in MFXSwitch and run `make test` there. After committing,
 import the reviewed revision from a local clone or a remote branch. For example,
-with the MFXSwitch checkout next to FSR4Mac, run these commands in FSR4Mac.
+with the MFXSwitch checkout next to OmniScale, run these commands in OmniScale.
 
 ```sh
 git subtree pull --prefix=third_party/mfxswitch --squash ../mfxswitch main
@@ -116,7 +122,7 @@ make test-mfxswitch-runtime test-mfxswitch-launcher test-installer
 Review the imported files before publishing them in this public repository.
 The subtree squash commit records the source commit in `git-subtree-split`.
 
-FSR4Mac builds the modeless launcher and provider support archive from
+OmniScale builds the modeless launcher and provider support archive from
 `runtime.mk`. It supplies the FSR 4 adapter in `src/bundled/FSR4.mm`,
 encoder sources, resources and notices to the runtime builder. The app enables
 Lite for its registered iOS framework. The Runtime Bundled SDK includes only
@@ -154,7 +160,7 @@ the following from the repository root. Set `app` to the extracted candidate.
 The live test changes modes on a single scaler in an isolated home directory.
 
 ```sh
-app="$PWD/build/launcher/FSR4Mac Local.app"
+app="$PWD/build/launcher/OmniScale Local.app"
 bash tests/installer/mfxswitch/test.sh "$app"
 bash tests/installer/mfxswitch/launch.sh "$app"
 bash tests/installer/mfxswitch/live_modes.sh "$app"
@@ -200,14 +206,14 @@ temporary bottles and compares rendered frames with an isolated registry.
 It also simulates the older redirect capability.
 
 Before publishing, check a real native Steam game, a NotProton game and a
-standalone CrossOver bottle. Confirm that FSR4Mac shows active upscaling
+standalone CrossOver bottle. Confirm that OmniScale shows active upscaling
 and that switching models works during play. Verify ANR
 selection and removal on the bottle. The iOS packaging test links a device
 binary and checks resources. Rendering still needs a physical device.
 
 ## Live activity
 
-FSR4Mac shows processes that loaded the hook above the game library.
+OmniScale shows processes that loaded the hook above the game library.
 The dot reflects the latest activity from **either** upscaling or frame
 generation. A solid green dot means activity within the last second. A green
 ring covers the next nine seconds. Yellow means the library is loaded and
@@ -244,7 +250,7 @@ Each managed hook locks a private per-process record in
 a 64-bit monotonic timestamp. Updated hooks append the two resolutions, FPS,
 a fallback flag, mean upscale time in nanoseconds, Steam metadata and
 frame generation activity. Publication is limited
-to 10 Hz per scaler. FSR4Mac checks once a second and drops
+to 10 Hz per scaler. OmniScale checks once a second and drops
 unlocked records after exit. Restart games after updating the hook.
 
 For sandboxed Mac games, the hook creates its activity record under
@@ -257,18 +263,18 @@ even while the game’s main thread is blocked.
 The manager derives the cache location from the running game’s bundle ID,
 verifies the locked record and writes the selected mode beside it. The hook
 watches that session’s mode file. The manager checks only announced sessions
-and the normal activity folder. Keep FSR4Mac in Applications so sandboxed
+and the normal activity folder. Keep OmniScale in Applications so sandboxed
 games can read its shaders.
 
 ## Frame generation
 
-The universal hook includes the ANR frame interpolator. FSR4Mac imports
+The universal hook includes the ANR frame interpolator. OmniScale imports
 a [locally built FG-V.B20 runtime folder](../tools/anr/README.md) into `ANR/current` under
-`~/Library/Application Support/fsr4-native-macos`. FSR4Mac stores frame generation settings in `dist/crossover/fg-settings.conf` under the same root.
+`~/Library/Application Support/fsr4-native-macos`. OmniScale stores frame generation settings in `dist/crossover/fg-settings.conf` under the same root.
 
 The provider checks the settings every 500 ms. When ANR is selected, it also
 checks for a readable runtime manifest. Until the first import is available,
-the game uses system MetalFX and FSR4Mac reports native frame generation.
+the game uses system MetalFX and OmniScale reports native frame generation.
 A running game can switch to ANR after import. Restart the game to ensure
 it uses a replacement version of an already loaded ANR runtime.
 Legacy V.B14 preparation remains
@@ -277,7 +283,7 @@ available through the [command-line workflow](ANR_RESEARCH.md).
 ## Mode selection
 
 The global preference is `~/Library/Application Support/fsr4-native-macos/override-mode`.
-The FSR4Mac provider reads it at startup, including in CrossOver.
+The OmniScale provider reads it at startup, including in CrossOver.
 Launchers leave the model choice to the provider. A background directory watcher
 picks up atomic replacements of the preference file. At the next encode the
 hook consumes the in-memory mode, resets temporal history for each scaler
@@ -287,12 +293,12 @@ needed for this selection.
 The launcher follows the registry’s `default` symlink directly. This can work even when
 the game cannot enumerate providers. The resolved provider and its resources
 still need to be accessible to the game.
-Once loaded, the FSR4Mac provider defaults to Lite until the manager connects
+Once loaded, the OmniScale provider defaults to Lite until the manager connects
 or the game selects a model.
 No launcher needs to pass open files. If the manager quits, the game keeps
 its last selection until the manager reconnects.
 
-FSR4Mac runs the Swift bottle installer in process. The standalone CrossOver
+OmniScale runs the Swift bottle installer in process. The standalone CrossOver
 ZIP exposes the same installer through the `fsr4-bottle` command. Both stage and sign
 a copy of the local framework and verify the binary and hook signatures.
 When Rosetta is present, a separate Intel process also verifies that the hook loads.
@@ -389,17 +395,17 @@ HLSL or SPIR-V variant on the player's machine.
 
 ## Shared model weights
 
-On launch, FSR4Mac verifies the common and Ultra Performance initializer files for
+On launch, OmniScale verifies the common and Ultra Performance initializer files for
 Full and Lite against the [MFXSwitch weight catalog](../third_party/mfxswitch/docs/mfxswitch_weights.json).
 The manager publishes four regular files in the [machine-wide weight store](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md). Each filename starts with three English BIP39 words followed by the full lowercase SHA-256 digest. The provider can still read older digest-only files. Existing valid entries are reused and conflicts are reported. The iOS framework includes its own resources.
 
-The installer prepares `/Library/Application Support/MFXSwitch/` and `/Library/Application Support/FSR4Mac/Plugins/` for administrators. The registry, weights and plugin directory are shared. Model preferences, game settings and ANR imports remain per user. Installation leaves the old home registry untouched. Rebuild static clients and replace old launcher copies to use the new location.
+The installer protects `/Library/Application Support/MFXSwitch/` and its `providers/` directory with root ownership and mode `0755`. Registry changes require administrator authorization. All accounts can import and repair weights. The plugin store at `/Library/Application Support/FSR4Mac/Plugins/` remains writable by administrator accounts. The registry, weights and plugin directory are shared. Model preferences, game settings and ANR imports remain per user. Installation leaves the old home registry untouched. Rebuild static clients and replace old launcher copies to use the new location.
 
 Run `bash tests/installer/mfxswitch/launch.sh "$app"` for weight and registration tests. The signed fixture in `tests/installer/mfxswitch/sandbox.sh` checks all four files in an isolated test store.
 
 ## Discovery for other launchers
 
-Use the [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md). FSR4Mac registers
+Use the [injected runtime](../third_party/mfxswitch/docs/MFXSWITCH_LAUNCHER.md). OmniScale registers
 `Contents/Resources/MFXSwitch` in the machine-wide
 `/Library/Application Support/MFXSwitch/` registry. One manifest advertises
 both temporal upscaling and frame generation. Importing ANR changes runtime
@@ -409,16 +415,15 @@ Unregistering follows the [MFXSwitch replacement rules](../third_party/mfxswitch
 The provider loads assets relative to its registration. Outside the sandbox it reads `~/Library/Application Support/fsr4-native-macos/override-mode`
 at startup, follows changes during play and defaults to Lite. The standalone builder omits the registration
 manifest. Test a packaged app with
-`tests/installer/mfxswitch/test.sh "/path/to/FSR4Mac.app"`.
-Run `tests/installer/mfxswitch/live_modes.sh "/path/to/FSR4Mac.app"` on
+`tests/installer/mfxswitch/test.sh "/path/to/OmniScale.app"`.
+Run `tests/installer/mfxswitch/live_modes.sh "/path/to/OmniScale.app"` on
 a Metal-capable Mac to check live transitions on a single classic scaler.
 
 ### Third-party integrations
 
-- **NotProton** runners with built-in MFXSwitch v2 support need no plugin.
-  For older plugin-capable runners, all providers can share
+- **NotProton** providers can share
   `~/Library/Application Support/notproton/plugins/60-mfxswitch.conf`
-  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v7 plugin installs
+  and the Steam switch `NOTPROTON_MFXSWITCH_DEFAULT`. The v8 plugin installs
   the modeless launcher at
   `~/Library/Application Support/notproton/libMFXSwitchRuntime.dylib`.
   Steam can enable the switch even without a registered provider. The
@@ -456,10 +461,10 @@ The IPA contains the linked executable and resource bundle. Leave out the framew
 #### Model selection
 
 Use the [runtime model picker](../third_party/mfxswitch/docs/MFXSWITCH_RUNTIME.md#offer-a-model-picker) to choose
-a bundled model or system MetalFX. FSR4Mac’s registered iOS framework includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
+a bundled model or system MetalFX. OmniScale’s registered iOS framework includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
 Use the [MFXSwitch model ID](../third_party/mfxswitch/docs/MFXSWITCH_REGISTRY.md#well-known-ids)
-for both the macOS and iOS C APIs. FSR4Mac maps each ID to an internal
+for both the macOS and iOS C APIs. OmniScale maps each ID to an internal
 profile. CLI arguments and `FSR4_PROFILE` still use the profile column.
 
 | MFXSwitch ID | Display name | Runtime profile |

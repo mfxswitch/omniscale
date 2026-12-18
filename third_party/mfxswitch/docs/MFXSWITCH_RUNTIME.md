@@ -19,9 +19,9 @@ The Runtime SDK supports Apple silicon Macs running macOS 26 or later. Individua
 | Runtime SDK (`MFXSwitchRuntime`) | None |
 | Runtime Bundled SDK (`MFXSwitchRuntimeBundled`) | FSR 4 Full and Full RG |
 
-On macOS, both packages follow the player’s default provider when available. Without one, `MFXSwitchRuntimeBundled` defaults to Full RG. FSR4Mac’s installed macOS provider also offers Lite and Lite RG. Neither Lite variant ships in the SDKs.
+On macOS, both packages follow the player’s default provider when available. Without one, `MFXSwitchRuntimeBundled` defaults to Full RG. OmniScale’s installed macOS provider also offers Lite and Lite RG. Neither Lite variant ships in the SDKs.
 
-Both packages use a static `MFXSwitchRuntime.xcframework` with a universal macOS slice and an arm64 iOS device slice. In Swift, use `import MFXSwitchRuntime` with either package. For manual linking, add the XCFramework to the game executable, select **Do Not Embed** and follow the README included in the [SDK download](https://github.com/pikandchute/fsr4-native-macos/releases). For bundled models, copy the selected framework’s `MFXSwitch.bundle` into the app resources. SwiftPM handles resources automatically.
+Both packages use a static `MFXSwitchRuntime.xcframework` with a universal macOS slice and an arm64 iOS device slice. In Swift, use `import MFXSwitchRuntime` with either package. For manual linking, add the XCFramework to the game executable, select **Do Not Embed** and follow the README included in the [SDK download](https://github.com/mfxswitch/omniscale/releases). For bundled models, copy the selected framework’s `MFXSwitch.bundle` into the app resources. SwiftPM handles resources automatically.
 
 ## Initialize the renderer
 
@@ -47,13 +47,13 @@ If your game needs to choose a provider or ask for approval before loading one, 
 
 ## iOS integration and model selection
 
-On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. FSR4Mac’s registered iOS framework includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
+On arm64 devices running iOS 26 or later, the runtime intercepts MetalFX temporal upscaling. For a recompilation, your IPA builder can get the runtime and models from a provider registered on the Mac that builds the app. The finished app runs independently and doesn’t load a provider on the device. OmniScale’s registered iOS framework includes Full, Full RG, Lite and Lite RG. The separate Runtime Bundled SDK download includes only Full and Full RG. Both default to Full RG.
 
 ### Build with a registered provider
 
 Start with `/Library/Application Support/MFXSwitch/default/` on the build Mac. Check the [iOS manifest fields](MFXSWITCH_REGISTRY.md#ios-manifest-fields) for `ios.runtimeABI: 4`. If the default provider lacks the iOS runtime, choose another registered provider that includes it. Use the same provider directory throughout the build.
 
-Use `iOS/MFXSwitchRuntime.framework` from that registration. Alternatively, the [Runtime Bundled SDK download](https://github.com/pikandchute/fsr4-native-macos/releases) includes the device framework under `MFXSwitchRuntime.xcframework/ios-arm64/`. For SwiftPM, select the game product and skip the manual linking and resource steps below.
+Use `iOS/MFXSwitchRuntime.framework` from that registration. Alternatively, the [Runtime Bundled SDK download](https://github.com/mfxswitch/omniscale/releases) includes the device framework under `MFXSwitchRuntime.xcframework/ios-arm64/`. For SwiftPM, select the game product and skip the manual linking and resource steps below.
 
 1. Link the static framework into the game executable. Select **Do Not Embed** in Xcode. For command-line builds, pass `-F <framework-parent-directory> -framework MFXSwitchRuntime -framework Foundation -framework Metal -framework MetalFX -lc++`.
 2. Add the framework’s `MFXSwitch.bundle` to **Copy Bundle Resources**. For a custom IPA builder, copy it intact to `Payload/Game.app/MFXSwitch.bundle` before signing. Leave the static framework itself out of the IPA.

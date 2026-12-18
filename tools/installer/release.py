@@ -27,6 +27,24 @@ def revision():
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
 
 
+def check_weights(resources, catalog):
+    expected = {model: catalog[model] for model in (installer.FSR_FULL, installer.FSR_LITE)}
+    provider = resources / "MFXSwitch"
+    if json.loads((provider / "WeightCatalog.json").read_text()) != catalog:
+        raise ValueError("Manager weight catalog does not match MFXSwitch")
+    if json.loads((provider / "Notices/mfxswitch_weights.json").read_text()) != expected:
+        raise ValueError("Incorrect bundled weight catalog")
+    directory = resources / "SharedWeights"
+    files = {w["name"]: w for group in expected.values() for w in group.values()}
+    if len(files) != 4 or {p.name for p in directory.iterdir()} != files.keys():
+        raise ValueError("Expected exactly the four Full and Lite weight files")
+    for name, weight in files.items():
+        path = directory / name
+        if (path.is_symlink() or path.stat().st_size != weight["bytes"] or
+                hashlib.sha256(path.read_bytes()).hexdigest() != weight["sha256"]):
+            raise ValueError(f"Invalid FSR weights: {name}")
+
+
 def check_payload(app, crossover, version):
     resources = app / "Contents/Resources"
     frameworks = app / "Contents/Frameworks"
@@ -38,11 +56,31 @@ def check_payload(app, crossover, version):
         raise ValueError("Unexpected registered libraries")
     plugin_dir = provider / "Upscalers"
     rows = json.loads((plugin_dir / "active.json").read_text())["plugins"]
-    if not any(row["modelID"] == installer.FSR_LITE for row in rows):
-        raise ValueError("Missing default upscaler plugin")
+    installer.validate_release_models(rows)
+    for name in installer.PLUGIN_NOTICES:
+        if not (provider / "Notices" / name).read_bytes().strip():
+            raise ValueError(f"Empty notice for {name}")
+    catalog = json.loads((ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json").read_text())
+    check_weights(resources, catalog)
+    run("codesign", "--verify", "--strict", app / "Contents/Helpers/UpscalerBenchmark")
+    with zipfile.ZipFile(provider / "Notices/PresetE-source.zip") as source:
+        if source.testzip() or not {"LICENSE", "NOTICE", "macos/plugin.mm", "macos/release.py"} <= set(source.namelist()):
+            raise ValueError("Incomplete Preset E source")
+    if set(plugin_dir.iterdir()) != {plugin_dir / "active.json", *(plugin_dir / (r["sha256"] + ".mfxplugin") for r in rows)}:
+        raise ValueError("Unexpected bundled plugin files")
     for row in rows:
         path = plugin_dir / (row["sha256"] + ".mfxplugin")
         info = json.loads(subprocess.check_output([app / "Contents/Helpers/UpscalerTool", "inspect", path]))
+        if info["experimental"] != (row["modelID"] in installer.EXPERIMENTAL_MODELS):
+            raise ValueError(f"Incorrect experimental flag at {path}")
+        weight_id = installer.RELEASE_MODELS[row["modelID"]]
+        expected_weights = {(weight_id, w["sha256"], w["bytes"]) for w in catalog[weight_id].values()}
+        if {(w["modelID"], w["sha256"], w["bytes"]) for w in info["weights"]} != expected_weights:
+            raise ValueError(f"Plugin weight requirements do not match the catalog at {path}")
+        if row["modelID"] == installer.PRESET_E:
+            assets = path / "Contents/Resources"
+            if {f.name for f in assets.iterdir()} != {"manifest.json", "native.metallib", "tensor.metallib"}:
+                raise ValueError("Unexpected Preset E assets")
         if any(info[key] != value for key, value in row.items()):
             raise ValueError(f"Incorrect bundled plugin at {path}")
     for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime",
@@ -102,7 +140,25 @@ def check_pkg_layout(volume, expected):
         if (not link.is_symlink() or link.readlink() != Path("../../../Frameworks") / name or
                 binary.is_symlink() or not binary.is_file() or not binary.stat().st_size):
             raise ValueError(f"Incorrect MFXSwitch link or binary for {name}")
+    check_mac_framework(provider / "macOS/MFXSwitchRuntime.framework")
     return app
+
+
+def check_mac_framework(framework):
+    links = {"Versions/Current": "A"}
+    links.update({name: f"Versions/Current/{name}"
+                  for name in ("Headers", "Modules", "Resources", "MFXSwitchRuntime")})
+    for name, target in links.items():
+        link = framework / name
+        if not link.is_symlink() or link.readlink() != Path(target):
+            raise ValueError(f"Incorrect macOS framework link: {name}")
+    for name in ("Headers/MFXSwitchRuntime.h", "Modules/module.modulemap",
+                 "Resources/Info.plist", "MFXSwitchRuntime"):
+        path = framework / "Versions/A" / name
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"Missing macOS framework file: {name}")
+    if (framework / "Resources/MFXSwitch.bundle").exists():
+        raise ValueError("Expected a modeless macOS framework")
 
 
 def check_pkg(pkg, expected, extract_to=None):
@@ -113,6 +169,9 @@ def check_pkg(pkg, expected, extract_to=None):
         if (metadata.get("install-location") != "/Applications" or
                 metadata.get("identifier") != "org.fsr4mac.installer.pkg" or
                 metadata.find("scripts/preinstall") is None or
+                metadata.find("scripts/postinstall") is None or
+                not (expanded / "Scripts/registry-tool").is_file() or
+                (expanded / "Scripts/postinstall").read_bytes() != (installer.HERE / "postinstall").read_bytes() or
                 (expanded / "Scripts/preinstall").read_bytes() != (installer.HERE / "preinstall").read_bytes()):
             raise ValueError("Invalid installer location, identifier or registry setup script")
         app = check_pkg_layout(expanded / "Payload", expected)
@@ -131,6 +190,10 @@ def check_sdk_payloads(stage, resources):
         runtime = "libMFXSwitchRuntime.dylib"
         if archive.read(f"MFXSwitchRuntime/Launcher/lib/{runtime}") != (resources / "MFXSwitch/lib" / runtime).read_bytes():
             raise ValueError("SDK and registered launcher differ")
+        mac = "MFXSwitchRuntime.xcframework/macos-arm64_x86_64/MFXSwitchRuntime.framework"
+        framework = resources / "MFXSwitch/macOS/MFXSwitchRuntime.framework"
+        if archive.read(f"MFXSwitchRuntime/{mac}/Versions/A/MFXSwitchRuntime") != (framework / "MFXSwitchRuntime").read_bytes():
+            raise ValueError("SDK and registered macOS static runtime differ")
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(stage / "MFXSwitchRuntimeBundled.zip") as archive:
         notices = Path(tmp) / "Notices"
         installer.write_notices(notices)
@@ -187,7 +250,7 @@ def release(version, out, plugins):
         raise SystemExit("Import the Lite model and shaders first. See docs/NATIVE_RUNTIME.md. "
                          f"Missing {error.filename}") from error
     run("xcrun", "--sdk", "iphoneos", "--show-sdk-path")
-    run("make", "test-installer")
+    run("make", "test-installer", "test-upscaler-plugins")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
@@ -200,6 +263,7 @@ def release(version, out, plugins):
             "--out", stage, "--prebuilt", extracted / "Contents/Resources")
         crossover = stage / f"fsr4-mac-{version}-crossover.zip"
         check_payload(extracted, crossover, version)
+        run(sys.executable, "tests/installer/mfxswitch/fresh_plugins.py", extracted)
         run("bash", "tests/installer/mfxswitch/test.sh", extracted)
         run("bash", "tests/installer/mfxswitch/launch.sh", extracted)
         run("bash", "tests/provider/test.sh", extracted)
@@ -223,7 +287,7 @@ if __name__ == "__main__":
         parser.error("Use a version such as v5.0, v5.0.1 or v5.0-beta.1")
     try:
         if args.check_repo:
-            pkg = args.out / f"FSR4-Installer-{args.version}.pkg"
+            pkg = args.out / f"OmniScale-Installer-{args.version}.pkg"
             expected = installer.repository_id(args.check_repo)
             check_pkg(pkg, expected)
             print(f"{pkg}: verified {expected}")

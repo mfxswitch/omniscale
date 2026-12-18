@@ -96,7 +96,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("version")
     p.add_argument("--out", default=str(ROOT / "dist" / "release"))
-    p.add_argument("--prebuilt", type=Path, help="FSR4Mac.app/Contents/Resources")
+    p.add_argument("--prebuilt", type=Path, help="OmniScale.app/Contents/Resources")
     args = p.parse_args()
     name = f"fsr4-mac-{args.version}-crossover"
     out = Path(args.out) / f"{name}.zip"

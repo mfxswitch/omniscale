@@ -97,7 +97,9 @@ static FSR4Sampler *fsr4_sampler(id<MTLDevice> device) {
         if (![set.name isEqual:MTLCommonCounterSetTimestamp]) continue;
         MTLCounterSampleBufferDescriptor *d = [MTLCounterSampleBufferDescriptor new];
         d.counterSet = set;
-        d.sampleCount = 32;
+        // Two timestamps per compute encoder. Preset K uses 76 encoders
+        // at 1080p, and a partial sample would underreport the frame cost.
+        d.sampleCount = 2 * 256;
         d.storageMode = MTLStorageModeShared;
         sampler->samples = [device newCounterSampleBufferWithDescriptor:d error:NULL];
         break;

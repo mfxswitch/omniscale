@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = hashlib.sha256(b"test").hexdigest()
-WEIGHT = dict(modelID="org.test.source", sha256=SHA, bytes=4)
+WEIGHT = dict(modelID="org.test.source", sha256=SHA, bytes=4, fingerprint="49d6dac7d53cbed6")
 SDK = ROOT / "third_party/mfxswitch/src/runtime"
 
 
@@ -73,10 +73,10 @@ def check(tmp):
     (provider / "manifest.json").write_text('{"id":"org.example.local"}')
     store = tmp / "store/org.example.local"
     store.parent.mkdir()
-    filename = "panel-custom-call-" + SHA
+    filename = "panel-custom-call-49d6dac7d53cbed6-" + SHA
     target = tmp / "weights/sha256/org.test.source" / filename
     target.parent.mkdir(parents=True)
-    a = plugin("a", weights=[WEIGHT])
+    a = plugin("a", weights=[WEIGHT], experimental=True)
     b = plugin("b")
     contents = tmp / "Contents"
     (contents / "Helpers").mkdir(parents=True)
@@ -89,10 +89,12 @@ def check(tmp):
     included = provider / "Upscalers"
     included.mkdir()
     review = tool("inspect", a)
+    assert review["experimental"] is True and tool("inspect", b)["experimental"] is False
     row = {key: review[key] for key in ("id", "modelID", "sha256")}
     shutil.copytree(a, included / (row["sha256"] + ".mfxplugin"))
     (included / "active.json").write_text(json.dumps(dict(version=1, plugins=[row])))
     bundled, = tool("list", provider)
+    assert bundled["experimental"] is True
     assert bundled["weights"][0]["filename"] == filename
     assert bundled["bundled"] and bundled["issue"] == "weights" and not store.exists()
     game("", ["a"])
@@ -109,6 +111,12 @@ def check(tmp):
     install(plugin("other", model="model.a"), error="duplicate")
     shutil.rmtree(included)
     target.unlink()
+    for experimental in (False, True):
+        lite = install(plugin("lite", str(int(experimental) + 1), model="mfx.amd.fsr.4.1.2",
+                              experimental=experimental))
+        assert lite["experimental"] is experimental
+        subprocess.run([tmp / "catalog", provider, "experimental" if experimental else "stable"], check=True)
+        tool("remove", provider, lite["id"], lite["sha256"])
     print("Bundled discovery, weight import, manual override and restoration passed")
 
     developer = Path(subprocess.check_output(["xcode-select", "-p"], text=True).strip())
@@ -126,12 +134,16 @@ def check(tmp):
     game("", ["a"])
     target.write_bytes(b"oops")
     game("", ["a"])
-    tool("weights", provider, first["sha256"], raw, error="weightStore")
+    raw.write_bytes(b"nope")
+    tool("weights", provider, first["sha256"], raw, error="weight")
     assert target.read_bytes() == b"oops"
+    raw.write_bytes(b"test")
+    tool("weights", provider, first["sha256"], raw)
+    assert target.read_bytes() == b"test"
     target.unlink()
     target.symlink_to(tmp / "missing")
-    tool("weights", provider, first["sha256"], raw, error="weightStore")
-    assert target.is_symlink() and not (tmp / "missing").exists()
+    tool("weights", provider, first["sha256"], raw)
+    assert not target.is_symlink() and target.read_bytes() == b"test" and not (tmp / "missing").exists()
     target.unlink()
     raw.write_bytes(b"nope")
     tool("weights", provider, first["sha256"], raw, error="weight")
@@ -170,7 +182,7 @@ def check(tmp):
     tool("weights", provider, update["sha256"], archive, error="weight")
     assert not target.exists() and not (tmp / SHA).exists()
     other = hashlib.sha256(b"more").hexdigest()
-    second = install(plugin("set", weights=[WEIGHT, dict(WEIGHT, sha256=other)]))
+    second = install(plugin("set", weights=[WEIGHT, dict(modelID=WEIGHT["modelID"], sha256=other, bytes=4)]))
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(SHA, b"test")
         z.writestr("blur-seven-vicious-" + other, b"more")
@@ -178,11 +190,117 @@ def check(tmp):
         z.writestr("unrelated", b"ignore")
     tool("weights", provider, second["sha256"], archive)
     assert target.read_bytes() == b"test" and (target.parent / ("blur-seven-vicious-" + other)).read_bytes() == b"more"
+    inventory = tool("weight-list", provider)
+    assert len(inventory["weights"]) == 2 and all(f["available"] for f in inventory["weights"])
+    staging = tmp / "export"
+    staging.mkdir()
+    # A partially installed model shares one file and supplies a distinct weight.
+    extra = b"also"
+    digest = hashlib.sha256(extra).hexdigest()
+    model = "org.test.partial"
+    partial = install(plugin("partial", weights=[dict(WEIGHT, modelID=model),
+        dict(modelID=model, sha256=digest, bytes=4),
+        dict(modelID=model, sha256=hashlib.sha256(b"none").hexdigest(), bytes=4)]))
+    raw.write_bytes(extra)
+    tool("weight-import", provider, raw)
+    raw.write_bytes(b"test")
+    tool("weight-import", provider, raw)
+    partial_dir = target.parent.parent / model
+    assert partial_dir.stat().st_mode & 0o1777 == 0o777
+    assert len(list(partial_dir.iterdir())) == 2
+    tool("weight-export", provider, staging)
+    with zipfile.ZipFile(staging / "set.zip") as z:
+        assert len(z.namelist()) == 3
+        assert {filename, "blur-seven-vicious-e8b1abaa3394c9e1-" + other} <= set(z.namelist())
+        assert z.read(next(n for n in z.namelist() if n.endswith(digest))) == extra
+        assert z.read(filename) == b"test"
+    target.unlink()
+    (target.parent / ("blur-seven-vicious-" + other)).unlink()
+    for path in partial_dir.iterdir():
+        path.unlink()
+    tool("weight-import", provider, staging / "set.zip")
+    assert sorted(p.read_bytes() for p in partial_dir.iterdir()) == [extra, b"test"]
+    tool("remove", provider, partial["id"], partial["sha256"])
+    assert target.read_bytes() == b"test"
     assert len(list(target.parent.iterdir())) == 2 and not (tmp / "escape").exists()
     game("model.b=1 model.a=2 model.set=1 ")
     tool("remove", provider, second["id"], second["sha256"])
     assert target.exists() and (target.parent / ("blur-seven-vicious-" + other)).exists()
     target.unlink()
+    shutil.copyfile(ROOT / "third_party/mfxswitch/docs/mfxswitch_weights.json", provider / "WeightCatalog.json")
+    known = [f for f in tool("weight-list", provider)["weights"] if f["known"]]
+    sources = json.loads((ROOT / "tools/installer/Resources/DLLCatalog.json").read_text())
+    assert set(sources) == {f["modelID"] for f in known}
+    for model, source in sources.items():
+        assert source["url"].startswith("https://") and source["builds"]
+        for build_info in source["builds"]:
+            assert build_info["filename"].endswith(".dll")
+            assert len(bytes.fromhex(build_info["sha256"])) == 32
+    preset_k, = [f for f in known if f["modelID"].endswith("preset-k")]
+    assert preset_k["bytes"] == 4325996
+    assert preset_k["sha256"] == "f90c3ed97e346be6700fb2dde9e8342e285d6f87846bd24921d0c24ab0073491"
+    assert len(known) == 40 and not any(f["available"] for f in known)
+    lite = [ROOT / "build/fsr412_model" / f["name"] for f in known if f["modelID"] == "mfx.amd.fsr.4.1.2"]
+    if all(f.exists() for f in lite):
+        sample = tmp / "relocated.dll"
+        # Same first window, different remaining bytes. Neither a false
+        # match nor a truncated second file should install a partial set.
+        first_bytes, last_bytes = [f.read_bytes() for f in lite]
+        prefix = b"MZ" + bytes(31) + first_bytes[:64] + bytes(len(first_bytes) - 64)
+        sample.write_bytes(prefix + last_bytes)
+        tool("weight-import", provider, sample, error="dll")
+        assert not (target.parent.parent / "mfx.amd.fsr.4.1.2").exists()
+        sample.write_bytes(prefix + first_bytes + bytes(129) + last_bytes[:-1])
+        tool("weight-import", provider, sample, error="dll")
+        sample.write_bytes(prefix + first_bytes + bytes(129) + last_bytes)
+        tool("weight-import", provider, sample)
+        assert sum(f["available"] for f in tool("weight-list", provider)["weights"] if f["known"]) == 2
+    full = "mfx.amd.fsr.4.1.1"
+    provenance = json.loads((ROOT / "third_party/fsr411/import_manifest.json").read_text())
+    assert sources[full]["builds"][0]["sha256"] == provenance["source"]["sha256"]
+    if dll := os.environ.get("TEST_FSR_FULL_DLL"):
+        tool("weight-import", provider, dll)
+        for f in known:
+            if f["modelID"] == full:
+                assert (target.parent.parent / full / f["filename"]).read_bytes() == (ROOT / "third_party/fsr411" / f["name"]).read_bytes()
+    model = "mfx.intel.xess.2.0.2.68"
+    bank_info, = [f for f in known if f["modelID"] == model]
+    assert bank_info["bytes"] == 291744 and bank_info["fingerprint"] == "fe9c7433d1c6f744"
+    if dll := os.environ.get("TEST_XESS_DLL"):
+        # Catalog import works before a plugin is installed.
+        tool("weight-import", provider, dll)
+        xess, = [f for f in tool("weight-list", provider)["weights"] if f["modelID"] == model]
+        assert xess["available"] and xess["known"]
+        bank = (target.parent.parent / model / xess["filename"]).read_bytes()
+        assert bank == Path(dll).read_bytes()[0x355730:0x39cad0]
+        row = install(plugin("xess", model=model, weights=[{k: xess[k] for k in
+                              ("modelID", "sha256", "bytes", "fingerprint")}]))
+        assert not next(p for p in tool("list", provider) if p["id"] == row["id"])["missing"]
+        tool("remove", provider, row["id"], row["sha256"])
+    if dll := os.environ.get("TEST_PRESET_E_DLL"):
+        tool("weight-import", provider, dll)
+        preset = [f for f in tool("weight-list", provider)["weights"] if f["modelID"].endswith("preset-e")]
+        assert len(preset) == 34 and all(f["available"] for f in preset)
+        source = Path(dll).read_bytes()
+        tensors = [(target.parent.parent / f["modelID"] / f["filename"]).read_bytes() for f in preset]
+        assert all(t in source for t in tensors)
+        # Move and reorder the tensors, with a false first window and no DLL headers.
+        relocated = tmp / "unknown.dll"
+        prefix = b"MZ" + tensors[0][:64] + bytes(len(tensors[0]))
+        relocated.write_bytes(prefix + b"gap".join(reversed(tensors)))
+        for f in preset:
+            (target.parent.parent / f["modelID"] / f["filename"]).unlink()
+        partial = tmp / "partial.dll"
+        partial.write_bytes(prefix + b"gap".join(tensors[1:]))
+        tool("weight-import", provider, partial, error="dll")
+        assert not any((target.parent.parent / f["modelID"] / f["filename"]).exists() for f in preset)
+        tool("weight-import", provider, relocated)
+        assert all((target.parent.parent / f["modelID"] / f["filename"]).exists() for f in preset)
+    bad = tmp / "truncated.dll"
+    bad.write_bytes(b"MZ" + bytes(14) + bytes.fromhex("00000800") + bytes(12) + bytes.fromhex("85e8eabc") + bytes(30000))
+    tool("weight-import", provider, bad, error="dll")
+
+    (provider / "WeightCatalog.json").unlink()
     print("Verified single files and ZIP weight sets, conflicts, link safety and removal")
 
     install(plugin("alt", model="model.b"), error="duplicate")
@@ -203,9 +321,11 @@ def check(tmp):
     install(plugin("short", short=True))
     install(plugin("mismatch", api="model.wrong"))
     game("model.b=1 ", ["future", "gpu", "a"])
-    for key, invalid in [("boolean", dict(abi=True)), ("type", dict(type="framegen")),
+    for key, invalid in [("flag", dict(experimental=1)), ("stringflag", dict(experimental="false")),
+                         ("nullflag", dict(experimental=None)), ("boolean", dict(abi=True)), ("type", dict(type="framegen")),
                          ("path", dict(model="../bad")), ("reserved", dict(model="system")),
-                         ("dup", dict(weights=[WEIGHT, WEIGHT])), ("negative", dict(weights=[dict(WEIGHT, bytes=-1)]))]:
+                         ("dup", dict(weights=[WEIGHT, WEIGHT])), ("negative", dict(weights=[dict(WEIGHT, bytes=-1)])),
+                         ("badmarker", dict(weights=[dict(WEIGHT, fingerprint="123")]))]:
         tool("inspect", plugin(key, **invalid), error="invalid")
     (a / "Contents/Resources/manifest.json").write_text("{}")
     tool("inspect", a, error="invalid")
