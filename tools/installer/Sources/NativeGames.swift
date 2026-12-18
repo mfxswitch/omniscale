@@ -100,11 +100,6 @@ enum NativeGames {
         return result
     }
 
-    static func isNotProtonTool(_ name: String) -> Bool {
-        let id = name.lowercased()
-        return id == "notproton" || id.hasPrefix("notproton_") || id.hasPrefix("notproton-")
-    }
-
     // Only Super Resolution is relevant here. DLSS-G and Ray Reconstruction ship separate DLLs.
     private static func detectsDLSS(in folder: URL) -> Bool {
         guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey],
@@ -271,7 +266,7 @@ enum NativeGames {
 
     static func notProtonGames(_ steam: URL = steam, scanForDLSS: Bool = true) -> [NotProtonGame] {
         guard let tools = compatibilityTools(steam) else { return [] }
-        let ids = Set(tools.filter { $0.key != "0" && isNotProtonTool($0.value) }.keys)
+        let ids = Set(tools.filter { $0.key != "0" && NotProtonPlugin.isNotProtonTool($0.value) }.keys)
         guard !ids.isEmpty else { return [] }
         var seen = Set<String>()
         var games = [NotProtonGame]()

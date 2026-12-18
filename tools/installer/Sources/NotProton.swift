@@ -290,13 +290,18 @@ struct NotProtonPlugin: Sendable {
         if exists(config) { try fm.removeItem(at: config) }
     }
 
+    static func isNotProtonTool(_ name: String) -> Bool {
+        let id = name.lowercased()
+        return id == "notproton" || id.hasPrefix("notproton_") || id.hasPrefix("notproton-")
+    }
+
     // Installation is available before any game has been assigned to NotProton.
     static func installationSupported(version: String?, steam: URL) -> Bool {
         if let version, supportsPlugins(version) { return true }
         let tools = steam.deletingLastPathComponent().appendingPathComponent("compatibilitytools.d")
         let entries = (try? FileManager.default.contentsOfDirectory(at: tools, includingPropertiesForKeys: nil)) ?? []
         return entries.contains { tool in
-            guard NativeGames.isNotProtonTool(tool.lastPathComponent) else { return false }
+            guard isNotProtonTool(tool.lastPathComponent) else { return false }
             let runner = try? String(contentsOf: tool.appendingPathComponent("run"), encoding: .utf8)
             return runner?.contains("NOTPROTON_PLUGIN_LIBS") == true
         }
