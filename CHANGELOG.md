@@ -1,5 +1,13 @@
 # Releases
 
+## v5.1.2 (2026-12-19)
+
+- Compare relative FPS against the system upscaler and include the selected upscaler in benchmarks.
+- Support plugin ZIP imports and confirmed replacements. Fix loading for quarantined manual imports.
+- Bundle FSR 4 build 7 and read DLL sources from plugin manifests.
+- Update CrossOver Preview support, menus and Lite performance warnings.
+- [Setup and upgrade instructions](docs/releases/v5.1.2.md)
+
 ## v5.1.1 (2026-12-19)
 
 - Bundle FSR 4 build 5 for Full, Full RG, Lite and Lite RG with GPU optimizations for Apple M5.
