@@ -1,6 +1,29 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// GitHub's Octicons mark represents the namespace, independent of signer verification.
+@MainActor
+private let githubMark: Image? = {
+    guard let url = Bundle.main.url(forResource: "GitHubMark", withExtension: "svg"),
+          let image = NSImage(contentsOf: url) else { return nil }
+    image.size = NSSize(width: 13, height: 13)
+    return Image(nsImage: image).renderingMode(.template)
+}()
+
+extension UpscalerPlugin {
+    @MainActor
+    func identifierText(detail: String? = nil, host: String? = nil) -> Text {
+        let prefix = "io.github."
+        let mark = id.hasPrefix(prefix) ? githubMark : nil
+        let origin = mark != nil && host?.lowercased() == "github.com" ? nil : host
+        let suffix = [detail, origin].compactMap { $0 }.map { " · " + $0 }.joined()
+        let full = Text(verbatim: id + suffix)
+        guard let mark else { return full }
+        let label: LocalizedStringKey = "\(Text(mark).baselineOffset(-2)) \(Text(verbatim: String(id.dropFirst(prefix.count)) + suffix))"
+        return Text(label).accessibilityLabel(full)
+    }
+}
+
 struct ExperimentalBadge: View {
     var body: some View {
         Text("Experimental")
@@ -71,10 +94,9 @@ struct UpscalerPluginView: View {
                                 if item.experimental == true { ExperimentalBadge() }
                             }
                             let update = PluginUpdate(item)
-                            Text(verbatim: [item.id, item.version.map { "v" + $0 }, update?.feed.host]
-                                .compactMap { $0 }.joined(separator: " · "))
+                            item.identifierText(detail: item.version.map { "v" + $0 }, host: update?.feed.host)
                                 .foregroundStyle(.secondary).textSelection(.enabled)
-                                .help(update?.feed.absoluteString ?? item.id)
+                                .help([item.id, update?.feed.absoluteString].compactMap { $0 }.joined(separator: "\n"))
                             Text(verbatim: item.modelID)
                                 .foregroundStyle(.secondary).textSelection(.enabled)
                             statusRow(item)
@@ -142,15 +164,24 @@ struct UpscalerPluginView: View {
         .frame(width: 600, height: 450)
         .onAppear { plugins.refresh() }
         .sheet(isPresented: $addingURL) { PluginSourceSheet(plugins: plugins) }
-        .alert("Install upscaler plugin?", isPresented: Binding(
+        .alert(plugins.pending?.replacing == nil ? String(localized: "Install upscaler plugin?")
+               : String(localized: "Replace upscaler plugin?"), isPresented: Binding(
             get: { plugins.pending != nil }, set: { if !$0 { plugins.pending = nil } }),
             presenting: plugins.pending) { item in
                 Button("Cancel", role: .cancel) {}
-                Button("Install") { plugins.install(item) }
+                if item.replacing != nil {
+                    Button("Replace", role: .destructive) { plugins.install(item) }
+                } else {
+                    Button("Install") { plugins.install(item) }
+                }
             } message: { item in
                 let plugin = item.plugin
                 let identity = plugin.id + " · v" + (plugin.version ?? "?") + "\n" + plugin.modelID
-                Text("\(plugin.displayName) · \(identity)\n\(plugin.signer)\n\nThis plugin can run code in games for all accounts. Install only if you trust the source. It will replace any installed version with the same ID.")
+                if let previous = item.replacing {
+                    Text("This will replace \(previous.displayName) v\(previous.version ?? "?") with \(plugin.displayName) v\(plugin.version ?? "?").\n\n\(identity)\n\(plugin.signer)\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source.")
+                } else {
+                    Text("\(plugin.displayName) · \(identity)\n\(plugin.signer)\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source.")
+                }
             }
         .alert("Remove upscaler plugin?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -169,7 +200,9 @@ struct UpscalerPluginView: View {
         panel.treatsFilePackagesAsDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
-        if let type = UTType(filenameExtension: "mfxplugin") { panel.allowedContentTypes = [type] }
+        // Finder may identify an extracted plugin as an ordinary folder.
+        // Let the installer inspect the bundle regardless of type registration.
+        panel.allowedContentTypes = [.directory, .zip]
         if panel.runModal() == .OK, let url = panel.url { plugins.inspect(url) }
     }
 }
@@ -274,7 +307,7 @@ private struct PluginSourceSheet: View {
                 if let error = errors[release.id] { Text(error).foregroundStyle(.red) }
                 if let item = reviewed[release.id] {
                     let plugin = item.plugin
-                    Text(verbatim: plugin.id + " · " + plugin.modelID).foregroundStyle(.secondary)
+                    plugin.identifierText(detail: plugin.modelID).foregroundStyle(.secondary).help(plugin.id)
                     Text(verbatim: item.signer)
                     if plugins.installed.contains(where: { $0.id == plugin.id }) {
                         Text("Replaces the installed plugin.").foregroundStyle(.orange)

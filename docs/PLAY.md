@@ -2,7 +2,7 @@
 
 Run the `.pkg` installer and authorize installation. It registers OmniScale and makes it the default only if no default exists. Open **OmniScale** from **Applications** to install its shared weights. Changing the default or unregistering OmniScale requires administrator authorization. The default applies to all users on this Mac. Each user can choose their own upscaling mode.
 
-OmniScale checks for app updates daily. Choose **Yes** to download updates in the background and install them when you quit OmniScale. You can also enable [plugin updates](UPSCALER_PLUGINS.md#update-plugins) separately. Choose **No** to be prompted once per release. You can change either setting in the OmniScale menu or choose **Check for Updates…** at any time. Use the installer package for the first installation.
+OmniScale checks for app updates daily. Choose **Yes** to download updates in the background and install them when you quit OmniScale. You can also enable [plugin updates](UPSCALER_PLUGINS.md#update-plugins) separately. Choose **No** to be prompted once per release. You can change either setting in the OmniScale menu or choose **OmniScale → Check for Updates…** at any time. Use the installer package for the first installation.
 
 When upgrading from an earlier beta, update the NotProton plugin and reinstall the integration in existing CrossOver bottles to refresh their launcher libraries. Older clients still look in the previous per-user registry.
 
@@ -10,7 +10,7 @@ Choose **FSR 4 Full** or **FSR 4 Lite** to get started. Both include their weigh
 
 The DLSS setting in a Windows game only selects the input path. You can still use FSR 4 without importing any NVIDIA files.
 
-Choose **Benchmark Upscalers…** in the app menu to [compare GPU times](UPSCALER_PLUGINS.md#benchmark-upscalers).
+Choose **Upscalers → Benchmark Upscalers…** to [compare GPU times](UPSCALER_PLUGINS.md#benchmark-upscalers).
 
 OmniScale isn’t notarized. If macOS says Apple can’t verify the app on
 first launch, proceed only if you trust the download and are sure it hasn’t
@@ -23,7 +23,7 @@ then use **Add** to select a Mac game, a folder of Mac games, or a CrossOver
 bottle folder containing `cxbottle.conf`.
 
 Direct launches, the native Steam helper, CrossOver and the shared NotProton plugin
-use the Mac’s default upscaling app. Choose **Game Integration → Make Default**
+use the Mac’s default upscaling app. Choose **Integrations → Make Default**
 to use this copy of OmniScale. If the game cannot load the app’s upscaler,
 it keeps using system MetalFX.
 
@@ -34,7 +34,7 @@ above the game list in OmniScale. Click **Update**. OmniScale backs up `localcon
 commands. If you customized a launch command, update the helper path manually
 before removing FSR4Mac.
 
-To undo an update, quit Steam and choose **OmniScale → Restore Steam Launch Options**
+To undo an update, quit Steam and choose **Integrations → Restore Steam Launch Options**
 from the menu bar. Select the account and backup date. OmniScale warns you if
 Steam’s configuration file has changed since the update. Only games still using the
 OmniScale command are restored. Those games need FSR4Mac installed again at its
@@ -62,7 +62,7 @@ to see what the game requires.
 
 ## NotProton
 
-1. In OmniScale, choose **Game Integration → Make Default** if you want to use this copy.
+1. In OmniScale, choose **Integrations → Make Default** if you want to use this copy.
 2. Click **Install Plugin** in the main window. You can do this before adding any games.
    If prompted, click **Update Plugin** instead.
    OmniScale removes the original **FSR 4** plugin once the shared plugin is installed.

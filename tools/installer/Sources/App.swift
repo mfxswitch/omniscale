@@ -48,6 +48,14 @@ struct OmniScaleApp: App {
             CommandGroup(after: .appInfo) {
                 if delegate.appUpdates.supported {
                     Button("Check for Updates…") { delegate.appUpdates.checkNow() }
+                }
+            }
+            CommandGroup(after: .appSettings) {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { delegate.login.enabled },
+                    set: { delegate.login.setEnabled($0) }
+                ))
+                if delegate.appUpdates.supported {
                     Toggle("Automatically Install App Updates", isOn: Binding(
                         get: { delegate.appUpdates.automatic },
                         set: { delegate.appUpdates.setAutomatic($0) }
@@ -58,18 +66,22 @@ struct OmniScaleApp: App {
                     set: { plugin.library.upscalers.setAutomaticUpdates($0) }
                 ))
             }
-            CommandGroup(after: .appSettings) {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { delegate.login.enabled },
-                    set: { delegate.login.setEnabled($0) }
-                ))
-                Divider()
-                Button("Manage Upscaler Plugins…") {
+            CommandMenu("Upscalers") {
+                Button("Manage Plugins…") {
                     delegate.openLauncher?(id: "main")
                     plugin.library.upscalers.showing = true
                 }
                 Button("Manage Weights…") { delegate.openLauncher?(id: "weights") }
+                Divider()
                 Button("Benchmark Upscalers…") { delegate.openLauncher?(id: "benchmark") }
+                Divider()
+                Button("Set Up ANR…") {
+                    delegate.openLauncher?(id: "main")
+                    showANRSetup = true
+                }
+                .disabled(showANRSetup || model.busy)
+            }
+            CommandMenu("Integrations") {
                 Button("Copy Steam Launch Option") { plugin.library.copySteamOption() }
                     .disabled(!plugin.library.launch.ready)
                 if !plugin.library.steamBackups.isEmpty {
@@ -90,8 +102,7 @@ struct OmniScaleApp: App {
                     confirmUninstall = true
                 }
                 .disabled(!plugin.canUninstall || plugin.busy || model.busy)
-                Divider()
-                Menu("Game Integration") {
+                Section {
                     if overrides.isDefault {
                         Text("\(AppInstallation.appName) Is the Default")
                     } else {
@@ -107,19 +118,16 @@ struct OmniScaleApp: App {
                         overrides.unregister()
                     }
                     .disabled(overrides.registration != .ours || !overrides.canManageRegistry)
+                } header: {
+                    Text(verbatim: "MFXSwitch")
                 }
-                Button("Set Up ANR…") {
-                    delegate.openLauncher?(id: "main")
-                    showANRSetup = true
-                }
-                .disabled(showANRSetup || model.busy)
             }
             CommandGroup(replacing: .help) {
                 Link(String(localized: "OmniScale Guide"), destination: ContentView.guideURL)
             }
         }
         Window("Upscaler Benchmark", id: "benchmark") {
-            BenchmarkView(plugins: plugin.library.upscalers)
+            BenchmarkView(library: plugin.library)
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
@@ -297,7 +305,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.setAccessibilityLabel(summary.isEmpty ? AppInstallation.appName : AppInstallation.appName + ". " + summary)
     }
 
-    @objc private func dialogBecameKey(_ notification: Notification) {
+    // Keep AppKit's responder-chain shortcuts available in fields and sheets.
+    // SwiftUI can rebuild the main menu when a different window becomes key.
+    private func simplifyMainMenu() {
+        guard let menu = NSApp.mainMenu else { return }
+        for item in menu.items where !item.isHidden {
+            guard item.title == String(localized: "Edit") || item.title == String(localized: "View") else { continue }
+            item.allowsKeyEquivalentWhenHidden = true
+            item.isHidden = true
+        }
+    }
+
+    @objc private func windowBecameKey(_ notification: Notification) {
+        simplifyMainMenu()
         guard let window = notification.object as? NSWindow,
               window.isSheet || window === NSApp.modalWindow,
               !(window is NSSavePanel) else { return }
@@ -377,7 +397,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `--snapshot <png>`: render the window once the checks finish, then quit
     /// (README screenshots).
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NotificationCenter.default.addObserver(self, selector: #selector(dialogBecameKey(_:)),
+        simplifyMainMenu()
+        NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
         let arguments = CommandLine.arguments
         let event = NSAppleEventManager.shared().currentAppleEvent

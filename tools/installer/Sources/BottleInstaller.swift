@@ -149,19 +149,57 @@ struct BottleInstaller {
 
     // Only edit a private staging copy.
     private func patch(_ url: URL) throws {
-        var bytes = try Data(contentsOf: url)
+        let bytes = try patchedFramework(Data(contentsOf: url))
+        try bytes.write(to: url)
+        try run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", url.path])
+    }
+
+    // Preview ships both architectures in one framework. Mach-O section
+    // offsets are relative to the start of each slice, not the fat header.
+    func patchedFramework(_ input: Data) throws -> Data {
+        let invalid = InstallFailure("Unsupported D3DMetal layout. No changes made.")
+        let intel = 0x01000007, arm = 0x0100000c
+        func big(_ offset: Int) -> Int {
+            input.withUnsafeBytes { Int(UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))) }
+        }
+        guard input.count >= 32, input.range(of: load) == nil else { throw invalid }
+        if big(0) != 0xcafebabe {
+            return try patchedSlice(input, cpu: intel)
+        }
+        // Support the two-slice FAT_MAGIC layout only. Validate both records
+        // before changing either slice and preserve all container offsets.
+        guard input.count >= 48, big(4) == 2 else { throw invalid }
+        var slices: [Int: Range<Int>] = [:]
+        for entry in [8, 28] {
+            let cpu = big(entry), start = big(entry + 8), size = big(entry + 12)
+            let range = start..<(start + size)
+            guard cpu == intel || cpu == arm, slices[cpu] == nil,
+                  start >= 48, size >= 32, range.upperBound <= input.count,
+                  !slices.values.contains(where: { $0.overlaps(range) }) else { throw invalid }
+            slices[cpu] = range
+        }
+        var output = input
+        for (cpu, range) in slices {
+            output.replaceSubrange(range, with: try patchedSlice(input.subdata(in: range), cpu: cpu))
+        }
+        return output
+    }
+
+    private func patchedSlice(_ input: Data, cpu: Int) throws -> Data {
+        var bytes = input
         let invalid = InstallFailure("Unsupported D3DMetal layout. No changes made.")
         func word(_ offset: Int) throws -> Int {
             guard offset >= 0, offset + 4 <= bytes.count else { throw invalid }
             return bytes.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)) }
         }
-        guard try word(0) == 0xfeedfacf, try word(4) == 0x01000007, bytes.range(of: load) == nil else { throw invalid }
+        guard try word(0) == 0xfeedfacf, try word(4) == cpu else { throw invalid }
         let count = try word(16), size = try word(20), end = 32 + size
         var cursor = 32, text = 0
         for _ in 0..<count {
             let cmd = try word(cursor), length = try word(cursor + 4)
             guard length >= 8, cursor + length <= end, end <= bytes.count else { throw invalid }
             if cmd == 0x19 {
+                guard length >= 72 else { throw invalid }
                 let n = try word(cursor + 64)
                 guard 72 + 80 * n <= length else { throw invalid }
                 for i in 0..<n {
@@ -181,8 +219,7 @@ struct BottleInstaller {
         put(20, size + length)
         for (i, value) in [12, length, 24, 0, 65536, 65536].enumerated() { put(end + i * 4, value) }
         bytes.replaceSubrange((end + 24)..<(end + 24 + load.count), with: load)
-        try bytes.write(to: url)
-        try run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", url.path])
+        return bytes
     }
 
     private func probe(_ binary: URL) throws {

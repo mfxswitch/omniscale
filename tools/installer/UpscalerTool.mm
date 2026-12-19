@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include "PluginArchive.h"
 
@@ -62,9 +63,27 @@ bool tree(NSString *bundle, bool normalize = false) {
     return !failed && (!normalize || !chmod(bundle.fileSystemRepresentation, 0755));
 }
 
-bool stage(NSString *source, NSString *folder, NSDictionary *row) {
+// Only the reviewed filesystem import approves running this exact executable.
+// Leave the source, other bundled files and unrelated metadata alone.
+bool approveInstalledFile(NSString *path) {
+    int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return false;
+    struct stat st;
+    bool ok = !fstat(fd, &st) && (S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && st.st_nlink == 1)) &&
+              (fgetxattr(fd, "com.apple.quarantine", nullptr, 0, 0, 0) < 0
+                  ? errno == ENOATTR : !fremovexattr(fd, "com.apple.quarantine", 0));
+    close(fd);
+    return ok;
+}
+
+bool stage(NSString *source, NSString *folder, NSDictionary *row, bool reviewedFile = false) {
     NSString *to = bundlePath(folder, row[@"sha256"]);
-    if (inspect(to, row).info) return true; // re-enable a retained build
+    auto verified = [&](NSString *path) {
+        auto candidate = inspect(path, row);
+        return candidate.info && (!reviewedFile ||
+            (approveInstalledFile(candidate.binary) && approveInstalledFile(path)));
+    };
+    if (verified(to)) return true; // re-enable a retained build
     NSString *stage = [folder stringByAppendingPathComponent:
         [NSString stringWithFormat:@".%@.mfxplugin", NSUUID.UUID.UUIDString]];
     auto fm = NSFileManager.defaultManager;
@@ -76,7 +95,7 @@ bool stage(NSString *source, NSString *folder, NSDictionary *row) {
         return false;
     }
     // Check the actual copy against the exact executable the user approved.
-    bool ok = tree(stage, true) && inspect(stage, row).info &&
+    bool ok = tree(stage, true) && verified(stage) &&
               renamex_np(stage.fileSystemRepresentation, to.fileSystemRepresentation, RENAME_EXCL) == 0;
     if (!ok) [fm removeItemAtPath:stage error:nil];
     return ok;
@@ -332,15 +351,37 @@ int restoreWeights(int dir, NSString *source, NSArray *files, bool scoped) {
     return found ? 0 : fail("weight");
 }
 
-int importWeights(NSArray *files, NSString *source, bool scoped = false) {
+// Read exactly the selected regular file. A helper launched by the app
+// receives the open descriptor on stdin, never a pipe or a second path.
+NSData *readDLL(int fd) {
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        st.st_size > 600 * 1024 * 1024) return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:st.st_size];
+    for (off_t pos = 0; pos < st.st_size;) {
+        ssize_t n = pread(fd, static_cast<char *>(data.mutableBytes) + pos, st.st_size - pos, pos);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return nil;
+        pos += n;
+    }
+    return data;
+}
+
+int importWeights(NSArray *files, NSString *source, bool scoped = false, int dllFD = -1) {
     // Multi-model archives can exceed the single-file limit. restoreWeights bounds each read.
     bool archive = source && [@[@"zip", @"weightset"] containsObject:source.pathExtension.lowercaseString];
     struct stat st;
-    if (!source || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) ||
-        st.st_size <= 0 || (!archive && st.st_size > 600 * 1024 * 1024)) return fail("weight");
+    if (dllFD < 0 && (!source || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || (!archive && st.st_size > 600 * 1024 * 1024))) return fail("weight");
     NSDictionary *extracted = nil;
-    if ([source.pathExtension.lowercaseString isEqual:@"dll"]) {
-        extracted = weight_dll::extract([NSData dataWithContentsOfFile:source], files);
+    if (dllFD >= 0 || [source.pathExtension.lowercaseString isEqual:@"dll"]) {
+        int fd = dllFD >= 0 ? dllFD : open(source.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+        NSData *dll = readDLL(fd);
+        if (dllFD < 0 && fd >= 0) close(fd);
+        if (!dll) return fail("dllRead");
+        if (![files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"fingerprint != nil"]].count)
+            return fail("dllPlugins");
+        extracted = weight_dll::extract(dll, files);
         // Verify a complete model set before publishing any of its files.
         NSMutableSet *complete = [NSMutableSet set], *incomplete = [NSMutableSet set];
         for (NSDictionary *file in files) {
@@ -467,7 +508,8 @@ int seedDefaults(NSString *provider, NSString *folder, NSMutableArray *rows,
     return output(bundled);
 }
 
-int change(NSString *provider, bool install, const char *argument, NSString *approved, NSString *expected = nil, const char *seed = nullptr) {
+int change(NSString *provider, bool install, const char *argument, NSString *approved, NSString *expected = nil, const char *seed = nullptr,
+           NSString *fileReview = nil) {
     NSString *folder = store(providerID(provider));
     if (!folder) return fail("provider");
     const bool cleanup = !argument && !seed;
@@ -481,7 +523,7 @@ int change(NSString *provider, bool install, const char *argument, NSString *app
         for (NSDictionary *row in receipts([provider stringByAppendingPathComponent:@"Upscalers"])) {
             bool sameID = [row[@"id"] isEqual:info[@"id"]];
             bool sameModel = [row[@"modelID"] isEqual:info[@"modelID"]];
-            if (sameID != sameModel) return fail(sameID ? "identity" : "duplicate");
+            if (sameID != sameModel && !(sameID && fileReview.length)) return fail(sameID ? "identity" : "duplicate");
         }
     }
     if (!cleanup && mkdir(folder.fileSystemRepresentation, 0775) && errno != EEXIST) return fail("permissions");
@@ -508,6 +550,10 @@ int change(NSString *provider, bool install, const char *argument, NSString *app
         if ([row[@"id"] isEqual:identifier]) previous = row;
         else if (install && [row[@"modelID"] isEqual:info[@"modelID"]]) return fail("duplicate");
     }
+    // A file review approves a particular installed bundle, or an empty slot.
+    // Check under the publication lock, including when only the model ID changed.
+    if (fileReview && (previous ? ![previous[@"sha256"] isEqual:fileReview] : fileReview.length != 0))
+        return fail("changed");
     if (expected) {
         // Compare the effective version under the same lock as publication.
         // A manual replacement or removal while downloading wins.
@@ -529,10 +575,10 @@ int change(NSString *provider, bool install, const char *argument, NSString *app
         }
     }
     if (install) {
-        if (previous && ![previous[@"modelID"] isEqual:info[@"modelID"]]) return fail("identity");
+        if (previous && !fileReview && ![previous[@"modelID"] isEqual:info[@"modelID"]]) return fail("identity");
         if (rows.count >= 128) return fail("limit");
         NSDictionary *row = @{@"id": identifier, @"modelID": info[@"modelID"], @"sha256": approved};
-        if (!stage(source, folder, row)) return fail("copy");
+        if (!stage(source, folder, row, fileReview != nil)) return fail("copy");
         [rows addObject:row];
     } else if (![previous[@"sha256"] isEqual:approved]) return fail("changed");
     return publishIndex(folder, rows, boot, defaults);
@@ -582,11 +628,15 @@ int main(int argc, char **argv) {
             if (!files) return fail("catalog");
             if (argc == 3 && !strcmp(argv[1], "weight-list"))
                 return output(@{@"plugins": models, @"weights": files});
+            if (argc == 3 && !strcmp(argv[1], "weight-import-dll"))
+                return importWeights(files, nil, false, STDIN_FILENO);
             if (argc == 4 && !strcmp(argv[1], "weight-import"))
                 return importWeights(files, canonical(argv[3]));
             if (argc == 4 && !strcmp(argv[1], "weight-export"))
                 return exportWeights(files, canonical(argv[3]));
         }
+        if (argc == 6 && !strcmp(argv[1], "install-file"))
+            return change(provider, true, argv[3], @(argv[4]), nil, nullptr, @(argv[5]));
         if (argc == 6 && !strcmp(argv[1], "update"))
             return change(provider, true, argv[3], @(argv[4]), @(argv[5]));
         if (argc == 5 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "remove")))

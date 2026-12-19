@@ -1,23 +1,5 @@
 import SwiftUI
 
-private struct DLLSource: Decodable {
-    struct Build: Decodable {
-        let filename: String
-        let version: String?
-        let sha256: String
-    }
-    let source: String
-    let url: URL
-    let path: String?
-    let builds: [Build]
-
-    static let catalog: [String: DLLSource] = {
-        guard let url = Bundle.main.url(forResource: "DLLCatalog", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return [:] }
-        return (try? JSONDecoder().decode([String: DLLSource].self, from: data)) ?? [:]
-    }()
-}
-
 struct WeightDropTarget: ViewModifier {
     let plugins: UpscalerPlugins
     var onImport: (() -> Void)? = nil
@@ -124,21 +106,18 @@ struct WeightManager: View {
     }
 
     private func detail(_ set: WeightSet) -> some View {
-        let dll = DLLSource.catalog[set.id]
-        let names = dll.map { Set($0.builds.map(\.filename)).sorted() } ?? []
+        let sources = set.dllSources
         let missing = set.files.filter { $0.available != true }
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(verbatim: set.title).font(.title.bold())
                 if set.complete {
                     Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                } else if let dll, !names.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 32) {
-                            dllColumns(names, dll: dll)
-                        }
-                        VStack(alignment: .leading, spacing: 14) {
-                            dllColumns(names, dll: dll)
+                } else if !sources.isEmpty {
+                    ForEach(sources, id: \.self) { dll in
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 32) { dllColumns(dll) }
+                            VStack(alignment: .leading, spacing: 14) { dllColumns(dll) }
                         }
                     }
                 } else {
@@ -152,7 +131,7 @@ struct WeightManager: View {
                     }
                 }
                 HStack {
-                    if !set.complete && dll != nil {
+                    if !set.complete && !sources.isEmpty {
                         Button("Import DLL…") { choose(String(localized: "Import DLL…")) }
                             .buttonStyle(.borderedProminent)
                     } else if !set.complete {
@@ -184,17 +163,20 @@ struct WeightManager: View {
                                 }
                             }
                         }
-                        if let dll {
-                            Link(dll.source, destination: dll.url)
+                        ForEach(sources, id: \.self) { dll in
+                            sourceLabel(dll)
                             if let path = dll.path {
                                 Text(verbatim: path).font(.caption.monospaced()).textSelection(.enabled)
                             }
                             DisclosureGroup("Known compatible DLLs") {
-                                ForEach(dll.builds, id: \.sha256) { build in
+                                ForEach(dll.builds.indices, id: \.self) { index in
+                                    let build = dll.builds[index]
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(verbatim: [build.filename, build.version].compactMap { $0 }.joined(separator: " · "))
-                                        Text(verbatim: build.sha256).font(.caption.monospaced())
-                                            .foregroundStyle(.secondary).textSelection(.enabled)
+                                        if let digest = build.sha256 {
+                                            Text(verbatim: digest).font(.caption.monospaced())
+                                                .foregroundStyle(.secondary).textSelection(.enabled)
+                                        }
                                     }.padding(.vertical, 4)
                                 }
                             }
@@ -211,16 +193,33 @@ struct WeightManager: View {
     }
 
     @ViewBuilder
-    private func dllColumns(_ names: [String], dll: DLLSource) -> some View {
+    private func sourceLabel(_ dll: DLLSource) -> some View {
+        if let url = dll.link, let host = url.host {
+            Link(destination: url) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let source = dll.source { Text(verbatim: source) }
+                    Text(verbatim: host).font(.caption)
+                }
+            }
+            .help(url.absoluteString)
+        } else if let source = dll.source {
+            Text(verbatim: source)
+        }
+    }
+
+    @ViewBuilder
+    private func dllColumns(_ dll: DLLSource) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Needed DLL").foregroundStyle(.secondary)
-            Text(verbatim: names.formatted(.list(type: .or)))
+            Text(verbatim: dll.filenames.formatted(.list(type: .or)))
                 .font(.system(.body, design: .monospaced).bold())
                 .textSelection(.enabled)
         }
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Source").foregroundStyle(.secondary)
-            Link(dll.source, destination: dll.url)
+        if dll.source != nil || dll.link != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Source").foregroundStyle(.secondary)
+                sourceLabel(dll)
+            }
         }
     }
 

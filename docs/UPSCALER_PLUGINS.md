@@ -5,7 +5,7 @@ The macOS provider uses the [MFXSwitch upscaler plugin interface](https://github
 ## Get started
 
 1. Run the package installer and open OmniScale from Applications. Choose **Make Default** if prompted and you want games to use this provider.
-2. Open **Manage Upscaler Plugins…** in the app menu. On first launch OmniScale installs the four included FSR 4 plugins into the shared plugin store. This works offline. To add another, choose **Install Plugin… → Install from File…** for a local `.mfxplugin` bundle or **Install from URL…** for a repository or appcast.
+2. Open **Upscalers → Manage Plugins…**. On first launch OmniScale installs the four included FSR 4 plugins into the shared plugin store. This works offline. To add another, choose **Install Plugin… → Install from File…** for a local `.mfxplugin` bundle or a ZIP such as `Example.mfxplugin.zip`. The ZIP must contain a single `.mfxplugin` bundle at the top level. For a repository or appcast, choose **Install from URL…**.
 3. Click **Missing weights** to open the [weight manager](#manage-weights) for the relevant files.
 4. [Launch a game](PLAY.md) and check the activity row. Switch models in the picker while playing. An explicit selection made by the game takes precedence over the manager.
 
@@ -23,10 +23,10 @@ Review each plugin’s ID and signing identity before installing. For URL import
 
 ## Update plugins
 
-In **Manage Upscaler Plugins…**, plugins with a [Sparkle update feed](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) show the publisher’s feed host and two controls.
+In **Upscalers → Manage Plugins…**, plugins with a [Sparkle update feed](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) have two update controls.
 
 - **Update Now** checks for and installs the newest compatible signed build.
-- Enable **Automatically Update Plugins** in the OmniScale menu or plugin manager to check for updates about once a day while OmniScale is running. The global switch starts off. The four included FSR 4 plugins are preselected. For other plugins, turn on **Automatic updates** individually. Turning off the global switch preserves those choices. The preference is per Mac account. An installed update applies to all accounts using this provider.
+- Enable **Automatically Update Plugins** in the OmniScale menu or the plugin manager to check for updates about once a day while OmniScale is running. The global switch starts off. The four included FSR 4 plugins are preselected. For other plugins, turn on **Automatic updates** individually. Turning off the global switch preserves those choices. The preference is per Mac account. An installed update applies to all accounts using this provider.
 
 When automatic updates are enabled, open the plugin’s **…** menu to choose **Update Now**. The same menu contains **Remove…**. OmniScale remembers that choice across restarts and app updates. Plugins without feeds can be replaced using **Install Plugin…**.
 
@@ -36,7 +36,7 @@ Restart games to use the update. Removing an included plugin keeps it disabled a
 
 ## Benchmark upscalers
 
-Choose **Benchmark Upscalers…** in the app menu and click **Run Benchmark**. The benchmark tests available FSR 4 Full, Lite, and both reduced-grid variants. It leaves the selected upscaler unchanged. Close games and other GPU-heavy apps before comparing runs.
+Choose **Upscalers → Benchmark Upscalers…** and click **Run Benchmark**. Every run includes the system MetalFX default and the available FSR 4 Full, Lite, and reduced-grid variants. Your selected upscaler is included if it isn’t already on the list. Changing the selection during a run affects the next run. Close games and other GPU-heavy apps before comparing runs.
 
 | Mac | Output resolutions |
 | --- | --- |
@@ -44,11 +44,13 @@ Choose **Benchmark Upscalers…** in the app menu and click **Run Benchmark**. T
 | M5 or later Pro, Max or Ultra | 1080p, 1440p, 4K |
 | Other Macs | 1080p, 1440p |
 
-Each cell runs the approved plugin in a separate helper process with deterministic color, motion and depth inputs at half the output width and height. The helper varies jitter, warms up for 10 frames, then reports the median Metal GPU time for 60 frames. Lower times mean less GPU time spent upscaling. Game rendering, frame generation, loading and output validation are outside the measurement. A plugin that declines a frame fails that test without a system MetalFX fallback.
+Each cell runs the selected implementation in a separate helper process with deterministic color, motion and depth inputs at half the output width and height. The helper varies jitter, warms up for 10 frames, then reports the median Metal GPU time for 60 frames. Lower times mean less GPU time spent upscaling. Game rendering, frame generation, loading and output validation are outside the measurement. A plugin that declines a frame fails that test without a system MetalFX fallback.
+
+Use the slider to set the system MetalFX baseline to **30, 40 or 60 FPS**. The bars compare estimated frame rates using the 1080p measurements as a reference. OmniScale subtracts the MetalFX time from the baseline frame time and adds each upscaler’s time. For example, at 40 FPS a frame takes 25 ms. An upscaler that costs 5 ms more would bring that to 30 ms, or about 33.3 FPS. This assumes a GPU-limited game with all other rendering costs unchanged. A dash means the measurements are missing or the baseline is infeasible.
 
 ## Manage weights
 
-Choose **Manage Weights…** in the app menu. A missing-weight notice above the game list opens the relevant set. Missing files required only by experimental models appear in the Weight Manager without a main-window notice. The manager groups weights by model and shows which plugins use them. Full and Full RG share one set, as do Lite and Lite RG.
+Choose **Upscalers → Manage Weights…**. A missing-weight notice above the game list opens the relevant set. Missing files required only by experimental models appear in the Weight Manager without a main-window notice. The manager groups weights by model and shows which plugins use them. Full and Full RG share one set, as do Lite and Lite RG.
 
 Select a model to see which files you need. Drag one or more DLLs, weight files or weight sets anywhere in the main window or the Weight Manager to import them across models. Dropping files on the main window opens the Weight Manager with the import results. You can also choose **Import DLL…** or **Import Files…** for individual files, or **Import Weight Set…** for a backup. All three actions accept the same files. Expand **Details** for hashes and compatible versions. DLL import reads the file as data without loading it. It requires no Wine, Python, shader compiler or GPU capture.
 
@@ -59,7 +61,7 @@ Select a model to see which files you need. Drag one or more DLLs, weight files 
 
 The manager lists the files declared by installed plugins. Plugins can share a file by declaring the same weight model ID and SHA-256. Uninstalling the last plugin that needs a file removes it from the list and leaves the file on disk.
 
-The [DLL reference](../tools/installer/Resources/DLLCatalog.json) supplies FSR download hints. For any installed plugin that declares rolling fingerprints, the manager can locate matching bytes in a DLL without knowing the DLL version. It checks the size and SHA-256 of every file before importing a complete model set. Plugins prepare their runtime layouts in memory.
+Installed plugins can supply DLL filenames, source links and known build details through [optional manifest metadata](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-dll-sources). Identical hints appear once per weight set. Older plugins without hints show the missing weight files instead. For any installed plugin that declares rolling fingerprints, the manager can locate matching bytes in a DLL without knowing the DLL version. It checks the size and SHA-256 of every file before importing a complete model set. Plugins prepare their runtime layouts in memory.
 
 ### Weight sets
 

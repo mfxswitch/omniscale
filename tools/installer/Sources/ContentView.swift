@@ -21,7 +21,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if library.mode.profile != nil && library.upscalers.plugin(for: library.mode)?.available == true && !Chip.hasNeuralAccelerators {
+            if Chip.warnsAboutPerformance(library.mode) && library.upscalers.plugin(for: library.mode)?.available == true {
                 Label {
                     Text("FSR 4 may run slowly on this Mac without GPU tensor acceleration. Try “Use system default” for better performance.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -985,7 +985,7 @@ private struct UpscalerPicker: View {
         if let plugin = library.upscalers.plugin(for: mode) {
             if !plugin.available { return Text(plugin.status) }
             if plugins.contains(where: { $0.displayName == plugin.displayName && $0.id != plugin.id }) {
-                return Text(verbatim: plugin.id)
+                return plugin.identifierText()
             }
         } else if !available(mode) {
             return Text(library.probing ? "Checking GPU…" : "Unavailable")
@@ -1002,7 +1002,7 @@ private struct UpscalerPicker: View {
             if mode == library.systemVariant { return Text("Current system default") }
             return mode == .bbr ? Text("Neural reconstruction") : Text("Temporal reconstruction")
         case .plugin(let id):
-            return Text(verbatim: library.upscalers.plugin(for: mode)?.id ?? id)
+            return library.upscalers.plugin(for: mode)?.identifierText() ?? Text(verbatim: id)
         }
     }
 
@@ -1086,7 +1086,7 @@ private struct UpscalerPicker: View {
                         title(mode)
                         if library.upscalers.plugin(for: mode)?.experimental == true { ExperimentalBadge() }
                         Spacer()
-                        if mode.profile != nil && !Chip.hasNeuralAccelerators {
+                        if Chip.warnsAboutPerformance(mode) {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                                 .help("FSR 4 may run slowly on this Mac without GPU tensor acceleration. Try “Use system default” for better performance.")
                         }

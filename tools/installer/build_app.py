@@ -392,7 +392,8 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
-    shutil.copyfile(HERE / "Resources/DLLCatalog.json", resources / "DLLCatalog.json")
+    for name in ("GitHubMark.svg", "Octicons-LICENSE.txt"):
+        shutil.copyfile(HERE / "Resources" / name, resources / name)
     build_helpers(app / "Contents")
     with tempfile.TemporaryDirectory() as scratch:
         build_crossover(resources, Path(scratch))

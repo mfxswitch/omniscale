@@ -18,12 +18,12 @@ func commandEnvironment() -> [String: String] {
 }
 
 /// Runs a short command and returns its combined stdout and stderr.
-func runCommand(_ executable: String, _ arguments: [String]) -> CommandResult {
+func runCommand(_ executable: String, _ arguments: [String], input: FileHandle = .nullDevice) -> CommandResult {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
     process.environment = commandEnvironment()
-    process.standardInput = FileHandle.nullDevice
+    process.standardInput = input
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe

@@ -170,12 +170,22 @@ enum SystemCheck {
 
 /// The Mac's chip and which FSR backend it gets (see src/common/fsr4_device.h).
 enum Chip {
-    static var name: String {
+    static let name: String = {
         var size = 0
         guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else { return "Mac" }
         var bytes = [UInt8](repeating: 0, count: size)
         guard sysctlbyname("machdep.cpu.brand_string", &bytes, &size, nil, 0) == 0 else { return "Mac" }
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }()
+
+    static func warnsAboutPerformance(_ mode: NativeMode, chip: String = name,
+                                      accelerated: Bool = hasNeuralAccelerators) -> Bool {
+        guard !accelerated else { return false }
+        switch mode {
+        case .full, .fullRG: return true
+        case .lite: return chip.wholeMatch(of: /Apple M[1-4] (Pro|Max|Ultra)/) == nil
+        default: return false
+        }
     }
 
     static func benchmarkHeights(for chip: String) -> [Int] {

@@ -160,7 +160,7 @@
 "Enable the plugin in Steam" = "Включите плагин в Steam";
 "Under **OmniScale MFXSwitch Plugin**, turn on **Use default provider**." = "В разделе **OmniScale MFXSwitch Plugin** включите **Use default provider**.";
 "This removes the plugin for all NotProton games. Your games and NotProton will stay installed." = "Плагин будет удалён для всех игр NotProton. Игры и приложение NotProton останутся установленными.";
-"To use OmniScale, select Game Integration → Make Default in the app menu." = "Чтобы использовать OmniScale, выберите «Интеграция с играми → Сделать по умолчанию» в меню приложения.";
+"To use OmniScale, select Integrations → Make Default." = "Чтобы использовать OmniScale, выберите «Интеграции → Сделать по умолчанию».";
 "Unrecognized NotProton plugin" = "Неизвестный плагин NotProton";
 "Replace Plugin…" = "Заменить плагин…";
 "Replace the unrecognized NotProton plugin?" = "Заменить неизвестный плагин NotProton?";
@@ -181,17 +181,19 @@
 "Quit the copy of %@ in Applications before replacing it." = "Перед заменой завершите работу копии %@ из папки «Программы».";
 "Couldn’t move %@ to Applications. You can keep using it here." = "Не удалось переместить %@ в папку «Программы». Можно продолжить работу здесь.";
 
-"%@ · %@\n%@\n\nThis plugin can run code in games for all accounts. Install only if you trust the source. It will replace any installed version with the same ID." = "%@ · %@\n%@\n\nЭтот плагин может выполнять код в играх всех пользователей. Устанавливайте его, только если доверяете источнику. Он заменит установленную версию с тем же идентификатором.";
+"%@ · %@\n%@\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source." = "%@ · %@\n%@\n\nOmniScale снимет установленный плагин с карантина, чтобы он мог выполнять код в играх всех пользователей. Устанавливайте его, только если доверяете источнику.";
 "Self signed" = "Самоподписанная подпись";
 "Another plugin uses this model or plugin ID. Remove it before installing this one." = "Другой плагин использует этот идентификатор модели или плагина. Удалите его перед установкой.";
 "Can’t update plugins. Check that the OmniScale installer has run and that your account can write to the plugin folder." = "Не удалось обновить плагины. Убедитесь, что вы запускали установщик OmniScale и у вас есть права на запись в папку плагинов.";
-"Choose a valid, signed .mfxplugin bundle with an upscaler manifest." = "Выберите подписанный пакет .mfxplugin с корректным манифестом масштабирования.";
+"Choose a signed .mfxplugin bundle or a ZIP containing one at the top level." = "Выберите подписанный пакет .mfxplugin или ZIP-архив с одним таким пакетом в корне.";
 "Couldn’t complete the plugin operation." = "Не удалось завершить операцию с плагином.";
 "Disable %@ for future launches? Running games keep their current files. Shared weights stay installed." = "Отключить %@ для следующих запусков? Запущенные игры сохранят доступ к текущим файлам. Общие веса останутся установленными.";
 "Install Plugin…" = "Установить плагин…";
 "Install upscaler plugin?" = "Установить плагин масштабирования?";
 "Installed" = "Установлен";
-"Manage Upscaler Plugins…" = "Управление плагинами масштабирования…";
+"Manage Plugins…" = "Управление плагинами…";
+"Upscalers" = "Масштабирование";
+"Integrations" = "Интеграции";
 "Missing or invalid weights" = "Веса отсутствуют или повреждены";
 "No upscaler plugins installed" = "Нет установленных плагинов масштабирования";
 "Verified publisher" = "Проверенный издатель";
@@ -258,7 +260,6 @@
 "Benchmark Upscalers…" = "Тест производительности масштабирования…";
 "Upscaler Benchmark" = "Тест масштабирования";
 "Median GPU time per frame at 2× upscaling. Lower is better." = "Медианное время работы GPU на кадр при масштабировании 2×. Чем меньше, тем лучше.";
-"No upscalers available to benchmark." = "Нет доступных модулей для тестирования.";
 "Each test runs 10 warm-up frames and measures 60 synthetic frames. Close games and other GPU-intensive apps for consistent results." = "Каждый тест выполняет 10 кадров для прогрева и измеряет 60 синтетических кадров. Для стабильных результатов закройте игры и другие приложения, нагружающие GPU.";
 "Run Benchmark" = "Запустить тест";
 "Failed" = "Ошибка";
@@ -324,3 +325,15 @@
 "Review Plugins" = "Проверка плагинов";
 "The archive must contain one valid signed plugin matching the release." = "В архиве должен быть один подписанный плагин, соответствующий выпуску.";
 "The plugin archive signature or size is invalid." = "Неверная подпись или размер архива плагина.";
+"Replace upscaler plugin?" = "Заменить плагин масштабирования?";
+"Replace" = "Заменить";
+"This will replace %@ v%@ with %@ v%@.\n\n%@\n%@\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source." = "Вместо %@ v%@ будет установлен %@ v%@.\n\n%@\n%@\n\nOmniScale снимет установленный плагин с карантина, чтобы он мог выполнять код в играх всех пользователей. Устанавливайте его, только если доверяете источнику.";
+"Couldn’t read the selected DLL. Check file access and make sure the download is complete." = "Не удалось прочитать выбранную DLL. Проверьте права доступа к файлу и убедитесь, что загрузка завершена.";
+"No installed plugin declares DLL weights. Install the upscaler plugin first." = "Ни один из установленных плагинов не запрашивает веса из DLL. Сначала установите плагин масштабирования.";
+"%@ %@" = "%@ %@";
+"Edit" = "Правка";
+"View" = "Вид";
+"FPS comparison" = "Сравнение FPS";
+"Select a target FPS for your default upscaler (%@) to compare estimated frame rates." = "Выберите целевой FPS для алгоритма масштабирования по умолчанию (%@), чтобы сравнить ожидаемую частоту кадров.";
+"System MetalFX frame rate" = "Частота кадров с системным MetalFX";
+"Relative FPS" = "Относительный FPS";

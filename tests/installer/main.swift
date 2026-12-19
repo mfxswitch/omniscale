@@ -179,6 +179,40 @@ do {
           "CrossOver replaced the patched framework")
 }
 
+// CrossOver Preview ships a universal framework alongside the older Intel one.
+do {
+    let installer = BottleInstaller(tools: scratch, intelAvailable: false) { _ in }
+    let intel: UInt32 = 0x01000007, arm: UInt32 = 0x0100000c
+    func slice(_ cpu: UInt32) -> Data {
+        var bytes = Data(count: 512)
+        func put(_ offset: Int, _ word: UInt32) {
+            withUnsafeBytes(of: word.littleEndian) { bytes.replaceSubrange(offset..<(offset+4), with: $0) }
+        }
+        put(0, 0xfeedfacf); put(4, cpu); put(16, 1); put(20, 152)
+        put(32, 0x19); put(36, 152); put(96, 1)
+        bytes.replaceSubrange(104..<110, with: "__text".utf8)
+        put(152, 256)
+        return bytes
+    }
+    let header: [UInt32] = [0xcafebabe, 2, intel, 3, 512, 512, 9, arm, 0, 1024, 512, 9]
+    var fat = Data(count: 512)
+    header.map(\.bigEndian).withUnsafeBytes { fat.replaceSubrange(0..<48, with: $0) }
+    fat.append(slice(intel))
+    fat.append(slice(arm))
+    let patched = try installer.patchedFramework(fat)
+    let thin = try installer.patchedFramework(slice(intel))
+    check(patched.count == fat.count && patched.prefix(512) == fat.prefix(512), "preserve universal header")
+    check(patched[512..<1024] == thin, "Intel slice matches standalone patch")
+    check(patched[1024...].range(of: Data("@loader_path/libMFXSwitchRuntimeOptIn.dylib".utf8)) != nil,
+          "Preview arm64 runtime")
+    for offset in [36, 40, 1024 + 4, 1024 + 184] {
+        var bad = fat
+        bad[offset] = 1
+        check((try? installer.patchedFramework(bad)) == nil, "reject invalid Preview slice at \(offset)")
+    }
+    check((try? installer.patchedFramework(patched)) == nil, "reject duplicate patch")
+}
+
 // MARK: External bottle discovery (issue #11)
 
 do {
@@ -1193,6 +1227,30 @@ if let tool = ProcessInfo.processInfo.environment["FSR4_E2E"] {
     }
 }
 
+@MainActor
+func checkWarnings(_ chip: String, accelerated: Bool, expected: Set<NativeMode>) {
+    let modes = NativeMode.allCases + [.plugin("org.example.other")]
+    let warnings = modes.filter { Chip.warnsAboutPerformance($0, chip: chip, accelerated: accelerated) }
+    check(Set(warnings) == expected, "performance warnings for \(chip)")
+}
+for generation in 1...4 {
+    let base = "Apple M\(generation)"
+    checkWarnings(base, accelerated: false, expected: [.full, .fullRG, .lite])
+    for tier in ["Pro", "Max", "Ultra"] {
+        checkWarnings("\(base) \(tier)", accelerated: false, expected: [.full, .fullRG])
+    }
+}
+checkWarnings("Apple A18 Pro", accelerated: false, expected: [.full, .fullRG, .lite])
+checkWarnings("Apple M5", accelerated: true, expected: [])
+
+for rate in BenchmarkModel.baselineRates {
+    let same = BenchmarkModel.estimatedFPS(baseline: rate, systemMS: 1, upscalerMS: 1)
+    check(abs((same ?? 0) - Double(rate)) < 0.0001, "system upscaler matches selected FPS")
+}
+check(BenchmarkModel.estimatedFPS(baseline: 40, systemMS: 1, upscalerMS: 16) == 25, "replace system cost")
+check(BenchmarkModel.estimatedFPS(baseline: 40, systemMS: 6, upscalerMS: 1) == 50, "faster upscaler")
+check(BenchmarkModel.estimatedFPS(baseline: 60, systemMS: 18, upscalerMS: 2) == nil, "infeasible frame budget")
+check(BenchmarkModel.estimatedFPS(baseline: 30, systemMS: 1, upscalerMS: .nan) == nil, "invalid measurement")
 for chip in ["Apple M1", "Apple M2", "Apple M3", "Apple A18 Pro"] {
     check(Chip.benchmarkHeights(for: chip) == [900, 1080], chip)
 }

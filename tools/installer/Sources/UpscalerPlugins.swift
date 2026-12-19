@@ -30,6 +30,7 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     let minimumAppleGPUFamily: Int?
     let minimumOSVersion: String?
     let weights: [Weight]?
+    let dllSources: [String: DLLSource]?
     let missing: [String]?
 
     var isBenchmarkModel: Bool {
@@ -61,10 +62,64 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     }
 }
 
+struct BenchmarkModel: Identifiable {
+    static let baselineRates = [30, 40, 60]
+
+    // Only the upscaling portion of the game's GPU frame time changes.
+    static func estimatedFPS(baseline: Int, systemMS: Double, upscalerMS: Double) -> Double? {
+        let budget = 1000 / Double(baseline)
+        guard systemMS > 0, systemMS <= budget, upscalerMS > 0, upscalerMS.isFinite else { return nil }
+        return 1000 / (budget + (upscalerMS - systemMS))
+    }
+
+    let mode: NativeMode
+    let plugin: UpscalerPlugin?
+    var id: String { plugin?.sha256 ?? mode.rawValue }
+    var displayName: String { plugin?.displayName ?? mode.name }
+    var available: Bool { plugin?.available ?? true }
+
+    static func lineup(_ installed: [UpscalerPlugin], selected: NativeMode, systemVariant: NativeMode?) -> [Self] {
+        var models = installed.filter(\.isBenchmarkModel)
+            .sorted { $0.displayName < $1.displayName }
+            .map { Self(mode: $0.mode, plugin: $0) }
+        models.append(Self(mode: .system, plugin: nil))
+        guard selected != systemVariant, !models.contains(where: { $0.mode == selected }) else { return models }
+        if let plugin = installed.first(where: { $0.mode == selected }) {
+            models.append(Self(mode: selected, plugin: plugin))
+        } else if [.v3, .v4, .bbr].contains(selected) {
+            models.append(Self(mode: selected, plugin: nil))
+        }
+        return models
+    }
+}
+
+struct DLLSource: Decodable, Hashable, Sendable {
+    struct Build: Decodable, Hashable, Sendable {
+        let filename: String
+        let version: String?
+        let sha256: String?
+    }
+    let builds: [Build]
+    let source: String?
+    let path: String?
+    private let url: String?
+    var link: URL? {
+        guard let url, let link = URL(string: url, encodingInvalidCharacters: false),
+              link.scheme?.lowercased() == "https", link.host?.isEmpty == false,
+              link.user == nil, link.password == nil else { return nil }
+        return link
+    }
+    var filenames: [String] { Set(builds.map(\.filename)).sorted() }
+}
+
 struct WeightSet: Identifiable {
     let id: String
     let files: [UpscalerPlugin.Weight]
     let plugins: [UpscalerPlugin]
+    var dllSources: [DLLSource] {
+        var seen = Set<DLLSource>()
+        return plugins.compactMap { $0.dllSources?[id] }.filter { seen.insert($0).inserted }
+    }
     var pluginNames: [String] { plugins.map(\.displayName).sorted() }
     var noticeNames: [String] {
         let missing = Set(files.filter { $0.available != true }.map(\.sha256))
@@ -86,9 +141,17 @@ struct WeightSet: Identifiable {
 
 @MainActor @Observable
 final class UpscalerPlugins {
+    // Keep the inspected bytes alive through review and asynchronous installation.
+    fileprivate final class Extraction: Sendable {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        deinit { try? FileManager.default.removeItem(at: folder) }
+    }
+
     struct Import: Identifiable {
         let plugin: UpscalerPlugin
         let source: URL
+        let replacing: UpscalerPlugin?
+        fileprivate let extraction: Extraction?
         var id: String { plugin.sha256 }
     }
 
@@ -325,17 +388,32 @@ final class UpscalerPlugins {
         pending = nil
         Task {
             defer { busy = false }
-            guard let data = await call(["inspect", url.path]) else { return }
+            let extraction = url.pathExtension.lowercased() == "zip" ? Extraction() : nil
+            let arguments = extraction.map { ["unpack", url.path, $0.folder.path] } ?? ["inspect", url.path]
+            guard let data = await call(arguments) else { return }
             guard let candidate = try? JSONDecoder().decode(UpscalerPlugin.self, from: data) else {
                 failure = String(localized: "Unable to inspect the upscaler plugin.")
                 return
             }
-            pending = Import(plugin: candidate, source: url)
+            let source: URL
+            if let extraction {
+                guard let paths = try? FileManager.default.contentsOfDirectory(at: extraction.folder,
+                        includingPropertiesForKeys: nil), paths.count == 1 else {
+                    failure = String(localized: "Unable to inspect the upscaler plugin.")
+                    return
+                }
+                source = paths[0]
+            } else {
+                source = url
+            }
+            let previous = installed.first { $0.id == candidate.id }
+            pending = Import(plugin: candidate, source: source, replacing: previous, extraction: extraction)
         }
     }
 
     func install(_ item: Import) {
-        change(["install", provider, item.source.path, item.plugin.sha256])
+        change(["install-file", provider, item.source.path, item.plugin.sha256, item.replacing?.sha256 ?? ""],
+               retaining: item.extraction)
     }
 
     func prepare(_ releases: [PluginRelease]) async throws -> [ReviewedPlugin] {
@@ -380,13 +458,14 @@ final class UpscalerPlugins {
         change(["remove", provider, plugin.id, plugin.sha256])
     }
 
-    private func change(_ arguments: [String]) {
+    private func change(_ arguments: [String], retaining extraction: Extraction? = nil) {
         guard !busy else { return }
         busy = true
         writing = true
         Task {
             defer { busy = false }
             let succeeded = await call(arguments) != nil
+            withExtendedLifetime(extraction) {}
             writing = false
             if succeeded && arguments.first == "remove" {
                 stopDriver(arguments[2])
@@ -398,7 +477,7 @@ final class UpscalerPlugins {
             }
             let operationError = failure
             // An archive may add some weights before hitting a conflict.
-            if succeeded || arguments.first == "weights" {
+            if succeeded || arguments.first == "weights" || arguments.first == "install-file" {
                 await reload()
                 if let operationError { failure = operationError }
             }
@@ -523,10 +602,23 @@ final class UpscalerPlugins {
     private func call(_ arguments: [String]) async -> Data? {
         failure = nil
         let result = await Task.detached(priority: .userInitiated) { [tool] in
-            runCommand(tool, arguments)
+            // Open the user-selected DLL in the app. The helper may not
+            // have access to the same path when it runs.
+            if arguments.first == "weight-import", let path = arguments.last,
+               URL(fileURLWithPath: path).pathExtension.lowercased() == "dll" {
+                let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+                guard fd >= 0 else { return CommandResult(status: 1, output: "dllRead") }
+                let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                return runCommand(tool, ["weight-import-dll", arguments[1]], input: input)
+            }
+            return runCommand(tool, arguments)
         }.value
         if result.ok { return Data(result.output.utf8) }
         switch result.output.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "dllRead":
+            failure = String(localized: "Couldn’t read the selected DLL. Check file access and make sure the download is complete.")
+        case "dllPlugins":
+            failure = String(localized: "No installed plugin declares DLL weights. Install the upscaler plugin first.")
         case "dll":
             failure = String(localized: "No matching weight set found. Check the DLL name and version.")
         case "weight":
@@ -534,7 +626,7 @@ final class UpscalerPlugins {
         case "weightStore":
             failure = String(localized: "Couldn’t save all weights. Check for conflicting files or missing write access to the shared weights folder.")
         case "invalid":
-            failure = String(localized: "Choose a valid, signed .mfxplugin bundle with an upscaler manifest.")
+            failure = String(localized: "Choose a signed .mfxplugin bundle or a ZIP containing one at the top level.")
         case "changed":
             failure = String(localized: "The plugin changed. Review it again before continuing.")
         case "duplicate", "identity":

@@ -36,9 +36,9 @@ OmniScale ships with four FSR 4 plugins. Windows games can still use the in-game
 
 - **Set up and launch games.** Launch native Mac games directly from OmniScale or configure games you play through Steam or CrossOver.
 
-- **Install and update plugins.** Open **Manage Upscaler Plugins… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
+- **Install and update plugins.** Open **Upscalers → Manage Plugins… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
 
-- **Compare upscalers.** Choose [Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
+- **Compare upscalers.** Choose [Upscalers → Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
 
 - **Monitor upscaling.** See whether OmniScale has loaded into the game and whether upscaling is active. Compare input and output resolution, FPS and the GPU time spent upscaling each frame.
 
@@ -59,5 +59,3 @@ OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a sta
 ## Credits
 
 The macOS app bundles four [FSR 4 plugins](https://github.com/pikandchute/fsr4-mfxplugin). See `Contents/Resources/MFXSwitch/Notices` in the app for model provenance and licenses.
-
-The Lossy network follows the numerical policy of the [FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides) (`dll-2026-10-07`), implemented independently from MIT sources. [Third-party notices](third_party/fsr411/NOTICE.upstream.md)

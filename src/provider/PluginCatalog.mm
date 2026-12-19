@@ -17,6 +17,35 @@ bool label(id value) {
         [value rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound &&
         [[value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] length];
 }
+
+// Source hints are optional. Keep malformed metadata out of the manager's
+// inventory without rejecting an otherwise usable plugin.
+NSDictionary *dllSources(id sources, NSArray *requirements) {
+    if (![sources isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    for (NSString *model in [NSSet setWithArray:[requirements valueForKey:@"modelID"]]) {
+        NSDictionary *source = sources[model];
+        if (![source isKindOfClass:NSDictionary.class] || ![source[@"builds"] isKindOfClass:NSArray.class]) continue;
+        NSMutableArray *builds = [NSMutableArray array];
+        for (NSDictionary *build in source[@"builds"]) {
+            if (![build isKindOfClass:NSDictionary.class]) continue;
+            NSString *name = build[@"filename"];
+            if (!label(name) || ![name.lowercaseString hasSuffix:@".dll"] || name.length <= 4 ||
+                [name containsString:@"/"] || [name containsString:@"\\"]) continue;
+            NSMutableDictionary *entry = [@{@"filename": name} mutableCopy];
+            if (label(build[@"version"])) entry[@"version"] = build[@"version"];
+            if (matches(build[@"sha256"], @"[a-f0-9]{64}")) entry[@"sha256"] = build[@"sha256"];
+            [builds addObject:entry];
+        }
+        if (!builds.count) continue;
+        NSMutableDictionary *hint = [@{@"builds": builds} mutableCopy];
+        for (NSString *key in @[@"source", @"path"])
+            if (label(source[key])) hint[key] = source[key];
+        if ([source[@"url"] isKindOfClass:NSString.class]) hint[@"url"] = source[@"url"];
+        result[model] = hint;
+    }
+    return result.count ? result : nil;
+}
 bool integer(id value, NSUInteger max) {
     if (![value isKindOfClass:NSNumber.class] ||
         CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() ||
@@ -251,6 +280,7 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
         else [missing addObject:sha];
     }
     info[@"weights"] = requirements;
+    info[@"dllSources"] = dllSources(manifest[@"dllSources"], requirements);
     info[@"missing"] = missing;
     if (!info[@"issue"] && missing.count) info[@"issue"] = @"weights";
     return {binary, resources, weights, info};

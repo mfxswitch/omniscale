@@ -125,7 +125,7 @@ struct NotProtonSection: View {
                     step(1, Text("In your Steam Library, right-click \(game.name) and choose **Properties**."))
                     step(2, Text("Select **Compatibility** and scroll all the way to the bottom."))
                     step(3, Text("Under **OmniScale MFXSwitch Plugin**, turn on **Use default provider**."))
-                    Text("To use OmniScale, select Game Integration → Make Default in the app menu.")
+                    Text("To use OmniScale, select Integrations → Make Default.")
                 }
             }
             if plugin.ready(game), let error = plugin.error {

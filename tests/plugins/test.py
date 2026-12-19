@@ -85,7 +85,10 @@ def check(tmp):
     filename = "panel-custom-call-49d6dac7d53cbed6-" + SHA
     target = tmp / "weights/sha256/org.test.source" / filename
     target.parent.mkdir(parents=True)
-    a = plugin("a", weights=[WEIGHT], experimental=True)
+    hint = dict(source="Example SDK", url="https://example.org/sdk", path="bin/test.dll",
+                builds=[dict(filename="test.dll", version="1.2", sha256="a"*64), dict(filename="alt.dll")])
+    a = plugin("a", weights=[WEIGHT], experimental=True,
+               dllSources={"org.test.source": hint, "unused": hint})
     b = plugin("b")
     contents = tmp / "Contents"
     (contents / "Helpers").mkdir(parents=True)
@@ -100,6 +103,8 @@ def check(tmp):
     included = provider / "Upscalers"
     included.mkdir()
     review = tool("inspect", a)
+    assert review["dllSources"] == {"org.test.source": hint}
+    assert "dllSources" not in tool("inspect", b)
     assert review["experimental"] is True and tool("inspect", b)["experimental"] is False
     row = {key: review[key] for key in ("id", "modelID", "sha256")}
     shutil.copytree(a, included / (row["sha256"] + ".mfxplugin"))
@@ -164,7 +169,15 @@ def check(tmp):
                     "-o", binary], cwd=ROOT, check=True,
                    env=dict(os.environ, CLANG_MODULE_CACHE_PATH=str(ROOT / "build/swift-module-cache")))
     subprocess.run(["codesign", "-s", "-", app], check=True)
-    subprocess.run([binary, contents, a, raw], check=True)
+    local_zip = tmp / "Example.mfxplugin.zip"
+    subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", a, local_zip], check=True)
+    multiple = tmp / "multiple.zip"
+    with zipfile.ZipFile(multiple, "w") as z:
+        for bundle in (a, b):
+            for path in bundle.rglob("*"):
+                if path.is_file():
+                    z.write(path, path.relative_to(tmp))
+    subprocess.run([binary, contents, a, raw, local_zip, multiple], check=True)
     target.unlink()
     if release := os.environ.get("MFXSWITCH_PLUGIN_RELEASE"):
         subprocess.run([binary, "--release", contents, Path(release).resolve()], check=True, timeout=120)
@@ -265,8 +278,28 @@ def check(tmp):
         before = live.stdout.readline()
         assert before == "model.a=1 model.b=1 done\n"
         newer = plugin("a", "2", weights=[WEIGHT])
+        def attributes(path):
+            return subprocess.check_output(["xattr", path], text=True).splitlines()
+
+        quarantine = "com.apple.quarantine"
+        paths = [Path("."), Path("Contents/MacOS/Test")]
+        for path in paths:
+            subprocess.check_call(["xattr", "-w", quarantine, "0083;67890123;AirDrop;", newer / path])
+        subprocess.check_call(["xattr", "-w", "org.example.metadata", "keep", newer])
         tool("install", provider, newer, first["sha256"], error="changed")
-        update = install(newer)
+        update = tool("inspect", newer)
+        tool("install-file", provider, newer, update["sha256"], "", error="changed")
+        tool("install-file", provider, newer, update["sha256"], first["sha256"])
+        installed = store / (update["sha256"] + ".mfxplugin")
+        assert subprocess.check_output(["xattr", "-p", "org.example.metadata", installed]).strip() == b"keep"
+        for path in paths:
+            assert quarantine in attributes(newer / path)
+            assert quarantine not in attributes(installed / path)
+            subprocess.check_call(["xattr", "-w", quarantine, "0083;67890123;AirDrop;", installed / path])
+        tool("install-file", provider, newer, update["sha256"], first["sha256"], error="changed")
+        assert quarantine in attributes(installed)
+        tool("install-file", provider, newer, update["sha256"], update["sha256"])
+        assert all(quarantine not in attributes(installed / path) for path in paths)
         old_bundle = store / (first["sha256"] + ".mfxplugin")
         tool("cleanup", provider)
         assert old_bundle.is_dir()
@@ -428,7 +461,7 @@ def check(tmp):
     sample = tmp / "relocated.dll"
     prefix = b"MZ" + blobs[0][:64] + bytes(64)
     sample.write_bytes(prefix + blobs[1] + b"gap" + blobs[0])
-    tool("weight-import", provider, sample, error="dll")
+    tool("weight-import", provider, sample, error="dll" if any(f.get("fingerprint") for f in before) else "dllPlugins")
     required = [requirement(data) for data in blobs]
     first = install(plugin("custom", weights=required))
     shared = install(plugin("shared", weights=required))
@@ -440,6 +473,11 @@ def check(tmp):
     partial_dll.write_bytes(prefix + blobs[1] + blobs[0][:-1])
     tool("weight-import", provider, partial_dll, error="dll")
     assert not folder.exists()
+    # The app can hand the helper an open file even if its path disappears.
+    with sample.open("rb") as selected:
+        sample.unlink()
+        subprocess.run([tmp / "manager", "weight-import-dll", provider], stdin=selected, check=True)
+    sample.write_bytes(prefix + blobs[1] + b"gap" + blobs[0])
     tool("weight-import", provider, sample)
     assert all(f["available"] for f in external())
     assert {(folder / f["filename"]).read_bytes() for f in external()} == set(blobs)
@@ -448,16 +486,11 @@ def check(tmp):
     tool("remove", provider, shared["id"], shared["sha256"])
     assert tool("weight-list", provider)["weights"] == before and len(list(folder.iterdir())) == 2
 
-    sources = json.loads((ROOT / "tools/installer/Resources/DLLCatalog.json").read_text())
-    assert set(sources) == {"mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2"}
-    for source in sources.values():
-        assert source["url"].startswith("https://") and source["builds"]
-        for build_info in source["builds"]:
-            assert build_info["filename"].endswith(".dll")
-            assert len(bytes.fromhex(build_info["sha256"])) == 32
+    malformed = plugin("hints", weights=[WEIGHT], dllSources={"org.test.source": dict(
+        source=42, builds=[None, dict(filename="../bad.dll"), dict(filename="valid.dll", sha256="bad")])})
+    assert tool("inspect", malformed)["dllSources"] == {"org.test.source": {"builds": [{"filename": "valid.dll"}]}}
+    assert "dllSources" not in tool("inspect", plugin("legacy", weights=[WEIGHT], dllSources=42))
     full = "mfx.amd.fsr.4.1.1"
-    provenance = json.loads((ROOT / "third_party/fsr411/import_manifest.json").read_text())
-    assert sources[full]["builds"][0]["sha256"] == provenance["source"]["sha256"]
     if dll := os.environ.get("TEST_FSR_FULL_DLL"):
         files = [ROOT / "third_party/fsr411" / f"initializers{suffix}.bin" for suffix in ("", "-ultraperformance")]
         row = install(plugin("full", weights=[dict(requirement(f.read_bytes()), modelID=full) for f in files]))
@@ -471,6 +504,16 @@ def check(tmp):
     (provider / "WeightCatalog.json").unlink()
     print("Verified single files and ZIP weight sets, conflicts, link safety and removal")
 
+    manual = install(plugin("manual"))
+    moved = plugin("manual", "2", model="model.revised")
+    digest = tool("inspect", moved)["sha256"]
+    tool("install-file", provider, moved, digest, manual["sha256"])
+    assert any(row["id"] == manual["id"] and row["modelID"] == "model.revised"
+               for row in tool("list", provider))
+    conflict = plugin("manual", "3", model="model.b")
+    tool("install-file", provider, conflict, tool("inspect", conflict)["sha256"], digest, error="duplicate")
+    tool("remove", provider, manual["id"], digest)
+    tool("install-file", provider, moved, digest, digest, error="changed")
     install(plugin("alt", model="model.b"), error="duplicate")
     install(plugin("b", "2", model="model.moved"), error="identity")
     unsigned = plugin("unsigned")
