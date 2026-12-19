@@ -113,23 +113,17 @@ class ProviderIDTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.identifier()
 
-    def test_documented_model_ids(self):
-        docs = Path(__file__).resolve().parents[2] / "third_party/mfxswitch/docs"
-        registry = (docs / "MFXSWITCH_REGISTRY.md").read_text()
-        private = registry.split("### Bundled model IDs\n", 1)[1].split("\n### ", 1)[0]
-        launcher = (docs / "MFXSWITCH_LAUNCHER.md").read_text()
-        manifest = build_app.mfxswitch_manifest("v5.0-beta.1")
-        for model in manifest["ios"]["upscalerModels"]:
-            identifier = model["id"]
-            if identifier not in build_app.WELL_KNOWN_UPSCALERS:
-                self.assertIn(f'| {model["name"]} | `{identifier}` |', private)
+    def test_bundled_model_ids(self):
+        manifest = build_app.mfxswitch_manifest("v5.1")
         self.assertEqual(manifest["upscalerModels"], [])
-        self.assertEqual(len(manifest["ios"]["upscalerModels"]), 4)
-        for model in manifest["ios"]["upscalerModels"]:
-            if model.get("derivedFrom", model["id"]) == build_app.FSR_LITE:
-                self.assertNotIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
-                continue
-            self.assertIn(f'| {model["name"]} | `{model["id"]}` |', launcher)
+        models = manifest["ios"]["upscalerModels"]
+        self.assertEqual(len(models), 4)
+        self.assertEqual({m["id"]: m.get("derivedFrom") for m in models}, {
+            "mfx.amd.fsr.4.1.1": None,
+            "mfx.amd.fsr.4.1.2": None,
+            "fsr.4.1.1.rg": "mfx.amd.fsr.4.1.1",
+            "fsr.4.1.2.rg": "mfx.amd.fsr.4.1.2",
+        })
 
     def test_build_names(self):
         os.environ["GH_REPO"] = "Original/Project"

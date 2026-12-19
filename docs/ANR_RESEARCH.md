@@ -233,94 +233,10 @@ error on the synthetic linear float scene. That quantization/conversion
 error is not an HDR visual-quality guarantee for games. A source frame
 is still needed for a proper camera-motion/game quality evaluation.
 
-## Install just FG into CrossOver
+## Install in OmniScale
 
-Close the game and bottle first. This changes the selected bottle's framework
-and FG environment keys and backs up its config. The original CrossOver app
-is not modified. Existing SR profile/sharpness preferences are preserved.
-
-```sh
-python3 tools/crossover/crossover_fsr4.py frame-generation anr \
-  --anr-runtime "$PWD/build/anr_runtime" --bottle "Games"
-```
-
-Use the actual bottle name or full `cxbottle.conf` path. The implementation
-builds the combined hook, copies and patches D3DMetal, runs a Rosetta MetalFX
-FG test and only then updates the selected bottle. Set the game to **DLSS
-frame generation** (the NVIDIA option), so D3DMetal reaches the replaced seam.
-
-To use ANR during the regular SR installer, add
-`--frame-generation anr --anr-runtime /path/to/runtime`.
-
-Return FG alone to MetalFX without changing the SR mode:
-
-```sh
-python3 tools/crossover/crossover_fsr4.py frame-generation metalfx --bottle "Games"
-```
-
-The regular `restore` also removes the ANR keys and restores the framework
-route to CrossOver's bundled D3DMetal.
-
-### Startup safety
-
-The initial live-switch implementation could crash during `dlopen` when ANR
-was selected at launch. The hook constructor called the runtime before the
-C++ maps in `anr_live.mm` were initialized; standalone inference tests linked
-those files in the opposite order and missed the failure. Runtime state is
-now constructed lazily and kept for the process lifetime, including owner
-teardown and controller callbacks. No model or device is created at startup.
-
-`make test-anr-startup` deliberately links the constructor before the runtime
-and checks ANR/MetalFX, file/environment overrides, status IO and timer ticks
-in fresh processes without proprietary assets or GPU dispatch. Installation
-smoke/dlopen tests also explicitly select the requested FG engine instead of
-accidentally testing only MetalFX.
-
-### Live panel switch and native passthrough
-
-The panel offers `MetalFX / ANR 2x / ANR 3x` under `Генерация кадров`, with the
-visible orange warning `! Экспериментальная функция`. This selects an FG engine
-and multiplier; DLSS Frame Generation must still be enabled in the game.
-Switching between `ANR 2x` and `ANR 3x` on a V.B20 runtime keeps pipelines and
-allocations warm (no reload hitch); `ANR 3x` requires a `fsr4_anr_runtime_v2`
-runtime and automatically falls back to 2x on legacy V.B14 runtimes.
-
-`dist/crossover/fg-settings.conf` stores only the FG choice, independently
-of SR `panel.conf`. The shared-root preference overrides `FSR4_FG` and is
-read by a background controller twice per second. `FSR4_FG_SETTINGS=none`
-disables file overrides for controlled tests. CLI install/FG commands
-synchronize that preference. All bottles using the same root share it.
-
-MetalFX at startup retains the original FG encode IMP. ANR mode installs
-the replacement; switching back requires one original-history reset per
-used interpolator, then restores the original method. An inactive cached
-interpolator may still owe its reset; already-reset instances take a tiny
-bridge with no registry scan or ANR GPU work until all pending instances
-are handled/retired. ANR resources are retired without waiting for the GPU.
-Native mode never enters the ANR frame encoder or submits ANR kernels,
-imports, exports or barriers. Descriptor discovery and the 2 Hz controller
-remain startup/background costs, not a claim of zero total process overhead.
-
-The SR hook caches descriptor flags and optional selector availability at
-creation, while still reading changing offsets every frame. A launch with
-`FSR4_REPLACE=0` does not swizzle SR methods at all. Netal and FSR keep the
-same SR router, not competing temporal-scaler hooks.
-
-`tools/crossover/benchmark_passthrough.py` measures a supplied compiled
-hook against original Metal3/4 FG in fresh x86_64/Rosetta processes, with
-alternating A/B order, 32 warmups, 512 samples, exact output hashes, method
-identity assertions and zero ANR encodes. M5 runs with controller status IO
-enabled showed about +0.63% GPU median for Metal3 and -0.62% for Metal4;
-these small differences are within observed run variation. This is an
-isolated fixed-frame FG measurement, not overall CrossOver/game FPS.
-See [the compact report](reports/metalfx-passthrough-m5.json).
-
-Status is separate from SR: `dist/crossover/fg-status.conf` reports active
-ANR, generated/primed/fallback counts and the exact fallback reason. UI
-mode/counts and input pixel formats are recorded separately. The panel
-shows `HUD recomposited` or `UI overlay` for the active mode. `hook.log`
-includes `[anr-fg]` diagnostics. Synthetic checks disable receipt publishing
-so they cannot impersonate a running game in the panel.
+Use the [ANR runtime guide](../tools/anr/README.md) to prepare and import
+the runtime. Run `make test-anr-startup` to check startup behavior.
 
 ## UI recomposition
 

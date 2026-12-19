@@ -54,10 +54,10 @@ OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a sta
 
 - **Providers** — Use the [Provider SDK](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PROVIDER.md) to implement upscaling, denoising or frame generation.
 
-[Hardware and performance](docs/HARDWARE.md) · [Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
+[Build and benchmark](docs/DEVELOPMENT.md) · [MFXSwitch specification](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH.md) · [Release history](CHANGELOG.md)
 
 ## Credits
 
 The macOS app bundles four [FSR 4 plugins](https://github.com/pikandchute/fsr4-mfxplugin). See `Contents/Resources/MFXSwitch/Notices` in the app for model provenance and licenses.
 
-The Lossy network follows the numerical policy of the [FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides) (`dll-2026-10-07`), implemented independently from MIT sources. [Model sources](third_party/fsr411/README.md) · [Quality improvements](docs/FSR411_QUALITY_UPDATE.md)
+The Lossy network follows the numerical policy of the [FSR 4 performance project](https://github.com/zgauthier2000/fsr4-shader-performance-overrides) (`dll-2026-10-07`), implemented independently from MIT sources. [Third-party notices](third_party/fsr411/NOTICE.upstream.md)

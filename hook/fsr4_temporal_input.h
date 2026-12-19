@@ -118,28 +118,6 @@ static int fsr4_encode_scaler(id scaler,id commandBuffer,Fsr4TemporalInput *life
         fsr4_live_set_inactive("texture size or offset does not fit the input ABI"); return 0;
     }
     f->mvOffX = v2.geometry.motion.offsetX; f->mvOffY = v2.geometry.motion.offsetY;
-#ifdef MFXSWITCH_BUNDLED_FSR4
-    id fence = lifetime->hasFence ? s.fence : nil;
-    return fsr4_encode_live_frame_with_fence_v2(&v2, (__bridge void *)fence);
-#else
-    if (fsr4_encode_live_frame_with_fence_v2) {
-        id fence = lifetime->hasFence?s.fence:nil;
-        return fsr4_encode_live_frame_with_fence_v2(&v2, (__bridge void *)fence);
-    }
-    if (fsr4_encode_live_frame_v2) return fsr4_encode_live_frame_v2(&v2);
-
-    // Compatibility with a V1 encoder is limited to its actual contract.
-    // More involved input must reach the original MetalFX implementation.
-    Fsr4InputDesc input = fsr4_live_input_desc(f, &v2.geometry, v2.inputContentProperties);
-    Fsr4InputPrepared prepared;
-    Fsr4InputStatus status = fsr4_input_prepare(&input, NULL, 0, &prepared);
-    if (!fsr4_input_status_ok(status)) {
-        fsr4_live_set_inactive(fsr4_input_status_reason(status)); return 0;
-    }
-    if (prepared.copyMask || (!prepared.lowResMV && (prepared.uw != prepared.alignedUW || prepared.uh != prepared.alignedUH))) {
-        fsr4_live_set_inactive("this input region needs live ABI v2"); return 0;
-    }
-    return fsr4_encode_live_frame(f);
-#endif
+    return fsr4_encode_live_frame_v2(&v2);
 }
 #endif

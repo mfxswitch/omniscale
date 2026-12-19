@@ -23,7 +23,6 @@ def module(name, path):
 nrx = module("anr_nrx_test", "tools/anr/anr_nrx.py")
 prepare = module("anr_prepare_test", "tools/anr/prepare.py")
 manifest = module("anr_manifest_test", "tools/anr/manifest.py")
-installer = module("anr_installer_test", "tools/crossover/crossover_fsr4.py")
 with patch.object(sys, "path", [str(ROOT), *sys.path]):
     from tools.anr import verify_oracle
 
@@ -314,96 +313,6 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unsafe"):
                     manifest.regular(root, name)
 
-    def test_installer_rejects_without_touching_bottle(self):
-        with patch("sys.argv", ["crossover_fsr4.py", "install", "--frame-generation", "anr"]), \
-             patch.dict("os.environ", {}, clear=True), patch.object(installer, "conf_set") as config, \
-             patch.object(installer, "build_hook") as build, self.assertRaisesRegex(SystemExit, "requires --anr-runtime"):
-            installer.main()
-        config.assert_not_called()
-        build.assert_not_called()
-
-    def test_installer_checks_anr_at_startup_not_only_metalfx(self):
-        with tempfile.TemporaryDirectory() as temporary, ExitStack() as stack:
-            root=Path(temporary);dist=root/"dist";dist.mkdir()
-            calls=[]
-            def fake_run(command, **kwargs):
-                name=Path(command[2]).name
-                calls.append((name,kwargs["env"]))
-                if name=="smoke":
-                    (dist/"hook.log").write_text("SR native passthrough: original methods retained\n")
-                elif name=="dlopen_test":
-                    (dist/"hook.log").write_text("loaded pid=1\n")
-                return ""
-            stack.enter_context(patch.dict("os.environ",{},clear=True))
-            stack.enter_context(patch("sys.argv",["crossover_fsr4.py","install","--no-bottle",
-                "--frame-generation","anr","--anr-runtime",str(root/"runtime")]))
-            mocks={"ROOT":root,"DIST":dist,"run":fake_run}
-            for name,value in mocks.items():stack.enter_context(patch.object(installer,name,value))
-            returns={"validate_anr_runtime":root/"runtime","find_framework":root/"D3DMetal.framework",
-                "framework_mode":"redirect","build_hook":dist/"hook.dylib","copy_framework":dist/"D3DMetal",
-                "build_smoke":dist/"smoke","build_dlopen":dist/"dlopen_test","build_live":dist/"live_test",
-                "build_reference":dist/"reference.bin"}
-            for name,value in returns.items():stack.enter_context(patch.object(installer,name,return_value=value))
-            installer.main()
-            self.assertEqual([name for name,_ in calls],["smoke","dlopen_test","live_test"])
-            for _,env in calls:
-                self.assertEqual(env["FSR4_FG"],"anr")
-                self.assertEqual(env["FSR4_ANR_RUNTIME"],str(root/"runtime"))
-                self.assertEqual(env["FSR4_FG_SETTINGS"],"none")
-                self.assertEqual(env["FSR4_ANR_STATUS_DISABLED"],"1")
-
-    def test_fg_switch_has_no_upscaler_profile_change(self):
-        with patch("sys.argv", ["crossover_fsr4.py", "frame-generation", "metalfx", "--bottle", "Games"]), \
-             patch.object(installer, "resolve_bottle", return_value=Path("/fixture/config")), \
-             patch.object(installer, "conf_set") as config, patch.object(installer, "select_panel_profile") as profile, \
-             patch.object(installer, "select_frame_generation") as fg:
-            installer.main()
-        self.assertEqual(config.call_args.args[1], {"FSR4_FG": "metalfx"})
-        profile.assert_not_called()
-        fg.assert_called_once_with("metalfx")
-
-    def test_fg_file_keeps_sr_settings_and_rejects_unknown_modes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            panel = root / "panel.conf"
-            original = "sharpness=0.200\nrcas=0\nprofile=int8-lite-lossy\n"
-            panel.write_text(original)
-            with patch.object(installer, "DIST", root):
-                installer.select_frame_generation("anr")
-                self.assertEqual((root / "fg-settings.conf").read_text(), "schema=fsr4.fg.settings.v1\nmode=anr\n")
-                installer.select_frame_generation("anr3x")
-                self.assertEqual((root / "fg-settings.conf").read_text(), "schema=fsr4.fg.settings.v1\nmode=anr3x\n")
-                installer.select_frame_generation("metalfx")
-                self.assertIn("mode=metalfx", (root / "fg-settings.conf").read_text())
-                self.assertIn("mode=anr", (root / "backups/fg-settings.conf").read_text())
-                with self.assertRaises(ValueError):
-                    installer.select_frame_generation("other")
-            self.assertEqual(panel.read_text(), original)
-
-    def test_installer_rejects_anr3x_without_runtime(self):
-        with patch("sys.argv", ["crossover_fsr4.py", "install", "--frame-generation", "anr3x"]), \
-             patch.dict("os.environ", {}, clear=True), patch.object(installer, "conf_set") as config, \
-             patch.object(installer, "build_hook") as build, self.assertRaisesRegex(SystemExit, "requires --anr-runtime"):
-            installer.main()
-        config.assert_not_called()
-        build.assert_not_called()
-
-    def test_fg_preserves_existing_sharpness_profile(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            old = root / "previous"
-            source = old / "dist/crossover/panel.conf"
-            source.parent.mkdir(parents=True)
-            source.write_text("sharpness=0.200\nrcas=0\nprofile=exact-fast\n")
-            new = root / "new"
-            new.mkdir()
-            config = root / "bottle.conf"
-            config.write_text('"FSR4_ROOT" = "' + str(old) + '"\n')
-            with patch.object(installer, "DIST", new), patch.object(installer, "ROOT", new):
-                installer.preserve_panel_preferences(config)
-            self.assertEqual((new / "panel.conf").read_text(), source.read_text())
-            self.assertEqual(source.read_text(), "sharpness=0.200\nrcas=0\nprofile=exact-fast\n")
-
     def test_packed_source_identities_are_separate_but_model_is_same(self):
         self.assertEqual(set(prepare.PACKED_PROGRAMS), set(prepare.PROGRAM_PACKS))
         for size in prepare.PROGRAM_PACKS:
@@ -412,7 +321,7 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
     def test_release_packages_leave_out_proprietary_anr_data(self):
         package = module("anr_package_test", "tools/crossover/package_release.py")
         with patch.object(sys, "path", sys.path.copy()):
-            manager = module("anr_manager_test", "tools/installer/build_app.py")
+            from tools.installer import build_app as manager
         with tempfile.TemporaryDirectory() as tmp:
             resources = Path(tmp) / "Resources"
             resources.mkdir()

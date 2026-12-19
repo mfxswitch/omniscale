@@ -13,15 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNTIME = "libMFXSwitchRuntimeOptIn.dylib"
 
 
-def optional_profile_metadata():
-    # Reference paths only. Do not distribute the external initializer or
-    # turn an ordinary Lite release into an implicit GPL-weight install.
-    required = ["build/fsr412_lossy/initializers-lite-lossy.bin", "build/fsr412_lossy/import.json"]
-    return {profile: {"required_inputs": list(required), "weights_included": False,
-                      "fetch_command": "make lite-lossy-weights", "experimental": tiled}
-            for profile, tiled in (("int8-lite-lossy", False), ("int8-lite-lossy-tiled", True))}
-
-
 def model_payload(root=ROOT):
     """Portable build inputs only, pinned to the source catalog and receipts."""
     base=root/"build/fsr412_model"
@@ -52,8 +43,7 @@ def model_payload(root=ROOT):
     # contains only paths relative to the portable payload.
     portable={"schema":"fsr412_lite_release_v1","model":"FSR 4.1.2 INT8 Lite",
               "provider_sha256":receipt["source_sha256"],"initializers":expected,
-              "shader_count":len(receipt["shaders"]),"provenance":"Static import; the Windows provider is not bundled or executed.",
-              "optional_profiles":optional_profile_metadata()}
+              "shader_count":len(receipt["shaders"]),"provenance":"Static import; the Windows provider is not bundled or executed."}
     files.append(("build/fsr412_model/import.json",(json.dumps(portable,indent=2)+"\n").encode(),0o644))
     return files
 

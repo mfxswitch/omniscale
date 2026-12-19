@@ -24,8 +24,8 @@ class AnrStartupTest(unittest.TestCase):
         cls.addClassCleanup(cls.temp.cleanup)
         cls.build=Path(cls.temp.name)
         sdk=subprocess.check_output(["xcrun","--sdk","macosx","--show-sdk-path"],text=True).strip()
-        src_includes=[ROOT/"src",ROOT/"src/common",ROOT/"src/live",ROOT/"src/fsr402",
-                      ROOT/"src/fsr41x",ROOT/"src/anr",ROOT/"src/netal"]
+        src_includes=[ROOT/"src",ROOT/"src/common",ROOT/"src/live",
+                      ROOT/"src/fsr41x",ROOT/"src/anr"]
         src_flags=[flag for include in src_includes for flag in ("-I",str(include))]
         common=["xcrun","clang++","-std=c++17","-O2","-arch","x86_64","-mmacosx-version-min=26.0",
                 "-isysroot",sdk,*src_flags]

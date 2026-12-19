@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Build the relocatable Metal source and model data used by the provider."""
+"""Build the relocatable Metal source and model data used by the bundled frameworks."""
 
 import argparse
 import hashlib
@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILES = ("exact-fast", "int8-lite", "int8-lite-lossy", "exact", "lossy", "lossy2", "int8-lite-pixfix")
+PROFILES = ("exact-fast", "int8-lite")
 
 
 def generate(script, *args):
@@ -63,35 +63,25 @@ def build(out, scratch, args):
     for profile in dict.fromkeys(args.profiles):
         lite = profile.startswith("int8-lite")
         family = "fsr412" if lite else "fsr411"
-        native = "int8-lite" if profile == "int8-lite-pixfix" else "exact" if profile == "exact-fast" else profile
-        if native == "int8-lite-lossy":
-            generate("fsr412/model_data.py", "--verify", "--root", ROOT)
-            (build_dir / "fsr412_lossy").mkdir()
-            receipt = Path("build/fsr412_lossy/import.json")
-            shutil.copyfile(ROOT / receipt, out / receipt)
+        native = "int8-lite" if lite else "exact"
         for preset in dict.fromkeys(args.presets):
             ultra = preset == "ultraperformance"
             if not lite:
                 init = Path("third_party/fsr411") / ("initializers-ultraperformance.bin" if ultra else "initializers.bin")
                 (out / init).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / init, out / init)
-            if profile in ("exact-fast", "int8-lite"):
-                model = "lite" if lite else "full"
-                generate("fsr412/rg_heads_weights.py", "--model", model, "--preset", preset,
-                         "--output", build_dir / f"rg_heads_{model}_{preset}.bin")
+            model = "lite" if lite else "full"
+            generate("fsr412/rg_heads_weights.py", "--model", model, "--preset", preset,
+                     "--output", build_dir / f"rg_heads_{model}_{preset}.bin")
             for tier in dict.fromkeys(args.tiers):
                 suffix = "_ultraperformance" if ultra else ""
-                if native.endswith("lossy"):
-                    suffix += "_lossy"
-                elif native == "lossy2":
-                    suffix += "_lossy2"
                 directory = build_dir / f"{family}_native_{tier}{suffix}"
                 if not directory.exists():
                     generate("fsr412/native_model.py" if lite else "fsr411/gen_fsr411_native.py",
                              "--tier", tier, "--preset", preset, "--profile", native, "--outdir", directory)
                     for lock in directory.glob(".*.lock"):
                         lock.unlink()
-                flags = (["--lossy", int(native.endswith("lossy")), "--pixelization-fix", int(profile.endswith("pixfix"))]
+                flags = (["--lossy", 0, "--pixelization-fix", 0]
                          if lite else ["--profile", profile, "--post-cnb-alias", 1])
                 for variant in dict.fromkeys(args.variants):
                     depth, low, jitter, color, exposure = variant
@@ -119,7 +109,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New directory, never replaces a previous build")
     parser.add_argument("--tiers", nargs="+", type=int, choices=(1080, 2160, 4320), default=[1080, 2160])
-    parser.add_argument("--profiles", nargs="+", choices=PROFILES, default=PROFILES[:2])
+    parser.add_argument("--profiles", nargs="+", choices=PROFILES, default=PROFILES)
     parser.add_argument("--presets", nargs="+", choices=("normal", "ultraperformance"), default=["normal"])
     parser.add_argument("--variants", type=variant, nargs="+", default=[(1, 1, 0, 0, 0)])
     args = parser.parse_args()

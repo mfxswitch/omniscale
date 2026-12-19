@@ -1,8 +1,4 @@
-"""Contracts for splitting the pinned SPD source without changing its math.
-
-The independent GPU/CPU behavior checks live in
-tests/fsr411/runners/run_fsr411_autoexposure.py and are not repeated by these source tests.
-"""
+"""Contracts for splitting the pinned SPD source without changing its math."""
 
 from pathlib import Path
 import re

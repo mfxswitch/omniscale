@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Check the offline naming tool, reference provider and published catalog together."""
 import hashlib
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -29,12 +28,6 @@ for n in [1, 4, 64]:
     for i in range(n, len(stream)):
         h = (1000003 * h + stream[i] - stream[i-n] * factor) % (1 << 64)
         assert h == int(fingerprint(stream[i-n+1:i+1]), 16)
-docs = (root / "docs/MFXSWITCH_WEIGHTS.md").read_text()
-example = (root / "docs/MFXSWITCH_PLUGINS.md").read_text().split("```json", 1)[1].split("```", 1)[0]
-entry, = json.loads(example)["weights"]
-assert entry["sha256"] == hashlib.sha256(b"test").hexdigest()
-assert entry["bytes"] == 4 and entry["fingerprint"] == fingerprint(b"test")
-assert entry["modelID"] + "/" + weight_name(entry["sha256"], entry["fingerprint"]) in docs
 
 with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / "names"
@@ -69,4 +62,4 @@ int main(int argc, char **argv) {
     (folder / name).write_bytes(b"nope")
     assert subprocess.run([binary, tmp, sha]).returncode == 1
     assert subprocess.check_output([binary, *vectors, "bad", "F"*64], text=True).splitlines() == expected + ["", ""]
-print("BIP39–SHA filenames, shared manifest example and word list passed")
+print("BIP39–SHA filenames, word list passed")

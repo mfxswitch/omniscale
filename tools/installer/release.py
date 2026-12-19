@@ -292,7 +292,7 @@ def release(version, out, plugins):
     try:
         installer.package_release.model_payload()
     except FileNotFoundError as error:
-        raise SystemExit("Import the Lite model and shaders first. See docs/NATIVE_RUNTIME.md. "
+        raise SystemExit("Import the Lite model and shaders first. See docs/DEVELOPMENT.md. "
                          f"Missing {error.filename}") from error
     run("xcrun", "--sdk", "iphoneos", "--show-sdk-path")
     run("make", "test-installer", "test-upscaler-plugins")

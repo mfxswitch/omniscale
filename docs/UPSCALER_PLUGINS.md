@@ -1,6 +1,6 @@
 # Upscalers and weights
 
-The macOS provider uses the [MFXSwitch upscaler plugin interface](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md). Each plugin supplies one model. The app includes FSR 4 Full, Lite, both Reduced Grid variants and their weights. ANR frame generation works independently. The registered iOS framework includes all four FSR variants.
+The macOS provider uses the [MFXSwitch upscaler plugin interface](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md). Each plugin supplies one model. The app includes FSR 4 Full, Lite, both Reduced Grid variants and their weights. ANR frame generation works independently. The registered iOS framework includes all four FSR variants.
 
 ## Get started
 
@@ -19,11 +19,11 @@ The manager checks metadata, signatures and declared requirements without runnin
 
 Paste a base GitHub repository URL such as `https://github.com/pikandchute/fsr4-mfxplugin` or a direct HTTPS link to an XML appcast. Repository discovery offers only `.mfxplugin.xml` assets from GitHub’s latest stable release. Choose **Continue**. OmniScale downloads and verifies each plugin to show its details before you select it. A single result is preselected. Check the plugins you want and choose **Install**.
 
-Review each plugin’s ID and signing identity before installing. For URL imports, **Verified publisher** means the bundle passed Apple Developer ID validation or the archive signature matched the FSR 4 release key built into OmniScale. **Self signed** includes ad hoc signatures. A key supplied by the download alone cannot verify the publisher. Plugins run inside games for all accounts. Approve only sources you trust. After installation OmniScale uses the feed embedded in each plugin. See the [publishing convention](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md#optional-github-plugin-discovery).
+Review each plugin’s ID and signing identity before installing. For URL imports, **Verified publisher** means the bundle passed Apple Developer ID validation or the archive signature matched the FSR 4 release key built into OmniScale. **Self signed** includes ad hoc signatures. A key supplied by the download alone cannot verify the publisher. Plugins run inside games for all accounts. Approve only sources you trust. After installation OmniScale uses the feed embedded in each plugin. See the [publishing convention](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-github-plugin-discovery).
 
 ## Update plugins
 
-In **Manage Upscaler Plugins…**, plugins with a [Sparkle update feed](../third_party/mfxswitch/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) show the publisher’s feed host and two controls.
+In **Manage Upscaler Plugins…**, plugins with a [Sparkle update feed](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) show the publisher’s feed host and two controls.
 
 - **Update Now** checks for and installs the newest compatible signed build.
 - Enable **Automatically Update Plugins** in the OmniScale menu or plugin manager to check for updates about once a day while OmniScale is running. The global switch starts off. The four included FSR 4 plugins are preselected. For other plugins, turn on **Automatic updates** individually. Turning off the global switch preserves those choices. The preference is per Mac account. An installed update applies to all accounts using this provider.
@@ -65,7 +65,7 @@ The [DLL reference](../tools/installer/Resources/DLLCatalog.json) supplies FSR d
 
 Choose **Export Weights…**, then select **All Weights** for every verified weight in the shared store on this Mac, or **Used by Installed Plugins** for files required by any installed OmniScale plugin. Both options include verified files from incomplete sets.
 
-The `.zip.weightset` archive contains one folder per weight model ID. Each folder contains the [BIP39-SHA filenames](../third_party/mfxswitch/docs/MFXSWITCH_WEIGHTS.md#bip39-sha-filenames) used in the shared store. Plugins that share a directory share a single copy of each file. If two directories require the same bytes, both get a copy. The archive excludes plugins and DLLs.
+The `.zip.weightset` archive contains one folder per weight model ID. Each folder contains the [BIP39-SHA filenames](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_WEIGHTS.md#bip39-sha-filenames) used in the shared store. Plugins that share a directory share a single copy of each file. If two directories require the same bytes, both get a copy. The archive excludes plugins and DLLs.
 
 Choose **Import Weight Set…** or drop a `.zip`, `.weightset` or `.zip.weightset` onto OmniScale. You can restore a structured backup before installing any plugins. The manager verifies each filename against the file contents and saves valid entries under the corresponding model ID. Restored files are immediately included in **All Weights**. They appear in the manager’s list when an installed plugin requires them.
 
@@ -91,7 +91,7 @@ Local and release provider IDs have separate indexes. The store is machine-wide.
 
 ## Build and test
 
-The [FSR4 plugin repository](https://github.com/pikandchute/fsr4-mfxplugin) builds Full, Full RG, Lite and Lite RG. With both repositories checked out side by side, run the following from the manager directory after building the [Local app](NATIVE_RUNTIME.md#manager-build).
+The [FSR4 plugin repository](https://github.com/pikandchute/fsr4-mfxplugin) builds Full, Full RG, Lite and Lite RG. With both repositories checked out side by side, run the following from the manager directory after building the [Local app](DEVELOPMENT.md#manager-build).
 
 ```sh
 make -C ../fsr4-mfxplugin plugins

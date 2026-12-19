@@ -18,16 +18,6 @@
 #import <dispatch/dispatch.h>
 #import <stdatomic.h>
 #import <time.h>
-#ifndef FSR4_PROVIDER_PLUGINS
-#import "../src/live/fsr4_live.h"
-
-// A newer hook may be loaded beside an older encoder. Never read a V2-sized
-// frame through the V1 entry point or silently discard an active subrect.
-extern int fsr4_encode_live_frame_v2(const Fsr4LiveFrameV2 *) __attribute__((weak_import));
-extern int fsr4_encode_live_frame_with_fence_v2(const Fsr4LiveFrameV2 *, void *) __attribute__((weak_import));
-extern void fsr4_invalidate_live_owner(void *, void *) __attribute__((weak_import));
-extern void fsr4_release_live_owner(void *, void *) __attribute__((weak_import));
-#endif
 
 #import "fsr4_temporal_input.h"
 
@@ -36,7 +26,6 @@ typedef NS_ENUM(int, UpscalerMode) {
     ModeSystem = -1, ModeV3 = -2, ModeV4 = -3, ModeBBR = -4,
     ModeUnmanaged = 0, ModeFull = 2, ModeFullRG = 4, ModeLite = 5, ModeLiteRG = 7
 };
-extern void fsr4_live_select_global_profile(int profile);
 
 @interface Fsr4OwnerLifetime : NSObject {
 @public Fsr4TemporalInput input; BOOL replaced; IMP original;
@@ -52,12 +41,6 @@ extern void fsr4_live_select_global_profile(int profile);
 @end
 
 @implementation Fsr4OwnerLifetime
-#ifndef FSR4_PROVIDER_PLUGINS
-- (void)dealloc {
-    if (_owner && fsr4_release_live_owner)
-        fsr4_release_live_owner((__bridge void *)_device, _owner);
-}
-#endif
 
 @end
 
@@ -93,11 +76,6 @@ static Fsr4OwnerLifetime *make_lifetime(id scaler, id desc, id<MTLDevice> device
     return lifetime;
 }
 
-#ifndef FSR4_PROVIDER_PLUGINS
-static int fsr4_replace_encode(id scaler, id command, Fsr4OwnerLifetime *owner, BOOL reset) {
-    return owner && fsr4_encode_scaler(scaler, command, &owner->input, reset);
-}
-#endif
 
 // Keep the original timestamp first for older launchers. The hook writes only
 // aggregate values to mapped memory. The kernel releases the lock on exit.
@@ -238,12 +216,10 @@ static dispatch_source_t modeWatcher;
 static _Atomic(int) requestedMode;
 
 static UpscalerMode parse_mode(NSString *name) {
-#ifdef FSR4_PROVIDER_PLUGINS
     if ([name hasPrefix:@"plugin:"]) {
         extern int fsr4_plugin_mode(const char *);
         return (UpscalerMode)fsr4_plugin_mode([name substringFromIndex:7].UTF8String);
     }
-#endif
     if ([name isEqualToString:@"system"]) return ModeSystem;
     if ([name isEqualToString:@"V3"]) return ModeV3;
     if ([name isEqualToString:@"V4"]) return ModeV4;
@@ -251,9 +227,7 @@ static UpscalerMode parse_mode(NSString *name) {
     if ([name isEqualToString:@"full"]) return ModeFull;
     if ([name isEqualToString:@"liteRG"]) return ModeLiteRG;
     if ([name isEqualToString:@"fullRG"]) return ModeFullRG;
-#ifdef FSR4_PROVIDER_PLUGINS
     if (![name isEqualToString:@"lite"]) return ModeUnmanaged;
-#endif
     return ModeLite;
 }
 

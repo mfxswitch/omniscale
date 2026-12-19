@@ -88,23 +88,12 @@ inline bool apply_live_lossy_grid(fsr411::Options &o, bool eligibleProfile, std:
     grid = {};
     if (!eligibleProfile) return true;
 
-    int enabled = 0;
-    fsr4_live_get_lossy_grid(&enabled);
-    if (!enabled) return true;
-
-    float div = 0.0f;
-    float width = 0.0f;
-    int skip = 0;
-    int fastHistory = 1;
-    int skipRules = 0;
-    fsr4_live_get_lossy_grid_params(&div, &width, &skip);
-    fsr4_live_get_lossy_grid_beta2(&fastHistory, &skipRules);
     grid.enabled = true;
-    grid.gridDiv = fsr41x_rg::clamp_grid_div(div);
-    grid.filterWidth = fsr41x_rg::clamp_filter_width(width);
-    grid.frameSkip = fsr41x_rg::sanitize_frame_skip(skip);
-    grid.fastHistory = fastHistory != 0;
-    grid.skipRules = fsr41x_rg::sanitize_skip_rules(skipRules);
+    grid.gridDiv = fsr41x_rg::clamp_grid_div(0);
+    grid.filterWidth = fsr41x_rg::clamp_filter_width(0);
+    grid.frameSkip = 0;
+    grid.fastHistory = true;
+    grid.skipRules = 0;
 
     // These controls belong to the full-resolution Lossy path.
     o.newLook = false;
@@ -163,7 +152,8 @@ inline bool tail_options(fsr411::Options &o,std::string &error) {
     int compile=1;
     if(!parse_flag("FSR4_COMPILE",compile,error))return false;
     o.allowCompile=compile;
-    int rcas=0; fsr4_live_get_sharpness(&o.sharpness,&rcas); o.rcas=rcas;
+    o.sharpness = 0.4f;
+    o.rcas = false;
     return true;
 }
 

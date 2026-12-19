@@ -7,7 +7,7 @@ namespace {
 using namespace fsr4_live_bridge;
 
 bool options_for(const Fsr4LiveFrameV2 &f,fsr411::Frame &frame,fsr411::Options &o,std::string &error) {
-    int profile=1;fsr4_live_get_profile(&profile);
+    const int profile = fsr4_live_profile();
     o.profile=fsr411::profile_from_int(profile);
     if(!env_options(f,frame,o,"FSR 4.1.1",error))return false;
     if(auto quality=env("FSR4_TEMPORAL_QUALITY")) {

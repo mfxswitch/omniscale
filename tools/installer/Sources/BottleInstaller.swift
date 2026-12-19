@@ -147,7 +147,7 @@ struct BottleInstaller {
         guard result.ok else { throw InstallFailure(result.output.isEmpty ? "\(path) failed" : result.output) }
     }
 
-    // Same loader contract as crossover_fsr4.py. Only edit a private staging copy.
+    // Only edit a private staging copy.
     private func patch(_ url: URL) throws {
         var bytes = try Data(contentsOf: url)
         let invalid = InstallFailure("Unsupported D3DMetal layout. No changes made.")

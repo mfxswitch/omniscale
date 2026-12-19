@@ -8,8 +8,7 @@ lossy2 trained further): new integer weights in passes 1, 2, 4, 5, 10 and 12;
 layer arithmetic, folding policy and Ultra Performance stay lossy's. This
 module maps those integer weights onto the AMD-layout literal tables of the
 imported MIT sources. The weights are GPL-2.0-or-later data and are not
-vendored: tools/fsr411/fetch_lossy2_weights.py recovers them once from the
-pinned release DLL (tools/fsr411/lossy412_weights.py) into build/.
+vendored.
 
 Layouts are the exact inverses of the decoders in tools/fsr411/gen_fsr411_native.py
 (parse_cnb/parse_fnb), which are themselves validated against AMD's shaders.
@@ -89,7 +88,7 @@ def resolve_path(root, path=None):
     if candidate is None:
         candidate = Path(root) / DEFAULT_WEIGHTS
     if not candidate.is_file():
-        raise ValueError("lossy2 weights not found: %s (run make lossy2-weights)" % candidate)
+        raise ValueError("lossy2 weights not found: %s" % candidate)
     return candidate
 
 

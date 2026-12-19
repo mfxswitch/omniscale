@@ -54,7 +54,7 @@ def load_lossy_initializer(root):
         receipt=json.loads((directory/'import.json').read_text())
         validate_lossy_data(data,receipt)
     except (OSError,ValueError,ImportError,KeyError,TypeError) as error:
-        raise ValueError('verified Lite Lossy data is missing or invalid; run make lite-lossy-weights: '+str(error)) from error
+        raise ValueError('verified Lite Lossy data is missing or invalid: '+str(error)) from error
     return path,data,receipt
 
 

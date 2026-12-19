@@ -17,7 +17,6 @@ extern "C" __attribute__((weak, noinline)) NSString *MFXSwitchPackageResources(v
     return [NSBundle.mainBundle pathForResource:@"MFXSwitch" ofType:@"bundle"];
 }
 #endif
-extern "C" void fsr4_live_select_global_profile(int);
 
 namespace fsr4_live_bridge {
 const char *providerRoot = nullptr;

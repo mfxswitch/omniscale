@@ -52,7 +52,7 @@ three color formats. The additional kernels_mpp.metallib is optional.
 open -R out/anr_runtime_v20
 ```
 
-## 4. Import into FSR 4
+## 4. Import into OmniScale
 
 1. Choose **OmniScale → Set Up ANR… → Import Runtime Folder…**.
 2. Select **anr_runtime_v20** itself. OmniScale looks for manifest.json

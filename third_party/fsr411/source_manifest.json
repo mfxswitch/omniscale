@@ -4,12 +4,6 @@
   "upstream_commit": "f508ddecd46fb407d1be41c3102b54dddf57d220",
   "files": [
     {
-      "path": "shaders/reimpl411/README.md",
-      "upstream_path": "bench/shaders/reimpl411/README.md",
-      "sha256": "1889fdd9d95519222e85011a890c7fbfe5902aa3055f9c4663535176bcdb88d3",
-      "size": 4531
-    },
-    {
       "path": "shaders/reimpl411/ffx_fsr4_gpu_colorspace_common.h",
       "upstream_path": "bench/shaders/reimpl411/ffx_fsr4_gpu_colorspace_common.h",
       "sha256": "74bd925b706f2d8a99079f92e6f733505783144abb811e68ce49e4c2baad95f7",
@@ -554,12 +548,6 @@
       "upstream_path": "NOTICE.md",
       "sha256": "152806e164fecb55510bbd9e66f7d949aeb50530406c51731a85a8b3d89294bf",
       "size": 3630
-    },
-    {
-      "path": "README.upstream.md",
-      "upstream_path": "README.md",
-      "sha256": "522fdf9fae0c9e64060b2a7bb38730c77fdbd1d40a7058900b8a7d077c660db5",
-      "size": 11573
     }
   ]
 }

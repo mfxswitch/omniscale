@@ -31,7 +31,7 @@ enum SystemCheck {
     static let crossoverSite = URL(string: "https://www.codeweavers.com/crossover")!
     static let crossoverBundleID = "com.codeweavers.CrossOver"
     static let crossoverMarker = "Contents/SharedSupport/CrossOver"
-    /// D3DMetal inside a CrossOver.app, in order of preference (as in crossover_fsr4.py).
+    /// D3DMetal inside a CrossOver.app, in order of preference.
     /// CrossOver 26 moved GPTK 3 to lib64; earlier builds ship it under lib.
     static let d3dmetalPaths = ["Contents/SharedSupport/CrossOver/lib64/apple_gptk/external/D3DMetal.framework",
                                 "Contents/SharedSupport/CrossOver/lib64/apple_gptk3/external/D3DMetal.framework",
@@ -54,8 +54,7 @@ enum SystemCheck {
     }
 
     /// CrossOver copies in `folders`: the standard names first, then any renamed
-    /// copy directly in a folder or one subfolder down. Same order as
-    /// crossover_apps() in tools/crossover/crossover_fsr4.py.
+    /// copy directly in a folder or one subfolder down.
     static func crossoverApps(in folders: [URL]) -> [URL] {
         let fm = FileManager.default
         var found: [URL] = []
