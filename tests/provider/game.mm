@@ -170,8 +170,19 @@ int main(int argc, char **argv) {
                 require(draw(true) == results[0], "late provider overrode explicit choice");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") && draw(true) == results[1],
                         "bundled Full RG");
-                require(MFXSwitchSelectModel("fsr.4.1.1.rg") && MFXSwitchGetSelectedModelSource() == (rg ? MFXSwitchSourceProvider : MFXSwitchSourceBundled) &&
-                        draw(true) == results[1], "provider Full RG");
+                // Build 5 uses FP16 history while the bundled SDK uses RGB10A2.
+                // Compare automatic routing with an explicit draw from the expected source.
+                auto expectedRG = results[1];
+                if (rg) {
+                    require(MFXSwitchSelectModelEx(MFXSwitchSourceProvider, "fsr.4.1.1.rg"), "pin provider Full RG");
+                    expectedRG = draw(true);
+                    require(expectedRG != system && expectedRG != results[0], "provider Full RG fallback");
+                    require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "fsr.4.1.1.rg") &&
+                            draw(true) == results[1], "restore bundled Full RG");
+                }
+                require(MFXSwitchSelectModel("fsr.4.1.1.rg") &&
+                        MFXSwitchGetSelectedModelSource() == (rg ? MFXSwitchSourceProvider : MFXSwitchSourceBundled) &&
+                        draw(true) == expectedRG, "provider Full RG");
                 require(MFXSwitchSelectModel(nullptr) && draw(true) == (count ? system : results[1]), "late manager default");
                 require(MFXSwitchSelectModelEx(MFXSwitchSourceBundled, "mfx.amd.fsr.4.1.1") &&
                         draw() == results[0], "return to bundled Full");
