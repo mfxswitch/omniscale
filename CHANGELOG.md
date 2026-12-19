@@ -1,5 +1,11 @@
 # Releases
 
+## v5.1.1 (2026-12-19)
+
+- Bundle FSR 4 build 5 for Full, Full RG, Lite and Lite RG with GPU optimizations for Apple M5.
+- Use FP16 history by default in both Reduced Grid variants.
+- [Setup and upgrade instructions](docs/releases/v5.1.1.md)
+
 ## v5.1 (2026-12-18)
 
 - Check for app updates in OmniScale and optionally install them on quit.
