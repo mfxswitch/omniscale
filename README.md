@@ -10,6 +10,10 @@ OmniScale (formerly FSR4Mac) is a fork of [fsr4-mac](https://github.com/UzenUPoZ
 
 **[Download OmniScale](https://github.com/mfxswitch/omniscale/releases/latest)** · [Set up a game](docs/PLAY.md) · [Release history](CHANGELOG.md)
 
+<p align="center">
+  <img src="docs/images/omniscale.png" width="660" alt="OmniScale showing FSR 4 Lite active in Resident Evil 4 above the games and CrossOver bottles list">
+</p>
+
 Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you used FSR4Mac with a native Mac game on Steam, quit Steam and choose **Update Launch Options…** above the game list in OmniScale. See the [Steam upgrade guide](docs/PLAY.md#steam-games) for custom commands and backup restoration.
 
 If you’re upgrading from v5.0.2 or earlier, run the installer once. Starting with v5.1, choose **Check for Updates…** in the OmniScale menu or enable **Automatically Install App Updates** to install updates when you quit.
