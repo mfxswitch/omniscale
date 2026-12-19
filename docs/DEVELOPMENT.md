@@ -28,7 +28,7 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 OmniScale packages a [provider](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.1 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists.
+Run `python3 tools/installer/build_app.py v5.1.1 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists.
 The development app is named `OmniScale Local.app` and packages the current working tree. Its iOS framework includes Full and Lite for the 1080 and 2160 tiers, both normal
 and Ultra Performance networks and all 16 combinations of the four binary
 input flags for linear color. The unified game and bottle list launches Mac games directly and
@@ -88,8 +88,8 @@ Stage the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) with
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make -C ../fsr4-mfxplugin plugins-all
 python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.1
-python3 tools/installer/release.py v5.1 --check-repo OWNER/REPO
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.1.1
+python3 tools/installer/release.py v5.1.1 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -129,9 +129,9 @@ a temporary test package and tests the SDKs.
 
 The release writes the following files under `dist/release/` for the example version.
 
-- `OmniScale-Installer-v5.1.pkg`
-- `MFXSwitchRuntime-v5.1.zip`
-- `MFXSwitchRuntimeBundled-v5.1.zip`
+- `OmniScale-Installer-v5.1.1.pkg`
+- `MFXSwitchRuntime-v5.1.1.zip`
+- `MFXSwitchRuntimeBundled-v5.1.1.zip`
 - `SHA256SUMS`
 
 The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the FSR 4 initializer list and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
