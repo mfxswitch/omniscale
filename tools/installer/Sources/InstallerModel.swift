@@ -248,3 +248,15 @@ final class InstallerModel {
         await Task.detached { SystemCheck.bottleRunning() }.value
     }
 }
+
+extension Chip {
+    static func warnsAboutPerformance(_ mode: NativeMode, chip: String = name,
+                                      accelerated: Bool = hasNeuralAccelerators) -> Bool {
+        guard !accelerated else { return false }
+        switch mode {
+        case .full, .fullRG: return true
+        case .lite: return chip.wholeMatch(of: /Apple M[1-4] (Pro|Max|Ultra)/) == nil
+        default: return false
+        }
+    }
+}

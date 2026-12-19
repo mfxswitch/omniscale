@@ -178,16 +178,6 @@ enum Chip {
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }()
 
-    static func warnsAboutPerformance(_ mode: NativeMode, chip: String = name,
-                                      accelerated: Bool = hasNeuralAccelerators) -> Bool {
-        guard !accelerated else { return false }
-        switch mode {
-        case .full, .fullRG: return true
-        case .lite: return chip.wholeMatch(of: /Apple M[1-4] (Pro|Max|Ultra)/) == nil
-        default: return false
-        }
-    }
-
     static func benchmarkHeights(for chip: String) -> [Int] {
         // MacBook Neo uses an A-series processor. Keep base M models distinct from Pro/Max.
         if chip.hasPrefix("Apple A") || ["Apple M1", "Apple M2", "Apple M3"].contains(chip) {
