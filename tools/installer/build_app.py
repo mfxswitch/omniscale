@@ -428,7 +428,7 @@ let installedRuntime = URL(fileURLWithPath: "/Applications/{app.name}/Contents/R
 let installedTool = MFXSwitch.registryTool(for: "{app.stem}")
 ''')
     run(["xcrun", "swiftc", "-O", "-swift-version", "6", "-target", f"arm64-apple-macos{MIN_MACOS}",
-         HERE / "Sources/MFXSwitch.swift", HERE / "Sources/NativeLaunch.swift", config,
+         HERE / "Sources/MFXSwitch.swift", HERE / "Sources/NativeLaunch.swift", HERE / "Sources/UpdateOwnership.swift", config,
          HERE / "Registry/main.swift", "-o", scripts / "registry-tool"])
 
 

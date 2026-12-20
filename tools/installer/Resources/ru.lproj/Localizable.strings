@@ -337,3 +337,5 @@
 "Select a target FPS for your default upscaler (%@) to compare estimated frame rates." = "Выберите целевой FPS для алгоритма масштабирования по умолчанию (%@), чтобы сравнить ожидаемую частоту кадров.";
 "System MetalFX frame rate" = "Частота кадров с системным MetalFX";
 "Relative FPS" = "Относительный FPS";
+"Allow this account to install this and future OmniScale updates for everyone on this Mac." = "Разрешите этой учётной записи устанавливать это и последующие обновления OmniScale для всех пользователей этого Mac.";
+"Couldn’t change update permissions. Check for updates again to install with administrator approval." = "Не удалось изменить разрешения. Проверьте обновления ещё раз, чтобы установить их с одобрения администратора.";

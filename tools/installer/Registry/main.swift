@@ -65,6 +65,20 @@ struct RegistryError: LocalizedError {
     try check(rename(stage.path, installedTool.path))
     try provider.registerOnInstall()
     guard provider.registration == .ours else { throw RegistryError("Provider registration is occupied") }
+
+    // Do this last. Managed and unattended installs can keep root ownership.
+    let app = installedRuntime.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    if ProcessInfo.processInfo.environment["COMMAND_LINE_INSTALL"] == nil,
+       let plan = UpdateOwnership.candidate(for: app) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", plan.command]
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            FileHandle.standardError.write(Data("OmniScale updates may require administrator approval.\n".utf8))
+        }
+    }
 }
 
 struct IgnoredWeight: Decodable {}

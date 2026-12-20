@@ -18,7 +18,7 @@ let installedRuntime = URL(fileURLWithPath: FileManager.default.currentDirectory
 let installedTool = MFXSwitch.registryTool(for: "OmniScale")
 EOF
 xcrun swiftc -swift-version 6 -target arm64-apple-macos26.0 "$work/MFXSwitch.swift" tools/installer/Sources/NativeLaunch.swift \
-    "$work/InstalledProvider.swift" "$work/main.swift" -o "$work/registry-tool"
+    tools/installer/Sources/UpdateOwnership.swift "$work/InstalledProvider.swift" "$work/main.swift" -o "$work/registry-tool"
 cd "$work"
 bundle="$work/Test.app/Contents/Resources/MFXSwitch"
 mkdir -p "$bundle/lib" "$bundle/Notices"

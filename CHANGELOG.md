@@ -1,5 +1,11 @@
 # Releases
 
+## v5.1.3 (2026-12-20)
+
+- Set up app update permissions for eligible administrators during installation or a subsequent Sparkle update.
+- Dismiss the update when permission is declined so Sparkle does not prompt again during the same attempt.
+- [Setup and upgrade instructions](docs/releases/v5.1.3.md)
+
 ## v5.1.2 (2026-12-19)
 
 - Compare relative FPS against the system upscaler and include the selected upscaler in benchmarks.

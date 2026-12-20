@@ -18,6 +18,8 @@ Run the **`.pkg` installer**, then open **OmniScale** from Applications. If you 
 
 If you’re upgrading from v5.0.2 or earlier, run the installer once. Starting with v5.1, choose **Check for Updates…** in the OmniScale menu or enable **Automatically Install App Updates** to install updates when you quit.
 
+On older installations, choosing **Install Update** may ask you to authorize your administrator account to install this and future updates for everyone on the Mac. Cancelling leaves the update available for later.
+
 ## Choosing an upscaler
 
 **FSR 4 Full and Lite** include their weights and are ready to use after setup. Both have Reduced Grid variants.

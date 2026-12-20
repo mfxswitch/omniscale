@@ -183,11 +183,11 @@ final class ActivityMonitor {
 @MainActor @Observable
 final class AppUpdates: NSObject, SPUUpdaterDelegate {
     let supported = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
-    private var controller: SPUStandardUpdaterController?
+    private var updater: SPUUpdater?
     private(set) var automatic = false
     private static let dismissedKey = "DismissedAutomaticUpdatesNotice"
     private var dismissed = UserDefaults.standard.bool(forKey: dismissedKey)
-    var shouldOffer: Bool { controller != nil && !dismissed && !automatic }
+    var shouldOffer: Bool { updater != nil && !dismissed && !automatic }
 
     func dismissOffer() {
         dismissed = true
@@ -195,13 +195,13 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     }
 
     func setAutomatic(_ enabled: Bool) {
-        controller?.updater.automaticallyDownloadsUpdates = enabled
+        updater?.automaticallyDownloadsUpdates = enabled
         dismissOffer()
     }
 
     func checkNow() {
-        guard let controller, controller.updater.canCheckForUpdates else { return }
-        controller.checkForUpdates(nil)
+        guard let updater, updater.canCheckForUpdates else { return }
+        updater.checkForUpdates()
     }
 
     // Sparkle couples automatic downloads with silent installation on quit.
@@ -225,12 +225,17 @@ final class AppUpdates: NSObject, SPUUpdaterDelegate {
     @ObservationIgnored private var observer: NSKeyValueObservation?
 
     func start() {
-        guard controller == nil, supported else { return }
-        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
-        self.controller = controller
-        let updater = controller.updater
+        guard updater == nil, supported else { return }
+        let driver = AppUpdateDriver(hostBundle: .main, delegate: nil)
+        let updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
+        do { try updater.start() }
+        catch {
+            NSAlert(error: error).runModal()
+            return
+        }
+        self.updater = updater
         observer = updater.observe(\.automaticallyDownloadsUpdates, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor in self?.automatic = self?.controller?.updater.automaticallyDownloadsUpdates == true }
+            Task { @MainActor in self?.automatic = self?.updater?.automaticallyDownloadsUpdates == true }
         }
     }
 }

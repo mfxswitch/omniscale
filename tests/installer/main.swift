@@ -1,6 +1,7 @@
 // Tests for the installer app's non-UI code: make test-installer
 import Darwin
 import Foundation
+import Sparkle
 
 var failures = 0
 
@@ -33,6 +34,78 @@ func wait(_ seconds: Double, until done: () -> Bool) {
 
 let scratch = temporaryDirectory()
 defer { try? FileManager.default.removeItem(at: scratch) }
+
+// Sparkle must never get an install reply for a cancelled authorization.
+do {
+    let driver = AppUpdateDriver(hostBundle: .main, delegate: nil)
+    var prompts = 0
+    func respond(_ choice: SPUUserUpdateChoice, _ stage: SPUUserUpdateStage,
+                 _ result: AppUpdateDriver.Approval, informational: Bool = false) -> SPUUserUpdateChoice {
+        driver.installationChoice(choice, stage: stage, informational: informational) {
+            prompts += 1
+            return result
+        }
+    }
+    check(respond(.dismiss, .notDownloaded, .cancelled) == .dismiss, "Respect dismissal")
+    check(respond(.skip, .downloaded, .cancelled) == .skip, "Respect skip")
+    check(respond(.install, .installing, .cancelled) == .install, "Already installing")
+    check(respond(.install, .notDownloaded, .cancelled, informational: true) == .install, "Informational alert")
+    check(prompts == 0, "Do not request ownership without an install decision")
+    check(respond(.install, .notDownloaded, .cancelled) == .dismiss && prompts == 1, "Cancel before download")
+    check(respond(.install, .downloaded, .cancelled) == .dismiss && prompts == 2, "Cancel before extraction")
+    check(respond(.install, .downloaded, .ready) == .install && prompts == 3, "Explicit retry after cancellation")
+    check(respond(.install, .downloaded, .failed) == .dismiss && prompts == 4, "Abort failed transfer")
+    check(respond(.install, .downloaded, .failed) == .install && prompts == 4, "Normal Sparkle retry after failure")
+}
+
+// MARK: One-time Sparkle ownership migration
+do {
+    let path = "/Applications/OmniScale Local.app"
+    var info = stat()
+    info.st_mode = S_IFDIR | 0o755
+    func plan(_ path: String, uid: uid_t = 501) -> UpdateOwnership? {
+        UpdateOwnership.plan(path: path, info: info, uid: uid, gid: 20)
+    }
+    check(plan(path) != nil && plan("/Applications/OmniScale.app") != nil, "Both installer destinations")
+    check(plan("/tmp/OmniScale.app") == nil && plan(path, uid: 0) == nil, "Reject external bundles and root")
+    info.st_uid = 502
+    check(plan(path) == nil, "Never transfer another user's app")
+    info.st_uid = 0
+    info.st_mode = S_IFLNK | 0o755
+    check(plan(path) == nil, "Reject symlinked app")
+    info.st_mode = S_IFDIR | 0o775
+    check(plan(path) == nil, "Reject shared writable bundle")
+
+    // Exercise the actual shell and AppleScript escaping on a private fixture.
+    // Substitute the test owner for root and print the targets instead of chown.
+    let physical = realpath(scratch.path, nil)!
+    defer { free(physical) }
+    let folder = URL(fileURLWithPath: String(cString: physical)).appendingPathComponent("Test App")
+    write("test", folder.appendingPathComponent("Contents/test"))
+    try FileManager.default.createSymbolicLink(atPath: folder.appendingPathComponent("link").path,
+                                               withDestinationPath: scratch.path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.appendingPathComponent("Contents").path)
+    check(lstat(folder.path, &info) == 0, "Read test directory")
+    info.st_uid = 0
+    let command = plan(path)!.command
+        .replacingOccurrences(of: path, with: folder.path)
+        .replacingOccurrences(of: ":\(info.st_ino):0", with: ":\(info.st_ino):\(getuid())")
+        .replacingOccurrences(of: "-user root", with: "-user \(getuid())")
+        .replacingOccurrences(of: "/usr/bin/stat -f %u /dev/console", with: "/bin/echo 501")
+        .replacingOccurrences(of: "/usr/sbin/chown -h 501:20", with: "/bin/echo")
+    precondition(!command.contains("chown") && !command.contains("/Applications/"))
+    func dryRun() -> String? {
+        let escaped = UpdateOwnership(command: command).appleScriptCommand
+        return NSAppleScript(source: "do shell script \"\(escaped)\"")?.executeAndReturnError(nil).stringValue
+    }
+    check(dryRun() == "./Contents .", "Only bundle directories in child-first order")
+    try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: folder.appendingPathComponent("Contents").path)
+    check(dryRun() == nil, "Reject writable descendants before making changes")
+    try FileManager.default.moveItem(at: folder, to: scratch.appendingPathComponent("old"))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    check(dryRun() == nil, "Reject a replaced bundle after confirmation")
+}
 
 // MARK: Steam launch option migration
 do {
