@@ -71,9 +71,10 @@ enum PluginSource: Equatable {
 }
 
 enum DiscoveryError: LocalizedError {
-    case address, noReleases, feed, download, archive, signature, duplicate
+    case address, origin, noReleases, feed, download, archive, signature, duplicate
     var errorDescription: String? {
         switch self {
+        case .origin: String(localized: "The plugin ID, update feed and download must belong to the same GitHub repository or domain.")
         case .address: String(localized: "Enter an HTTPS URL for a GitHub repository or a .mfxplugin.xml file.")
         case .noReleases: String(localized: "No plugin feeds found in the latest stable release.")
         case .feed: String(localized: "No compatible signed plugin release found in the feed.")
@@ -201,6 +202,7 @@ struct PluginRelease: Identifiable, Sendable {
     }
 
     func prepare(tool: String, installed: [UpscalerPlugin]) async throws -> ReviewedPlugin {
+        guard let origin = PluginOrigin(id), origin.allowsArchive(archive) else { throw DiscoveryError.origin }
         let bytes = try await PluginDownload.read(archive, limit: size)
         guard bytes.count == size else { throw DiscoveryError.signature }
         return try stage(bytes, tool: tool, installed: installed)
@@ -221,9 +223,11 @@ struct PluginRelease: Identifiable, Sendable {
             try bytes.write(to: zip)
             let result = runCommand(tool, ["unpack", zip.path, output.path])
             guard result.ok, let plugin = try? JSONDecoder().decode(UpscalerPlugin.self, from: Data(result.output.utf8)),
-                  plugin.version == version, let update = PluginUpdate(plugin),
+                  plugin.version == version,
                   let paths = try? FileManager.default.contentsOfDirectory(at: output, includingPropertiesForKeys: nil),
                   paths.count == 1 else { throw DiscoveryError.archive }
+            guard let update = PluginUpdate(plugin), PluginOrigin(id) == update.origin,
+                  update.origin.allowsArchive(archive) else { throw DiscoveryError.origin }
             if let pinned, pinned.preference != update.preference { throw DiscoveryError.signature }
             try verify(update.key)
             try FileManager.default.removeItem(at: zip)

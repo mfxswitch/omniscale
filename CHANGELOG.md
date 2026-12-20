@@ -2,6 +2,7 @@
 
 ## v5.1.3 (2026-12-20)
 
+- Require plugin IDs to match their GitHub repository or publisher domain for URL installs and updates.
 - Set up app update permissions for eligible administrators during installation or a subsequent Sparkle update.
 - Dismiss the update when permission is declined so Sparkle does not prompt again during the same attempt.
 - [Setup and upgrade instructions](docs/releases/v5.1.3.md)

@@ -339,3 +339,5 @@
 "Relative FPS" = "Относительный FPS";
 "Allow this account to install this and future OmniScale updates for everyone on this Mac." = "Разрешите этой учётной записи устанавливать это и последующие обновления OmniScale для всех пользователей этого Mac.";
 "Couldn’t change update permissions. Check for updates again to install with administrator approval." = "Не удалось изменить разрешения. Проверьте обновления ещё раз, чтобы установить их с одобрения администратора.";
+"The plugin ID, update feed and download must belong to the same GitHub repository or domain." = "Идентификатор плагина, лента обновлений и файл для загрузки должны относиться к одному репозиторию GitHub или домену.";
+"Updates unavailable. Check the plugin ID and feed URL." = "Обновления недоступны. Проверьте идентификатор плагина и адрес ленты обновлений.";

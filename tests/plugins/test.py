@@ -160,11 +160,13 @@ def check(tmp):
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier="org.example.test.p" + uuid.uuid4().hex,
         CFBundleName="UpdaterTest", CFBundleExecutable="controller", CFBundleVersion="1", CFBundlePackageType="APPL", LSUIElement=True)))
     build_sparkle.embed(app / "Contents", tests=True)
+    shutil.copy2(ROOT / "tools/installer/Resources/public_suffix_list.dat", app / "Contents/Resources")
     subprocess.run(["xcrun", "swiftc", "-DPLUGIN_UPDATE_TEST", "-F", app / "Contents/Frameworks",
                     "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks", "-swift-version", "6", "-parse-as-library",
                     *(["-plugin-path", macros] if macros.is_dir() else []),
                     "tools/installer/Sources/Shell.swift", "tools/installer/Sources/NativeLaunch.swift",
                     "tools/installer/Sources/UpscalerPlugins.swift", "tools/installer/Sources/PluginUpdates.swift", "tools/installer/Sources/PluginDiscovery.swift",
+                    "tools/installer/Sources/PluginOrigin.swift",
                     "tests/plugins/Manager.swift", "tests/plugins/Updates.swift", "tests/plugins/Discovery.swift",
                     "-o", binary], cwd=ROOT, check=True,
                    env=dict(os.environ, CLANG_MODULE_CACHE_PATH=str(ROOT / "build/swift-module-cache")))
@@ -205,10 +207,10 @@ def check(tmp):
     subprocess.run(["zip", "-qr", archive, new_update.name], cwd=tmp, check=True)
     signature = subprocess.check_output([tmp / "sign_update", "--ed-key-file", "-", archive],
                                         input=private + "\n", text=True).strip()
-    def serve(sig):
+    def serve(sig, origin=base):
         (web / "feed.xml").write_text(f"""<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
         <channel><title>Plugin</title><item><title>2.10</title><sparkle:version>2.10</sparkle:version>
-        <enclosure url="{base}/new.zip" {sig} type="application/octet-stream"/></item></channel></rss>""")
+        <enclosure url="{origin}/new.zip" {sig} type="application/octet-stream"/></item></channel></rss>""")
     # Untrusted network archives must stay inside private staging.
     for i, path in enumerate(["../escaped", "a.mfxplugin/Contents/../../escaped", "/absolute", "other.txt"]):
         bad = tmp / f"unsafe-{i}.zip"
@@ -226,8 +228,9 @@ def check(tmp):
         subprocess.run([binary, "--discover", contents, base + "/feed.xml", new["sha256"], archive], check=True, timeout=40)
         tool("remove", provider, new["id"], new["sha256"])
         tool("restore", provider)
-        for mode in ("invalid", "manual", "scheduled", "cancel", "recovery"):
-            serve(signature.replace('edSignature="', 'edSignature="AA') if mode == "invalid" else signature)
+        for mode in ("invalid", "origin", "manual", "scheduled", "cancel", "recovery"):
+            serve(signature.replace('edSignature="', 'edSignature="AA') if mode == "invalid" else signature,
+                  "https://fork.invalid" if mode == "origin" else base)
             subprocess.run([binary, "--updates", contents, new_update, mode], check=True, timeout=40)
             if mode in ("manual", "scheduled"):
                 tool("seed", provider)

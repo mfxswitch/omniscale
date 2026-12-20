@@ -76,7 +76,10 @@ extension ManagerTest {
             manager.checkForUpdate(update)
         }
         try await wait { !manager.busy && manager.updating.isEmpty && manager.updateStatus[item.id] != nil }
-        precondition(manager.installed.first?.version == (mode == "invalid" ? "2.9" : "2.10"), "\(manager.updateStatus)")
+        precondition(manager.installed.first?.version == (["invalid", "origin"].contains(mode) ? "2.9" : "2.10"), "\(manager.updateStatus)")
+        if mode == "origin" {
+            precondition(manager.updateStatus[item.id] == String(localized: "Update verification failed. Current version kept."))
+        }
         if mode == "manual" {
             manager.checkForUpdate(PluginUpdate(manager.installed[0])!)
             try await wait { manager.updating.isEmpty }

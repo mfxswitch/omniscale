@@ -40,15 +40,18 @@ struct PluginUpdate: Sendable {
     }
 
     let plugin: UpscalerPlugin
+    let origin: PluginOrigin
     let feed: URL
     let key: Data
     let build: Build
 
     init?(_ plugin: UpscalerPlugin) {
-        guard let feed = Self.https(plugin.feedURL), let raw = plugin.publicKey,
+        guard let feed = Self.https(plugin.feedURL), let origin = PluginOrigin(feed), origin.accepts(plugin.id),
+              let raw = plugin.publicKey,
               let key = Data(base64Encoded: raw), key.count == 32,
               let build = Build(plugin.version) else { return nil }
         self.plugin = plugin
+        self.origin = origin
         self.feed = feed
         self.key = key
         self.build = build
@@ -84,7 +87,7 @@ final class PluginUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     let update: PluginUpdate
     let directory: URL
     var bundle: URL { directory.appendingPathComponent("Plugin.mfxplugin") }
-    var receipt: URL { directory.appendingPathComponent("pending") }
+    var receipt: URL { directory.appendingPathComponent("origin-checked-pending") }
     private var updater: SPUUpdater?
     private var cancelDownload: (() -> Void)?
     private var remaining: UInt64 = 0
@@ -171,7 +174,7 @@ final class PluginUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
                          reply: @escaping (SPUUserUpdateChoice) -> Void) {
         guard notify != nil, enabled || manual, item.channel == nil, !item.isDeltaUpdate,
               item.installationType == "application", let url = item.fileURL,
-              PluginUpdate.https(url.absoluteString) != nil, url.pathExtension.lowercased() == "zip",
+              update.origin.allowsArchive(url), url.pathExtension.lowercased() == "zip",
               item.contentLength > 0, item.contentLength <= limit,
               let build = PluginUpdate.Build(item.versionString), build > update.build,
               (try? item.versionString.write(to: receipt, atomically: true, encoding: .utf8)) != nil

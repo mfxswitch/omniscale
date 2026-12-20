@@ -76,6 +76,10 @@ To also exercise the four signed FSR 4 appcasts and ZIPs before publishing,
 run `MFXSWITCH_PLUGIN_RELEASE=../fsr4-mfxplugin/dist/plugins-7 make test-upscaler-plugins`
 with the staged release path for the build under test. This uses a private store.
 
+## Plugin publisher domains
+
+The app and plugin tests bundle the [Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat) from `tools/installer/Resources/public_suffix_list.dat`. Keep the original MPL 2.0 header, revision and private domains when refreshing this snapshot. Run `make test-upscaler-plugins` after updates.
+
 ## App update permissions
 
 The graphical installer gives the signed-in administrator ownership of the app directories so Sparkle can replace the bundle and clean up the old copy. This account can replace the provider used by games across the Mac. The installer leaves individual files, symlinks, the registry and its helper root-owned. With no eligible console administrator, the app stays root-owned.

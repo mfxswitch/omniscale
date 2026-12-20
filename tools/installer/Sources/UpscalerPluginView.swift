@@ -113,6 +113,9 @@ struct UpscalerPluginView: View {
                                 if let status = plugins.updateStatus[item.id] {
                                     Text(verbatim: status).font(.caption).fixedSize(horizontal: false, vertical: true)
                                 }
+                            } else if item.feedURL != nil {
+                                Text("Updates unavailable. Check the plugin ID and feed URL.")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()

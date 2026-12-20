@@ -19,6 +19,8 @@ The manager checks metadata, signatures and declared requirements without runnin
 
 Paste a base GitHub repository URL such as `https://github.com/pikandchute/fsr4-mfxplugin` or a direct HTTPS link to an XML appcast. Repository discovery offers only `.mfxplugin.xml` assets from GitHub’s latest stable release. Choose **Continue**. OmniScale downloads and verifies each plugin to show its details before you select it. A single result is preselected. Check the plugins you want and choose **Install**.
 
+The discovery feed, embedded update feed and ZIP must come from the same publisher. For example, only releases from `owner/repo` can distribute `io.github.owner.repo.full`. Forks need their own IDs. Other publishers must use their reverse domain, such as `org.example.renderer` for `example.org` or its subdomains. A local file can still be installed and used when its feed does not match, but that feed cannot supply updates.
+
 Review each plugin’s ID and signing identity before installing. For URL imports, **Verified publisher** means the bundle passed Apple Developer ID validation or the archive signature matched the FSR 4 release key built into OmniScale. **Self signed** includes ad hoc signatures. A key supplied by the download alone cannot verify the publisher. Plugins run inside games for all accounts. Approve only sources you trust. After installation OmniScale uses the feed embedded in each plugin. See the [publishing convention](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-github-plugin-discovery).
 
 ## Update plugins
