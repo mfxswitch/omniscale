@@ -1,5 +1,10 @@
 # Releases
 
+## v5.2.1 (2026-12-23)
+
+- Fix a game discovery issue that could leave newly installed Mac games missing from the list until OmniScale restarted. Choose **Refresh List** after installation finishes.
+- [Setup and upgrade instructions](docs/releases/v5.2.1.md)
+
 ## v5.2 (2026-12-23)
 
 - Install and update plugins using manifest schema 2. Existing schema 1 plugins continue to work with plugin ABI 1.

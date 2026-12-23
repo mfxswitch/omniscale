@@ -336,11 +336,18 @@ enum NativeGames {
             for app in apps(in: root, depth: 1) { candidates.insert(app.resolvingSymlinksInPath()) }
         }
         return candidates.compactMap { app -> NativeGame? in
-            guard let bundle = Bundle(url: app), let exe = bundle.executableURL,
-                  FileManager.default.isExecutableFile(atPath: exe.path),
-                  bundle.executableArchitectures?.contains(NSNumber(value: NSBundleExecutableArchitectureARM64)) == true
+            // Bundle(url:) can retain a placeholder's metadata after an install replaces it.
+            // Read the current plist and inspect the executable itself on each scan.
+            guard let info = CFBundleCopyInfoDictionaryForURL(app as CFURL) as? [String: Any],
+                  let name = info["CFBundleExecutable"] as? String, !name.isEmpty,
+                  name != ".", name != "..", !name.contains("/"), !name.utf8.contains(0)
             else { return nil }
-            let category = bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String ?? ""
+            let exe = app.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
+            guard FileManager.default.isExecutableFile(atPath: exe.path),
+                  let architectures = CFBundleCopyExecutableArchitecturesForURL(exe as CFURL) as? [NSNumber],
+                  architectures.contains(NSNumber(value: NSBundleExecutableArchitectureARM64))
+            else { return nil }
+            let category = info["LSApplicationCategoryType"] as? String ?? ""
             let steamID = steamGames[app]
             if let steamID, !isNative(steamID, tools: tools) { return nil }
             let known = steamID != nil || manual.contains(app) || category.hasSuffix("-games") || category == "public.app-category.games"

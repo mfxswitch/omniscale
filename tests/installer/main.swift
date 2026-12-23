@@ -500,6 +500,30 @@ do {
 
 // MARK: Native discovery and launch settings
 do {
+    let apps = scratch.appendingPathComponent("Applications")
+    let game = apps.appendingPathComponent("Store Game.app")
+    let noSteam = scratch.appendingPathComponent("no-steam")
+    func scan() -> [NativeGame] { NativeGames.scan(roots: [apps], steamRoot: noSteam) }
+    func install(_ executable: String, category: String) throws {
+        let contents = game.appendingPathComponent("Contents")
+        let bin = contents.appendingPathComponent("MacOS")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "org.example.StoreGame", "CFBundlePackageType": "APPL",
+                    "CFBundleExecutable": executable, "LSApplicationCategoryType": category]
+        try PropertyListEncoder().encode(info).write(to: contents.appendingPathComponent("Info.plist"))
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: bin.appendingPathComponent(executable))
+    }
+    try install("Placeholder", category: "public.app-category.utilities")
+    check(scan().isEmpty, "ignore a placeholder before installation finishes")
+    try FileManager.default.removeItem(at: game)
+    try install("Game", category: "public.app-category.games")
+    write("MTLFXTemporalScalerDescriptor", game.appendingPathComponent("Contents/Frameworks/Renderer.dylib"))
+    let refreshed = scan()
+    check(refreshed.count == 1 && refreshed.first?.suggested == true &&
+          refreshed.first?.executable.lastPathComponent == "Game", "refresh detects a game replacing a placeholder at the same path")
+}
+
+do {
     let steam = scratch.appendingPathComponent("client/steamapps")
     let other = scratch.appendingPathComponent("External Library")
     let apps = other.appendingPathComponent("steamapps/common/Example")
