@@ -1,5 +1,11 @@
 # Releases
 
+## v5.2 (2026-12-23)
+
+- Install and update plugins using manifest schema 2. Existing schema 1 plugins continue to work with plugin ABI 1.
+- Keep the four bundled FSR 4 plugins at build 7.
+- [Setup and upgrade instructions](docs/releases/v5.2.md)
+
 ## v5.1.4 (2026-12-22)
 
 - Fix a startup hang during plugin signature checks.

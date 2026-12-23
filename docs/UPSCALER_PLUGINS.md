@@ -2,6 +2,8 @@
 
 The macOS provider uses the [MFXSwitch upscaler plugin interface](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md). Each plugin supplies one model. The app includes FSR 4 Full, Lite, both Reduced Grid variants and their weights. ANR frame generation works independently. The registered iOS framework includes all four FSR variants.
 
+OmniScale accepts plugin manifest schemas 1 and 2. Both use plugin ABI 1. Existing schema 1 plugins keep working. If you use OmniScale v5.1.4 or earlier, update OmniScale before installing a schema 2 plugin.
+
 ## Get started
 
 1. Run the package installer and open OmniScale from Applications. Choose **Make Default** if prompted and you want games to use this provider.

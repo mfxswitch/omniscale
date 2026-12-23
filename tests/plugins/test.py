@@ -89,7 +89,7 @@ def check(tmp):
                 builds=[dict(filename="test.dll", version="1.2", sha256="a"*64), dict(filename="alt.dll")])
     a = plugin("a", weights=[WEIGHT], experimental=True,
                dllSources={"org.test.source": hint, "unused": hint})
-    b = plugin("b")
+    b = plugin("b", schemaVersion=2)
     # Nested signed code triggers requirement parsing on a validation worker
     # unless the catalog requests serial verification. Use a fresh process
     # so Security hasn't loaded its requirement parser before dlopen.
@@ -209,7 +209,7 @@ def check(tmp):
     assert "feedURL" not in tool("inspect", plugin("unsafe", update=dict(feed, SUVerifyUpdateBeforeExtraction=False)))
     update_id = "update" + uuid.uuid4().hex
     bundled_update = plugin(update_id, "2.9", update=feed)
-    new_update = plugin(update_id, "2.10", update=feed)
+    new_update = plugin(update_id, "2.10", update=feed, schemaVersion=2)
     old = tool("inspect", bundled_update)
     new = tool("inspect", new_update)
     included.mkdir()
@@ -293,7 +293,7 @@ def check(tmp):
                           stderr=subprocess.PIPE, text=True) as live:
         before = live.stdout.readline()
         assert before == "model.a=1 model.b=1 done\n"
-        newer = plugin("a", "2", weights=[WEIGHT])
+        newer = plugin("a", "2", weights=[WEIGHT], schemaVersion=2)
         def attributes(path):
             return subprocess.check_output(["xattr", path], text=True).splitlines()
 
@@ -548,7 +548,10 @@ def check(tmp):
     install(plugin("short", short=True))
     install(plugin("mismatch", api="model.wrong"))
     game("model.b=1 ", ["future", "gpu", "a"])
-    for key, invalid in [("flag", dict(experimental=1)), ("stringflag", dict(experimental="false")),
+    for key, invalid in [("schema0", dict(schemaVersion=0)), ("schema3", dict(schemaVersion=3)),
+                         ("schemaBool", dict(schemaVersion=True)), ("schemaFloat", dict(schemaVersion=2.0)),
+                         ("schemaString", dict(schemaVersion="2")), ("abi2", dict(schemaVersion=2, abi=2)),
+                         ("flag", dict(experimental=1)), ("stringflag", dict(experimental="false")),
                          ("nullflag", dict(experimental=None)), ("boolean", dict(abi=True)), ("type", dict(type="framegen")),
                          ("path", dict(model="../bad")), ("reserved", dict(model="system")),
                          ("dup", dict(weights=[WEIGHT, WEIGHT])), ("negative", dict(weights=[dict(WEIGHT, bytes=-1)])),

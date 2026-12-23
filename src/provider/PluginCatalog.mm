@@ -206,7 +206,8 @@ Candidate inspect(NSString *path, NSDictionary *receipt) {
     NSString *resources = [contents stringByAppendingPathComponent:@"Resources"];
     NSDictionary *manifest = json([resources stringByAppendingPathComponent:@"manifest.json"]);
     NSDictionary *model = manifest[@"model"];
-    if (!integer(manifest[@"schemaVersion"], 1) || !integer(manifest[@"abi"], MFXSWITCH_UPSCALER_ABI) ||
+    // Plugin manifest schemas 1 and 2 share the same fields and binary ABI.
+    if (!integer(manifest[@"schemaVersion"], 2) || !integer(manifest[@"abi"], MFXSWITCH_UPSCALER_ABI) ||
         ![manifest[@"type"] isEqual:@"upscaler"] || ![model isKindOfClass:NSDictionary.class] ||
         !validModelID(model[@"id"]) || !label(model[@"name"]) ||
         (model[@"derivedFrom"] && (!validModelID(model[@"derivedFrom"]) ||
