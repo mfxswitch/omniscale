@@ -39,6 +39,12 @@ struct RegistryError: LocalizedError {
 @MainActor func install() throws {
     try prepare(registry, mode: 0o755)
     try prepare(registry.appendingPathComponent("providers"), mode: 0o755)
+    // nxnative copies this line at build time. Resolve the default only at game launch.
+    let nxnative = registry.appendingPathComponent("nxnative")
+    try prepare(nxnative, mode: 0o755)
+    let env = "DYLD_INSERT_LIBRARIES=\(registry.path)/default/lib/libMFXSwitchRuntime.dylib\n"
+    try Data(env.utf8).write(to: nxnative.appendingPathComponent("env.txt"), options: .atomic)
+
     let weights = registry.appendingPathComponent("weights")
     let store = weights.appendingPathComponent("sha256")
     try prepare(weights, mode: 0o1777)

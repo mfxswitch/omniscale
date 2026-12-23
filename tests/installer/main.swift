@@ -13,6 +13,20 @@ func check(_ condition: Bool, _ message: String, line: Int = #line) {
     }
 }
 
+do {
+    func plugin(_ id: String, _ model: String) -> UpscalerPlugin {
+        let json = #"{"id":"\#(id)","modelID":"\#(model)","name":"Preset E","sha256":"test"}"#
+        return try! JSONDecoder().decode(UpscalerPlugin.self, from: Data(json.utf8))
+    }
+    let local = plugin("local.d4r.preset-e", "local.d4r.preset.e")
+    let remote = plugin("io.github.d4r.preset-e", "d4r.preset.e")
+    check(local.displayModelID == "d4r.preset.e" && local.displayModelID == remote.displayModelID,
+          "local and online models can share a displayed ID")
+    check(local.mode != remote.mode, "local and online models remain separately selectable")
+    check(plugin("org.example.preset", "local.example").displayModelID == "local.example",
+          "preserve the full model ID without a local folder icon")
+}
+
 func temporaryDirectory() -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("fsr4-installer-test-\(UUID().uuidString)")
     try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -904,6 +918,18 @@ do {
     func host(_ now: UInt64) -> HookActivity { HookActivity.snapshot(in: dir, now: now)[0] }
     record(0)
     let idle = host(1)
+    let (captureDir, captureFile) = try InputCapture.request(idle, cache: dir)
+    let request = idle.session + ".capture"
+    check((try? InputCapture.request(idle, cache: dir)) == nil, "never overwrite an existing capture")
+    check(unlinkat(captureDir, request, 0) == 0, "provider claims capture")
+    let data = Data("OMNICAP1".utf8)
+    check(data.withUnsafeBytes { write(captureFile, $0.baseAddress, $0.count) } == data.count, "write capture")
+    for length in [8, 5] {
+        let saved = try InputCapture.save(captureFile, bytes: UInt64(length), folder: dir)
+        check((try Data(contentsOf: saved)) == data.prefix(length), "save completed capture bytes only")
+    }
+    close(captureFile)
+    close(captureDir)
     check(idle.secondsSinceFrame == nil && HookActivity.indicator(for: [idle]) == .loaded, "never active is yellow")
     check(state(1) == false, "hook loaded before any frames")
     record(1)

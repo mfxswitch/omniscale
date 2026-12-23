@@ -2,6 +2,7 @@
 set -eu
 app="$(cd "$1" && pwd -P)"
 cd "$(dirname "$0")/../../.."
+source tests/installer/mfxswitch/channels.sh
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
@@ -22,7 +23,7 @@ cat >"$game/Contents/Info.plist" <<'PLIST'
 PLIST
 xcrun clang++ -std=c++17 -fobjc-arc -O2 -DLAUNCH_FIXTURE tests/provider/launcher.mm \
     -framework Foundation -framework Metal -framework MetalFX -o "$game/Contents/MacOS/Game"
-xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,NotProton,MFXSwitch,HookActivity}.swift \
+xcrun swiftc $channel_flag -swift-version 6 tools/installer/Sources/{NativeLaunch,NotProton,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/launch.swift -o "$home/check"
 runner="$home/Library/Application Support/Steam/compatibilitytools.d/np-native"
 mkdir -p "$runner"

@@ -341,3 +341,16 @@
 "Couldn’t change update permissions. Check for updates again to install with administrator approval." = "Не удалось изменить разрешения. Проверьте обновления ещё раз, чтобы установить их с одобрения администратора.";
 "The plugin ID, update feed and download must belong to the same GitHub repository or domain." = "Идентификатор плагина, лента обновлений и файл для загрузки должны относиться к одному репозиторию GitHub или домену.";
 "Updates unavailable. Check the plugin ID and feed URL." = "Обновления недоступны. Проверьте идентификатор плагина и адрес ленты обновлений.";
+
+"Bring a game using OmniScale to the front and try again." = "Переключитесь на игру, использующую OmniScale, и повторите попытку.";
+"Capture Upscaler Inputs  ⌃⌥⌘C" = "Записать входные данные масштабирования  ⌃⌥⌘C";
+"Capture shortcut unavailable. Use the Upscalers menu." = "Сочетание клавиш для записи недоступно. Используйте меню масштабирования.";
+"Capture stopped early · %u frames saved" = "Запись прервана · Сохранено кадров: %u";
+"Captured %u frames" = "Записано кадров: %u";
+"Capturing upscaler inputs · %u frames" = "Запись входных данных · Кадров: %u";
+"No capture response. Relaunch the game with the latest OmniScale." = "Нет ответа. Перезапустите игру с последней версией OmniScale.";
+"No upscaler inputs were captured." = "Не удалось записать входные данные.";
+"Show Captures in Finder" = "Показать записи в Finder";
+"Stop Capture" = "Остановить запись";
+"This game’s input format or Metal command buffer is unsupported." = "Формат входных данных или командный буфер Metal этой игры не поддерживается.";
+"Waiting for upscaler inputs…" = "Ожидание входных данных…";

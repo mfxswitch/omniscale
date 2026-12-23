@@ -9,10 +9,11 @@ import Foundation
         let source = root.appendingPathComponent("Downloads/OmniScale.app")
         let target = apps.appendingPathComponent("OmniScale.app")
         try fm.createDirectory(at: apps, withIntermediateDirectories: true)
-        func create(_ url: URL, _ version: String, name: String = "OmniScale") throws {
+        func create(_ url: URL, _ version: String, name: String = "OmniScale",
+                    id: String = "org.fsr4mac.installer") throws {
             let contents = url.appendingPathComponent("Contents")
             try fm.createDirectory(at: contents, withIntermediateDirectories: true)
-            let plist = ["CFBundleName": name, "CFBundleIdentifier": "org.fsr4mac.installer", "CFBundleVersion": version,
+            let plist = ["CFBundleName": name, "CFBundleIdentifier": id, "CFBundleVersion": version,
                          "CFBundlePackageType": "APPL", "CFBundleExecutable": "OmniScale"]
             try PropertyListEncoder().encode(plist).write(to: contents.appendingPathComponent("Info.plist"))
             try Data(version.utf8).write(to: contents.appendingPathComponent("payload"))
@@ -38,6 +39,15 @@ import Foundation
         precondition(!localInstall.replacesApp && localInstall.destination.lastPathComponent == "OmniScale Local.app")
         try await localInstall.installAndOpen(recycle: recycle) { url in
             precondition(version(url) == "local" && version(target) == "1")
+        }
+        // Upgrade both a legacy shared-ID install and an isolated Local install.
+        for build in ["local2", "local3"] {
+            try create(local, build, name: "OmniScale Local", id: "org.fsr4mac.installer.local")
+            let next = try AppInstallation(source: local, applications: apps)!
+            precondition(next.replacesApp)
+            try await next.installAndOpen(recycle: recycle) { url in
+                precondition(version(url) == build && version(target) == "1")
+            }
         }
         try create(source, "2")
         let update = try AppInstallation(source: source, applications: apps)!

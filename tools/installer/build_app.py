@@ -83,7 +83,7 @@ def info_plist(version: str, name: str = APP_NAME) -> str:
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundleDisplayName</key><string>{name}</string>
   <key>CFBundleExecutable</key><string>{APP_NAME}</string>
-  <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
+  <key>CFBundleIdentifier</key><string>{BUNDLE_ID if name == APP_NAME else BUNDLE_ID + '.local'}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>UTImportedTypeDeclarations</key><array><dict>
     <key>UTTypeIdentifier</key><string>org.mfxswitch.upscaler-plugin</string>
@@ -261,10 +261,11 @@ def mfxswitch_manifest(version: str, *, release: bool = False):
     }
 
 
-def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
+def package_mfxswitch(resources: Path, runtime: Path, manifest: dict, *, release: bool):
     frameworks = resources.parent / "Frameworks"
     frameworks.mkdir(exist_ok=True)
-    run(["make", "mfxswitch-runtime", "mfxswitch-launcher", "mfxswitch-provider"], cwd=ROOT)
+    run(["make", "mfxswitch-runtime", "mfxswitch-launcher", "mfxswitch-provider",
+         f"OMNISCALE_LOCAL={int(not release)}"], cwd=ROOT)
     provider = resources / "MFXSwitch"
     provider.mkdir()
     # Use the same modeless static archive and versioned layout as the Runtime SDK.
@@ -274,6 +275,8 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict):
     shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", provider / "anr_helpers.metal")
     (provider / "lib").mkdir()
     for name, source in REGISTERED_LIBRARIES.items():
+        if not release and source == "MFXSwitchProvider":
+            source += "Local"
         shutil.copy2(ROOT / "build" / source / name, frameworks / name)
         (provider / "lib" / name).symlink_to(Path("../../../Frameworks") / name)
     write_notices(provider / "Notices", include_lite=True)
@@ -388,7 +391,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
     build_sparkle.embed(app / "Contents", tools=out / "SparkleTools" if "SUFeedURL" in info else None)
     run(["xcrun", "swiftc", "-O", "-F", app / "Contents/Frameworks",
          "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks", "-parse-as-library", "-swift-version", "6",
-         *macro_plugin_args(), "-target", f"arm64-apple-macos{MIN_MACOS}", *SOURCES, "-o", macos / APP_NAME])
+         *([] if release else ["-D", "OMNISCALE_LOCAL"]), *macro_plugin_args(), "-target", f"arm64-apple-macos{MIN_MACOS}", *SOURCES, "-o", macos / APP_NAME])
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
     for lproj in sorted(HERE.glob("Resources/*.lproj")):
         shutil.copytree(lproj, resources / lproj.name)
@@ -402,7 +405,7 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
         build_sdk_resources(runtime)
         run([sys.executable, ROOT / "tools/native/build_ios.py", runtime / "iOS",
              "--runtime", runtime, "--include-lite"])
-        package_mfxswitch(resources, runtime, manifest)
+        package_mfxswitch(resources, runtime, manifest, release=release)
     if release and plugins is None:
         raise ValueError("Release plugins are required")
     if plugins is not None:

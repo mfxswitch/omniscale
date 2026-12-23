@@ -6,7 +6,7 @@ import MachO
 import MachO.dyld.utils
 
 extension Notification.Name {
-    static let sandboxModeChanged = Notification.Name("org.fsr4mac.sandbox.modeChanged")
+    static let sandboxModeChanged = Notification.Name(ProviderChannels.notifications + ".sandbox.modeChanged")
 }
 
 final class MFXSwitch {
@@ -78,7 +78,7 @@ final class MFXSwitch {
     private var anrProvider: URL {
         runtime.deletingLastPathComponent().appendingPathComponent(runtime.lastPathComponent + "ANR")
     }
-    var anrDirectory: URL { support.appendingPathComponent("fsr4-native-macos/ANR") }
+    var anrDirectory: URL { support.appendingPathComponent(ProviderChannels.root + "/ANR") }
     var hasANR: Bool { fm.isReadableFile(atPath: anrDirectory.appendingPathComponent("current/manifest.json").path) }
     var registration: Entry {
         guard !id.isEmpty else { return .blocked }

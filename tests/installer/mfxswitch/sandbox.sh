@@ -3,6 +3,7 @@
 set -eu
 app="$(cd "$1" && pwd -P)"
 cd "$(dirname "$0")/../../.."
+source tests/installer/mfxswitch/channels.sh
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
@@ -40,6 +41,6 @@ xcrun clang++ -std=c++17 -O2 -fobjc-arc -mmacosx-version-min=26.0 -DSANDBOX_HOST
     -framework Foundation -framework Metal -framework MetalFX \
     tests/installer/mfxswitch/live_modes.mm -o "$game/Contents/MacOS/Fixture"
 codesign -fs - --entitlements "$home/sandbox.plist" "$game"
-xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
+xcrun swiftc $channel_flag -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/sandbox.swift -o "$home/check"
 env -i HOME="$home" CFFIXED_USER_HOME="$home" "$home/check" "$app" "$home" "$game/Contents/MacOS/Fixture" "$registry"

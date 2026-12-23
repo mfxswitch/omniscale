@@ -46,6 +46,8 @@ Choose **Upscalers → Benchmark Upscalers…** and click **Run Benchmark**. Eve
 | M5 or later Pro, Max or Ultra | 1080p, 1440p, 4K |
 | Other Macs | 1080p, 1440p |
 
+The in-game monitor samples elapsed GPU time from the first upscaling pass through the last, including blits and waits for other queues. It averages recent samples. The benchmark uses a dedicated command buffer and reports a median, so the two readings can differ even at the same resolution.
+
 Each cell runs the selected implementation in a separate helper process with deterministic color, motion and depth inputs at half the output width and height. The helper varies jitter, warms up for 10 frames, then reports the median Metal GPU time for 60 frames. Lower times mean less GPU time spent upscaling. Game rendering, frame generation, loading and output validation are outside the measurement. A plugin that declines a frame fails that test without a system MetalFX fallback.
 
 Use the slider to set the system MetalFX baseline to **30, 40 or 60 FPS**. The bars compare estimated frame rates using the 1080p measurements as a reference. OmniScale subtracts the MetalFX time from the baseline frame time and adds each upscaler’s time. For example, at 40 FPS a frame takes 25 ms. An upscaler that costs 5 ms more would bring that to 30 ms, or about 33.3 FPS. This assumes a GPU-limited game with all other rendering costs unchanged. A dash means the measurements are missing or the baseline is infeasible.

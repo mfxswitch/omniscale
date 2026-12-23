@@ -52,6 +52,10 @@ original location.
 You can keep this launch option when using NotProton **Native (with plugins)**.
 The launch option handles OmniScale, so you can leave its plugin off for that game.
 
+## nxnative games on Mac
+
+Follow the [nxnative setup guide](NXNATIVE.md) to enable OmniScale in a game you already have or include it when building a new Mac app.
+
 ## Native games (App Store, recomps, etc.)
 
 1. Click **Launch** in OmniScale each time you play.

@@ -2,6 +2,7 @@
 #import <MetalFX/MetalFX.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "MFXSwitchProvider.h"
+#include "../../hook/fsr4_channels.h"
 #include "../../src/common/fsr4_fg_settings.h"
 #include <cassert>
 #include <atomic>
@@ -206,7 +207,7 @@ int main(int argc, char **argv) {
         assert(api && api->structSize >= offsetof(MFXSwitchProviderAPI, interpolation) + sizeof(api->interpolation));
         auto interp = api->interpolation;
         assert(interp && interp->presentation && interp->observeSystem);
-        auto support = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/fsr4-native-macos"];
+        auto support = [NSHomeDirectory() stringByAppendingPathComponent:@FSR4_SUPPORT_PATH];
         auto path = fsr4_fg::settings_path(support.fileSystemRepresentation, nullptr);
         auto waitFor = [&](fsr4_fg::Mode mode) {
             for (int i = 0; i < 100 && interp->multiplier() != fsr4_fg::multiplier(mode); ++i) usleep(20000);
@@ -216,7 +217,7 @@ int main(int argc, char **argv) {
             assert(fsr4_fg::write_settings(path, mode));
             waitFor(mode);
         };
-        auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
+        auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/" FSR4_ACTIVITY_PATH];
         auto check = [&](unsigned source) {
             assert(!fg.shouldResetHistory);
             for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:nil]) {

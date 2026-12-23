@@ -134,7 +134,7 @@ class ProviderIDTests(unittest.TestCase):
             self.assertEqual(info["CFBundleName"], name)
             self.assertEqual(info["CFBundleDisplayName"], name)
             self.assertEqual(info["CFBundleExecutable"], "OmniScale")
-            self.assertEqual(info["CFBundleIdentifier"], "org.fsr4mac.installer")
+            self.assertEqual(info["CFBundleIdentifier"], "org.fsr4mac.installer" + ("" if release_build else ".local"))
 
     def test_beta_version(self):
         info = plistlib.loads(build_app.info_plist("v5.0-beta.1").encode())

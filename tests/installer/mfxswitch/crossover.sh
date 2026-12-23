@@ -6,6 +6,7 @@ archive="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"
 external=Contents/SharedSupport/CrossOver/lib64/apple_gptk/external
 source="${3:-/Applications/CrossOver.app}/$external"
 cd "$(dirname "$0")/../../.."
+source tests/installer/mfxswitch/channels.sh
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
@@ -20,7 +21,7 @@ original="$source/$rel/D3DMetal"
 if [[ -f "$original.fsr4-original" ]]; then original="$original.fsr4-original"; fi
 support="$home/Library/Application Support"
 registry="$support/MFXSwitch"
-prefs="$support/fsr4-native-macos"
+prefs="$support/$channel_root"
 bottles="$home/Bottles"
 mkdir -p "$registry/providers" "$prefs" "$bottles/A" "$bottles/B"
 a="$bottles/A/cxbottle.conf"

@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include "bench_gpu.h"
+#include "../../../hook/fsr4_channels.h"
 #ifdef SANDBOX_HOST
 #include "../../../third_party/mfxswitch/src/common/mfxswitch_weights.h"
 #include "../../../src/fsr41x/fsr4_resources.h"
@@ -33,7 +34,7 @@ int main(int argc, char **argv) {
             require(getchar() == '\n', "waiting for manager");
 #else
             require(argc == 3 && [NSHomeDirectory().stringByResolvingSymlinksInPath isEqualToString:[NSString stringWithUTF8String:argv[2]].stringByResolvingSymlinksInPath], "expected isolated home");
-            NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/fsr4-native-macos"];
+            NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@FSR4_SUPPORT_PATH];
             require([NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
                 attributes:nil error:NULL], "create settings directory");
             NSString *path = [dir stringByAppendingPathComponent:@"override-mode"];
@@ -93,7 +94,7 @@ int main(int argc, char **argv) {
                 require(getchar() == '\n', "manager disconnected");
             }
 #else
-            NSString *cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
+            NSString *cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/" FSR4_ACTIVITY_PATH];
             NSString *file = [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:NULL].firstObject;
             require(file != nil, "no activity file");
             NSMutableDictionary *outputs = [NSMutableDictionary dictionary];

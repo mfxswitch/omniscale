@@ -45,6 +45,12 @@ struct UpscalerPlugin: Decodable, Identifiable, Sendable {
     }
 
     var displayName: String { name }
+    // The folder icon identifies local builds. Keep the namespace for model selection.
+    var displayModelID: String {
+        let prefix = "local."
+        guard id.hasPrefix(prefix), modelID.hasPrefix(prefix) else { return modelID }
+        return String(modelID.dropFirst(prefix.count))
+    }
     var mode: NativeMode { .model(modelID) }
     var available: Bool { issue == nil }
     var status: String {

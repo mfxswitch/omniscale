@@ -90,6 +90,19 @@ def check(tmp):
     a = plugin("a", weights=[WEIGHT], experimental=True,
                dllSources={"org.test.source": hint, "unused": hint})
     b = plugin("b")
+    # Nested signed code triggers requirement parsing on a validation worker
+    # unless the catalog requests serial verification. Use a fresh process
+    # so Security hasn't loaded its requirement parser before dlopen.
+    nested = plugin("nested")
+    frameworks = nested / "Contents/Frameworks"
+    frameworks.mkdir()
+    subprocess.run(["clang", "-dynamiclib", "-x", "c", "-", "-o", frameworks / "Nested.dylib"],
+                   input=b"int nested(void) { return 1; }", check=True)
+    subprocess.run(["codesign", "-fs", "-", frameworks / "Nested.dylib"], check=True)
+    subprocess.run(["codesign", "-fs", "-", nested], check=True)
+    build("startup.dylib", "-dynamiclib", "tests/plugins/Startup.mm")
+    subprocess.run([sys.executable, "-c", "import ctypes, sys; ctypes.CDLL(sys.argv[1])", tmp / "startup.dylib"],
+                   env={**os.environ, "TEST_PLUGIN_PATH": str(nested)}, timeout=10, check=True)
     contents = tmp / "Contents"
     (contents / "Helpers").mkdir(parents=True)
     (contents / "Resources").mkdir()

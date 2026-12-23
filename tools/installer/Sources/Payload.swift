@@ -11,8 +11,11 @@ enum Payload {
         if let custom = ProcessInfo.processInfo.environment["FSR4_INSTALLER_ROOT"], !custom.isEmpty {
             return URL(fileURLWithPath: custom)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/fsr4-native-macos")
+        #if OMNISCALE_LOCAL
+        return URL.applicationSupportDirectory.appendingPathComponent(ProviderChannels.root)
+        #else
+        return URL.applicationSupportDirectory.appendingPathComponent("fsr4-native-macos")
+        #endif
     }
 
     static func bundled(in bundle: Bundle = .main) -> BundledPayload? {

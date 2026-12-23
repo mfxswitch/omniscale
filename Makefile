@@ -99,7 +99,7 @@ test-anr-startup:
 # Swift 6.4 can omit Observation macros from its default search paths.
 INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
 INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= v5.1.3
+INSTALLER_VERSION ?= v5.1.4
 
 .PHONY: release
 release:
@@ -119,11 +119,11 @@ test-installer:
 	python3 tests/installer/check_strings.py
 
 # OmniScale provider with standalone MetalFX support.
-MFX_PROVIDER := build/MFXSwitchProvider
-MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/FSR4Temporal.m \
+MFX_PROVIDER := build/MFXSwitchProvider$(if $(filter 1,$(OMNISCALE_LOCAL)),Local)
+MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/InputCapture.mm src/provider/FSR4Temporal.m \
     src/provider/FSR4Plugins.mm src/provider/PluginCatalog.mm \
     src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm
-MFX_PROVIDER_FLAGS := -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
+MFX_PROVIDER_FLAGS := $(if $(filter 1,$(OMNISCALE_LOCAL)),-DOMNISCALE_LOCAL) -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
     -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
 
@@ -131,7 +131,7 @@ $(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
     $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/bip39_english.inc $(MFX_ROOT)/src/common/mfxswitch_registry.h \
     $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(MFX_RUNTIME_HEADERS) \
     hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
-    hook/fsr4_activity.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
+    hook/fsr4_activity.h hook/fsr4_channels.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
 	mkdir -p $(@D)
 	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o
 	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \
@@ -162,3 +162,18 @@ test-upscaler-plugins:
 PLUGIN_TEST_APP ?= dist/local/OmniScale Local.app
 test-upscaler-plugins-gpu:
 	bash tests/plugins/gpu.sh "$(PLUGIN_TEST_APP)"
+
+.PHONY: test-input-capture
+test-input-capture:
+	mkdir -p build/tests
+	$(CXX) $(CXXFLAGS) -fobjc-arc tests/plugins/InputCapture.mm $(FRAMEWORKS) -framework MetalFX -o build/tests/input-capture
+	build/tests/input-capture
+	python3 tools/bench/capture.py build/tests/sample.omnicapture
+
+.PHONY: test-activity-timing
+test-activity-timing:
+	mkdir -p build/tests
+	clang -fobjc-arc tests/installer/mfxswitch/timing.m $(FRAMEWORKS) -o build/tests/timing
+	build/tests/timing </dev/null
+	clang -fobjc-arc tests/installer/mfxswitch/timing_gpu.m $(FRAMEWORKS) -o build/tests/timing_gpu
+	build/tests/timing_gpu

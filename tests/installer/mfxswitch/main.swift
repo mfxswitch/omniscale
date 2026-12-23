@@ -33,7 +33,7 @@ let data = try Data(contentsOf: metadata)
 let manifest = try JSONSerialization.jsonObject(with: data) as! [String: Any]
 precondition(manifest["kind"] as? String == "manager")
 precondition(manifest["overrides"] as? [String] == ["temporal-upscaling", "frame-generation"])
-let fg = home.appendingPathComponent("Library/Application Support/fsr4-native-macos")
+let fg = provider.support.appendingPathComponent(ProviderChannels.root)
 let settings = fg.appendingPathComponent("dist/crossover/fg-settings.conf")
 let runtime = fg.appendingPathComponent("ANR/current")
 let withFG = CommandLine.arguments.contains("--fg")

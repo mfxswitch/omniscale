@@ -56,7 +56,7 @@ struct FrameGenerationPicker: View {
             if installed { picker.disabled(busy) }
         }
         .onAppear { refresh() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("org.fsr4mac.settingsChanged"))) { _ in
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(ProviderChannels.notifications + ".settingsChanged"))) { _ in
             refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }

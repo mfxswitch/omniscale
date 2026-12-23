@@ -33,7 +33,11 @@ struct AppInstallation {
         original = id
         destination = applications.appendingPathComponent(Self.name(of: Bundle(url: source)) + ".app")
         previous = try Self.directoryID(destination)
-        if previous != nil && Bundle(url: destination)?.bundleIdentifier != "org.fsr4mac.installer" {
+        // Older Local apps shared the release bundle ID. Allow in-place upgrades.
+        let installedID = Bundle(url: destination)?.bundleIdentifier
+        let local = destination.lastPathComponent == "OmniScale Local.app"
+        if previous != nil && installedID != "org.fsr4mac.installer" &&
+            !(local && installedID == "org.fsr4mac.installer.local") {
             throw CocoaError(.fileWriteFileExists)
         }
     }

@@ -31,14 +31,19 @@ OmniScale ships with four FSR 4 plugins. Windows games can still use the in-game
 | Where you play | What to look for in the game |
 | --- | --- |
 | Native Mac games, including Steam | **MetalFX Temporal** upscaling |
+| [nxnative games on Mac](docs/NXNATIVE.md) | **MetalFX Temporal** upscaling. You can [set up an existing game](docs/NXNATIVE.md#games-you-already-have) without rebuilding it. |
 | Windows games through NotProton or CrossOver | **DLSS Super Resolution** |
 | iOS games and recompilations (iOS 26 or later) | **FSR 4** support built into the game’s [IPA](docs/INTEGRATION.md#ios-ipa-builders) |
+
+OmniScale’s nxnative integration currently supports Mac builds only.
 
 ## What you can do
 
 - **Set up and launch games.** Launch native Mac games directly from OmniScale or configure games you play through Steam or CrossOver.
 
 - **Install and update plugins.** Open **Upscalers → Manage Plugins… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
+
+- **Capture upscaler inputs.** Press **Control–Option–Command–C** in a running game to [record a sequence for replay](docs/INPUT_CAPTURE.md).
 
 - **Compare upscalers.** Choose [Upscalers → Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
 
@@ -50,7 +55,7 @@ OmniScale ships with four FSR 4 plugins. Windows games can still use the in-game
 
 OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a standard that promotes interoperability between upscalers, frame generators, games, recompilations, launchers and system-wide managers like OmniScale. See the [architecture diagrams](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_ARCHITECTURE.md) to compare integration options.
 
-- **Games and recompilations** — Link the [Runtime SDK](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime can load the player’s default provider. On iOS, the app uses its bundled models.
+- **[Mac and iOS games and recompilations](docs/INTEGRATION.md)** — Link the [Runtime SDK](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_RUNTIME.md) and call `MFXSwitchInitialize()` before creating MetalFX objects. On macOS, the runtime can load the player’s default provider. On iOS, the app uses its bundled models.
 
 - **Mac launchers** — [Inject the runtime](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_LAUNCHER.md) at launch. The runtime loads the provider inside the game process.
 

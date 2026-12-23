@@ -2,6 +2,7 @@
 set -eu
 app="$(cd "${1:?Pass a freshly built OmniScale.app}" && pwd -P)"
 cd "$(dirname "$0")/../.."
+source tests/installer/mfxswitch/channels.sh
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
@@ -10,10 +11,18 @@ make mfxswitch-runtime
 registry="$home/Library/Application Support/MFXSwitch"
 source third_party/mfxswitch/tests/runtime/isolated.sh
 isolated_registry "$registry" "$home"
-clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/game.mm "$home/discovery.o" \
+clang++ $channel_flag -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/game.mm "$home/discovery.o" \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -o "$home/game"
-mkdir -p "$registry/providers" "$home/Library/Application Support/fsr4-native-macos"
+mkdir -p "$registry/providers" "$home/Library/Application Support/$channel_root"
+# Conflicting settings from the other manager must not affect this provider.
+other=fsr4-native-macos-local
+if [[ $channel_root == "$other" ]]; then other=fsr4-native-macos; fi
+foreign="$home/Library/Application Support/$other"
+mkdir -p "$foreign/dist/crossover" "$foreign/ANR/current"
+printf 'system' > "$foreign/override-mode"
+printf 'mode=anr3x\n' > "$foreign/dist/crossover/fg-settings.conf"
+printf '{}' > "$foreign/ANR/current/manifest.json"
 frameworks="$app/Contents/Frameworks"
 for choice in default full; do
     provider="$app/Contents/Resources/MFXSwitch"
@@ -30,9 +39,9 @@ for choice in default full; do
     unlink "$registry/providers/$id"
 done
 
-support="$home/Library/Application Support/fsr4-native-macos"
+support="$home/Library/Application Support/$channel_root"
 mkdir -p "$support/ANR" "$support/dist/crossover"
-clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm "$home/discovery.o" \
+clang++ $channel_flag -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm "$home/discovery.o" \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -framework QuartzCore -o "$home/interpolation"
 check_fg() {
@@ -47,3 +56,5 @@ if [[ -n "${2:-}" ]]; then
     check_fg classic "$runtime"
     check_fg metal4 "$runtime"
 fi
+test ! -e "$home/Library/Caches/$other/activity-v1"
+test "$(cat "$foreign/override-mode")" = system

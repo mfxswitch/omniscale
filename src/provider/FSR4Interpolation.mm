@@ -5,6 +5,7 @@
 #include "../common/fsr4_fg_settings.h"
 #include "../anr/anr_live.h"
 #include "../../hook/anr_frame.h"
+#include "../../hook/fsr4_channels.h"
 #include <atomic>
 #include <mutex>
 
@@ -69,7 +70,7 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directo
         id info = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         if (![info isKindOfClass:NSDictionary.class] || ![info[@"overrides"] isKindOfClass:NSArray.class] ||
             ![info[@"overrides"] containsObject:@"frame-generation"]) return nullptr;
-        NSString *support = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/fsr4-native-macos"];
+        NSString *support = [NSHomeDirectory() stringByAppendingPathComponent:@FSR4_SUPPORT_PATH];
         static const std::string runtime = [support stringByAppendingPathComponent:@"ANR/current"].fileSystemRepresentation;
         static const std::string anrManifest = runtime + "/manifest.json";
         fsr4_live_bridge::anrRuntime = runtime.c_str();

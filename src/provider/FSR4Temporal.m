@@ -9,11 +9,15 @@
 #define FSR4TimedCommands FSR4ProviderTimedCommands
 #import "../../hook/fsr4_variants.h"
 
+void omni_capture_start(const char *);
+void omni_capture_frame(const MFXSwitchTemporalFrame *);
+
 void fsr4_provider_start(void) {
     @autoreleasepool {
         start_activity();
+        if (activity) omni_capture_start(activity_path);
         NSString *directory = [NSHomeDirectory() stringByAppendingPathComponent:
-                               @"Library/Application Support/fsr4-native-macos"];
+                               @FSR4_SUPPORT_PATH];
         watch_global_mode(directory, @"auto");
         announce_activity();
     }
@@ -24,6 +28,7 @@ int fsr4_provider_mode(void) {
 }
 
 bool fsr4_provider_encode(int profile, const MFXSwitchTemporalFrame *frame, void **state) {
+    omni_capture_frame(frame);
     id<MTLFXTemporalScaler> scaler = (__bridge id)frame->scaler;
     id command = (__bridge id)frame->commandBuffer;
     id<MTLDevice> device = scaler.colorTexture.device;
@@ -77,6 +82,7 @@ bool fsr4_provider_encode(int profile, const MFXSwitchTemporalFrame *frame, void
 @end
 
 bool fsr4_plugin_encode(const MFXSwitchUpscalerAPI *api, int profile, const MFXSwitchTemporalFrame *frame, void **state) {
+    omni_capture_frame(frame);
     FSR4ProviderPluginOwner *owner = (__bridge FSR4ProviderPluginOwner *)*state;
     if (!owner) {
         owner = [FSR4ProviderPluginOwner new];

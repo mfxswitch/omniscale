@@ -137,7 +137,7 @@ struct HookActivity: Identifiable, Equatable, Sendable {
         return metrics.map { label + " · " + $0 } ?? label
     }
 
-    static let directory = URL.cachesDirectory.appendingPathComponent("fsr4-native-macos/activity-v1")
+    static let directory = URL.cachesDirectory.appendingPathComponent(ProviderChannels.activity)
 
     static func snapshot(in folder: URL = directory, now: UInt64? = nil) -> [Self] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
@@ -234,11 +234,11 @@ final class SandboxDiscovery: NSObject {
         self.accepts = accepts
         super.init()
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(loaded),
-            name: Notification.Name("org.fsr4mac.sandbox.loaded.v1"), object: nil, suspensionBehavior: .deliverImmediately)
+            name: Notification.Name(ProviderChannels.notifications + ".sandbox.loaded.v1"), object: nil, suspensionBehavior: .deliverImmediately)
         NotificationCenter.default.addObserver(self, selector: #selector(modeChanged),
             name: .sandboxModeChanged, object: nil)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName("org.fsr4mac.sandbox.discover.v1" as CFString), nil, nil, true)
+            CFNotificationName((ProviderChannels.notifications + ".sandbox.discover.v1") as CFString), nil, nil, true)
     }
 
     @objc private func loaded(_ note: Notification) {
@@ -257,7 +257,7 @@ final class SandboxDiscovery: NSObject {
     }
 }
 
-private struct SandboxSession {
+struct SandboxSession {
     let directory: String
     var published: String?
 
@@ -276,7 +276,7 @@ private struct SandboxSession {
         // by O_NOFOLLOW_ANY. Canonicalize only the OS-owned cache prefix.
         guard let root = realpath(base, nil) else { return nil }
         defer { free(root) }
-        directory = String(cString: root) + "/" + id + "/fsr4-native-macos/activity-v1"
+        directory = String(cString: root) + "/" + id + "/" + ProviderChannels.activity
     }
 
     mutating func read(_ session: String, mode: NativeMode?) -> HookActivity? {

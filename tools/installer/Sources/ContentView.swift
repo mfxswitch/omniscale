@@ -137,7 +137,7 @@ struct ContentView: View {
         .onChange(of: library.scanning) { _, scanning in
             if !scanning { plugin.finishedScan() }
         }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("org.fsr4mac.settingsChanged"))) { _ in
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(ProviderChannels.notifications + ".settingsChanged"))) { _ in
             library.preference = .preference()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -690,6 +690,22 @@ private struct GameActivityStatus: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: min(gamesHeight.rounded(.up), 150))
+            }
+            if let message = activity.capture.message {
+                HStack {
+                    Text(verbatim: message)
+                    Spacer()
+                    if let file = activity.capture.saved {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    }
+                    if activity.capture.active {
+                        Button("Stop Capture") { activity.capture.toggle() }
+                    } else {
+                        Button { activity.capture.dismiss() } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Dismiss")
+                    }
+                }.font(.callout)
             }
         }
     }

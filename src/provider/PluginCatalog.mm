@@ -85,7 +85,10 @@ bool signedBundle(NSString *path, NSString *binary, NSMutableDictionary *info) {
     NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
     if (SecStaticCodeCreateWithPath((__bridge CFURLRef)url, kSecCSDefaultFlags, &code)) return false;
     CFDictionaryRef details = nullptr;
-    const auto flags = kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSNoNetworkAccess;
+    // Discovery can run in a dyld initializer. A validation worker that calls
+    // dlopen would block on the loader lock held by the waiting initializer.
+    const auto flags = kSecCSCheckAllArchitectures | kSecCSStrictValidate |
+                       kSecCSNoNetworkAccess | kSecCSSingleThreaded;
     bool valid = !SecStaticCodeCheckValidity(code, flags, nullptr) &&
                  !SecCodeCopySigningInformation(code, kSecCSSigningInformation, &details);
     NSDictionary *signing = CFBridgingRelease(details);

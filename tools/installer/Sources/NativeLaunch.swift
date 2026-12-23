@@ -1,5 +1,17 @@
 import Foundation
 
+// Matches hook/fsr4_channels.h in the provider loaded by the game.
+enum ProviderChannels {
+    #if OMNISCALE_LOCAL
+    static let root = "fsr4-native-macos-local"
+    static let notifications = "org.fsr4mac.local"
+    #else
+    static let root = "fsr4-native-macos"
+    static let notifications = "org.fsr4mac"
+    #endif
+    static let activity = root + "/activity-v1"
+}
+
 enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
     case full, fullRG, lite, liteRG, system, v3, v4, bbr
     case plugin(String)
@@ -56,7 +68,7 @@ enum NativeMode: RawRepresentable, Hashable, Sendable, CaseIterable {
     }
 
     static func file(in support: URL) -> URL {
-        support.appendingPathComponent("fsr4-native-macos/override-mode")
+        support.appendingPathComponent(ProviderChannels.root + "/override-mode")
     }
 
     static func saved(in support: URL = .applicationSupportDirectory) -> NativeMode {

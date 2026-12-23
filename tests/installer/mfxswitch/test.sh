@@ -3,6 +3,7 @@ set -eu
 app="$(cd "${1:?Pass the built installer app path}" && pwd -P)"
 cd "$(dirname "$0")/../../.."
 python3 tests/installer/mfxswitch/ios.py "$app"
+source tests/installer/mfxswitch/channels.sh
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 home="$(cd "$scratch" && pwd -P)"
@@ -12,7 +13,7 @@ ditto "$app" "$home/$(basename "$app")"
 app="$home/$(basename "$app")"
 cp "$home/libMFXSwitchRuntime.dylib" "$app/Contents/Frameworks/"
 codesign -fs - "$app"
-xcrun swiftc -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
+xcrun swiftc $channel_flag -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
     tests/installer/mfxswitch/main.swift -o "$home/check"
 for route in plugin builtin native; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" TEST_STEAM_ROUTE="$route" "$home/check" "$home" \

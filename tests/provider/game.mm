@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include "MFXSwitchProvider.h"
+#include "../../hook/fsr4_channels.h"
 #include "../../tools/bench/bench_gpu.h"
 
 using namespace bench;
@@ -18,7 +19,7 @@ int main(int argc, char **argv) {
             require([NSHomeDirectory().stringByResolvingSymlinksInPath isEqualToString:@(argv[1]).stringByResolvingSymlinksInPath], "isolated home required");
             require(!getenv("FSR4_ROOT"), "legacy constructor activated in static game");
             auto preference = [NSHomeDirectory() stringByAppendingPathComponent:
-                               @"Library/Application Support/fsr4-native-macos/override-mode"];
+                               @FSR4_SUPPORT_PATH "/override-mode"];
             auto setMode = [&](NSString *value) {
                 require([value writeToFile:preference atomically:YES encoding:NSUTF8StringEncoding error:NULL],
                         "save mode");
@@ -40,7 +41,7 @@ int main(int argc, char **argv) {
                 require(!dlsym(handle, "mfxswitch_get_api") && method_getImplementation(factory) == original,
                         "provider installed a hook or exported the legacy API");
             }
-            auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/fsr4-native-macos/activity-v1"];
+            auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/" FSR4_ACTIVITY_PATH];
             auto records = [&] { return [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:NULL]; };
             require(records().count == 0, "early activity");
             if (bundled) MFXSwitchInitializeWithoutProvider();

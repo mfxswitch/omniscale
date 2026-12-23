@@ -2,6 +2,7 @@
 set -eu
 app="$(cd "${1:?Pass the built OmniScale.app}" && pwd -P)"
 cd "$(dirname "$0")/../.."
+source tests/installer/mfxswitch/channels.sh
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 home=$(cd "$scratch" && pwd -P)
@@ -10,7 +11,7 @@ bundle="${2:-$PWD/build/MFXSwitchLauncherBundled/lib/libMFXSwitchRuntime.dylib}"
 registry="$home/Library/Application Support/MFXSwitch"
 source third_party/mfxswitch/tests/runtime/isolated.sh
 isolated_registry "$registry" "$home"
-support="$home/Library/Application Support/fsr4-native-macos"
+support="$home/Library/Application Support/$channel_root"
 python3 tools/native/build_bundled.py "$home/bundled" --launcher --test-registry "$registry"
 ln -s "$(cd "$(dirname "$bundle")/../Resources" && pwd -P)" "$home/bundled/Resources"
 bundle="$home/bundled/lib/libMFXSwitchRuntime.dylib"

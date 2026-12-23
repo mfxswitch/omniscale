@@ -29,12 +29,17 @@ install_package() {
     sh "$work/setup" a b / && sh "$work/postinstall" a b /
 }
 install_package
+env_file=MFXSwitch/nxnative/env.txt
+printf 'DYLD_INSERT_LIBRARIES=%s/MFXSwitch/default/lib/libMFXSwitchRuntime.dylib\n' "$work" > expected-env
+cmp expected-env "$env_file"
+test "$(stat -f %Lp "$env_file")" = 644
 tool=MFXSwitch/.omniscale-registry
 test -x "$tool"
 test "$(readlink MFXSwitch/providers/io.example.test)" = "$bundle"
 test "$(readlink MFXSwitch/default)" = providers/io.example.test
 test "$(stat -f %Lp FSR4Mac/Plugins)" = 775
 "$tool" unregister
+cmp expected-env "$env_file"
 test ! -L MFXSwitch/default
 test ! -L MFXSwitch/providers/io.example.test
 "$tool" select -
@@ -57,6 +62,7 @@ for path in MFXSwitch/weights/sha256/{mfx.amd.fsr.4.1.1,example.old}; do
     test ! -k "$path"
 done
 test "$(readlink MFXSwitch/default)" = providers/test
+cmp expected-env "$env_file"
 test "$(readlink MFXSwitch/providers/test)" = /missing
 test -f FSR4Mac/Plugins/test && test -f MFXSwitch/weights/sha256/example.old/test
 if "$tool" select - 2>/dev/null; then echo "Replaced another provider without approval"; exit 1; fi
@@ -66,6 +72,11 @@ unlink MFXSwitch/default
 touch MFXSwitch/default
 install_package
 test -f MFXSwitch/default
+mv MFXSwitch/nxnative saved-nxnative
+ln -s ../saved-nxnative MFXSwitch/nxnative
+if install_package 2>/dev/null; then echo "Accepted redirected nxnative directory"; exit 1; fi
+unlink MFXSwitch/nxnative
+mv saved-nxnative MFXSwitch/nxnative
 mv MFXSwitch/providers keep
 ln -s ../keep MFXSwitch/providers
 if install_package 2>/dev/null; then echo "Accepted redirected provider directory"; exit 1; fi

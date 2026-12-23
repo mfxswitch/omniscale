@@ -6,6 +6,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import "fsr4_activity.h"
+#import "fsr4_channels.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <stdio.h>
@@ -114,6 +115,7 @@ static FSR4TimedCommands *begin_sample(FSR4Sampler *sample, id<MTLCommandBuffer>
     FSR4TimedCommands *timed = [FSR4TimedCommands new];
     timed.target = command;
     timed.samples = sample->samples;
+    timed.marker = sample->marker;
     return timed;
 }
 
@@ -155,7 +157,7 @@ static NSString *sandbox_activity_directory(void) {
     if (!n || n > sizeof(base)) return nil;
     NSString *cache = @(base);
     if (![cache.lastPathComponent isEqualToString:NSBundle.mainBundle.bundleIdentifier]) return nil;
-    return [cache stringByAppendingPathComponent:@"fsr4-native-macos/activity-v1"];
+    return [cache stringByAppendingPathComponent:@FSR4_ACTIVITY_PATH];
 }
 
 static void announce_activity(void) {
@@ -164,14 +166,14 @@ static void announce_activity(void) {
     void (^announce)(void) = ^{
         @autoreleasepool {
             [NSDistributedNotificationCenter.defaultCenter
-                postNotificationName:@"org.fsr4mac.sandbox.loaded.v1"
+                postNotificationName:@FSR4_NOTIFICATION_ROOT ".sandbox.loaded.v1"
                 object:session userInfo:nil deliverImmediately:YES];
         }
     };
     // Subscribe before posting. A manager launched later asks us to announce
     // again, even when the game isn't pumping the main run loop.
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
-    notify_register_dispatch("org.fsr4mac.sandbox.discover.v1", &discoveryToken, queue, ^(int token) {
+    notify_register_dispatch(FSR4_NOTIFICATION_ROOT ".sandbox.discover.v1", &discoveryToken, queue, ^(int token) {
         announce();
     });
     dispatch_async(queue, announce);
@@ -180,7 +182,7 @@ static void announce_activity(void) {
 static void start_activity(void) {
     NSString *sandbox = sandbox_activity_directory();
     NSString *directory = sandbox ?: [NSHomeDirectory() stringByAppendingPathComponent:
-        @"Library/Caches/fsr4-native-macos/activity-v1"];
+        @"Library/Caches/" FSR4_ACTIVITY_PATH];
     if (![NSFileManager.defaultManager createDirectoryAtPath:directory
         withIntermediateDirectories:YES attributes:nil error:NULL]) return;
     NSString *file = [directory stringByAppendingFormat:@"/%d-%@.live", getpid(), NSUUID.UUID.UUIDString];

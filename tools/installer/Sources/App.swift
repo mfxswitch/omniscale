@@ -75,6 +75,17 @@ struct OmniScaleApp: App {
                 Divider()
                 Button("Benchmark Upscalers…") { delegate.openLauncher?(id: "benchmark") }
                 Divider()
+                Button(delegate.activity.capture.active ? "Stop Capture" : "Capture Upscaler Inputs  ⌃⌥⌘C") {
+                    delegate.activity.capture.toggle()
+                }
+                .disabled(delegate.activity.hosts.isEmpty && !delegate.activity.capture.active)
+                Button("Show Captures in Finder") {
+                    do {
+                        try FileManager.default.createDirectory(at: InputCapture.folder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(InputCapture.folder)
+                    } catch { NSApp.presentError(error) }
+                }
+                Divider()
                 Button("Set Up ANR…") {
                     delegate.openLauncher?(id: "main")
                     showANRSetup = true
@@ -175,6 +186,7 @@ final class LoginItem {
 @MainActor
 @Observable
 final class ActivityMonitor {
+    let capture = InputCapture()
     var hosts: [HookActivity] = []
     var titles: [String: String] = [:]
 }
@@ -277,6 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         host.rememberSteamSetup(options: launch.steamOptions)
                     }
                     activity.hosts = hosts
+                    activity.capture.update(hosts)
                     updateIndicator()
                 }
                 try? await Task.sleep(for: .seconds(1))
@@ -331,6 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Let Quit finish automatically once an in-flight installation or file write completes.
     private var quitPending = false
+    func applicationWillTerminate(_ notification: Notification) { activity.capture.shutdown() }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard hasPendingChanges() || overrides.importingANR else { return .terminateNow }
         // Keep the normal event loop running so main-actor completion handlers

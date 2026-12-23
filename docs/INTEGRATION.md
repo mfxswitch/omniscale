@@ -18,6 +18,10 @@ with **Do Not Embed**. Copy the framework’s `MFXSwitch.bundle` into the
 app’s root before signing. It includes Full, Lite and both Reduced Grid
 variants. The installed game runs independently of the Mac.
 
+These steps apply to games and recompilation projects that integrate the
+framework directly. [nxnative](NXNATIVE.md) currently supports OmniScale
+only in Mac builds.
+
 ## Integration guides
 
 Follow the [Runtime SDK guide](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_RUNTIME.md)

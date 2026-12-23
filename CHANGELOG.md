@@ -1,5 +1,14 @@
 # Releases
 
+## v5.1.4 (2026-12-22)
+
+- Fix a startup hang during plugin signature checks.
+- Add a shared nxnative environment file for Mac builds and [per-game setup instructions](docs/NXNATIVE.md).
+- Record temporal upscaler inputs for replay and include blits and queue waits in GPU timing.
+- Show plugin sources with icons and simplify local model IDs in the plugin manager.
+- Separate OmniScale Local settings, activity and notifications from the release app.
+- [Setup and upgrade instructions](docs/releases/v5.1.4.md)
+
 ## v5.1.3 (2026-12-20)
 
 - Require plugin IDs to match their GitHub repository or publisher domain for URL installs and updates.

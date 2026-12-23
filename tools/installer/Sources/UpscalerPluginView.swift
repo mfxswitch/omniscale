@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// GitHub's Octicons mark represents the namespace, independent of signer verification.
+// These marks describe the identifier or feed, independently of signer verification.
 @MainActor
 private let githubMark: Image? = {
     guard let url = Bundle.main.url(forResource: "GitHubMark", withExtension: "svg"),
@@ -13,13 +13,24 @@ private let githubMark: Image? = {
 extension UpscalerPlugin {
     @MainActor
     func identifierText(detail: String? = nil, host: String? = nil) -> Text {
-        let prefix = "io.github."
-        let mark = id.hasPrefix(prefix) ? githubMark : nil
-        let origin = mark != nil && host?.lowercased() == "github.com" ? nil : host
+        let prefix: String
+        let icon: Text?
+        if id.hasPrefix("local.") {
+            prefix = "local."
+            icon = Text(Image(systemName: "folder"))
+        } else if id.hasPrefix("io.github.") {
+            prefix = "io.github."
+            icon = githubMark.map { Text($0).baselineOffset(-2) }
+        } else {
+            prefix = ""
+            let source = host ?? feedURL.flatMap { URL(string: $0)?.host }
+            icon = source.flatMap { $0.lowercased() == "github.com" ? nil : Text(Image(systemName: "globe")) }
+        }
+        let origin = icon != nil && host?.lowercased() == "github.com" ? nil : host
         let suffix = [detail, origin].compactMap { $0 }.map { " · " + $0 }.joined()
         let full = Text(verbatim: id + suffix)
-        guard let mark else { return full }
-        let label: LocalizedStringKey = "\(Text(mark).baselineOffset(-2)) \(Text(verbatim: String(id.dropFirst(prefix.count)) + suffix))"
+        guard let icon else { return full }
+        let label: LocalizedStringKey = "\(icon) \(Text(verbatim: String(id.dropFirst(prefix.count)) + suffix))"
         return Text(label).accessibilityLabel(full)
     }
 }
@@ -97,7 +108,7 @@ struct UpscalerPluginView: View {
                             item.identifierText(detail: item.version.map { "v" + $0 }, host: update?.feed.host)
                                 .foregroundStyle(.secondary).textSelection(.enabled)
                                 .help([item.id, update?.feed.absoluteString].compactMap { $0 }.joined(separator: "\n"))
-                            Text(verbatim: item.modelID)
+                            Text(verbatim: item.displayModelID)
                                 .foregroundStyle(.secondary).textSelection(.enabled)
                             statusRow(item)
                             if let update {
@@ -179,7 +190,7 @@ struct UpscalerPluginView: View {
                 }
             } message: { item in
                 let plugin = item.plugin
-                let identity = plugin.id + " · v" + (plugin.version ?? "?") + "\n" + plugin.modelID
+                let identity = plugin.id + " · v" + (plugin.version ?? "?") + "\n" + plugin.displayModelID
                 if let previous = item.replacing {
                     Text("This will replace \(previous.displayName) v\(previous.version ?? "?") with \(plugin.displayName) v\(plugin.version ?? "?").\n\n\(identity)\n\(plugin.signer)\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source.")
                 } else {
@@ -310,7 +321,7 @@ private struct PluginSourceSheet: View {
                 if let error = errors[release.id] { Text(error).foregroundStyle(.red) }
                 if let item = reviewed[release.id] {
                     let plugin = item.plugin
-                    plugin.identifierText(detail: plugin.modelID).foregroundStyle(.secondary).help(plugin.id)
+                    plugin.identifierText(detail: plugin.displayModelID).foregroundStyle(.secondary).help(plugin.id)
                     Text(verbatim: item.signer)
                     if plugins.installed.contains(where: { $0.id == plugin.id }) {
                         Text("Replaces the installed plugin.").foregroundStyle(.orange)
