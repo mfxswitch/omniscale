@@ -107,34 +107,27 @@ struct WeightManager: View {
 
     private func detail(_ set: WeightSet) -> some View {
         let sources = set.dllSources
-        let missing = set.files.filter { $0.available != true }
+        let missing = set.files.count { $0.available != true }
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(verbatim: set.title).font(.title.bold())
-                if set.complete {
+                if missing == 0 {
                     Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                } else if !sources.isEmpty {
-                    ForEach(sources, id: \.self) { dll in
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .top, spacing: 32) { dllColumns(dll) }
-                            VStack(alignment: .leading, spacing: 14) { dllColumns(dll) }
-                        }
-                    }
                 } else {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Missing files").foregroundStyle(.secondary)
-                        ForEach(missing, id: \.sha256) { file in
-                            Text(verbatim: file.name ?? file.words)
-                                .font(.system(.body, design: .monospaced).bold())
-                                .textSelection(.enabled)
+                    HStack {
+                        status(false)
+                        if set.files.count == 1 {
+                            Text("1/1 file missing")
+                        } else {
+                            Text("\(missing)/\(set.files.count) files missing")
                         }
                     }
                 }
                 HStack {
-                    if !set.complete && !sources.isEmpty {
+                    if missing > 0 && !sources.isEmpty {
                         Button("Import DLL…") { choose(String(localized: "Import DLL…")) }
                             .buttonStyle(.borderedProminent)
-                    } else if !set.complete {
+                    } else if missing > 0 {
                         Button("Import Files…") { choose(String(localized: "Import Files…")) }
                             .buttonStyle(.borderedProminent)
                     }
@@ -142,6 +135,14 @@ struct WeightManager: View {
                 }
                 .controlSize(.large)
                 .disabled(plugins.busy)
+                if missing > 0 {
+                    ForEach(sources, id: \.self) { dll in
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 32) { dllColumns(dll) }
+                            VStack(alignment: .leading, spacing: 14) { dllColumns(dll) }
+                        }
+                    }
+                }
                 Divider()
                 DisclosureGroup("Details") {
                     VStack(alignment: .leading, spacing: 12) {
@@ -158,6 +159,7 @@ struct WeightManager: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: [file.name ?? file.words, file.bytes.formatted(.byteCount(style: .file))]
                                         .joined(separator: " · "))
+                                        .textSelection(.enabled)
                                     Text(verbatim: file.filename).font(.caption.monospaced())
                                         .foregroundStyle(.secondary).textSelection(.enabled)
                                 }
@@ -194,12 +196,10 @@ struct WeightManager: View {
 
     @ViewBuilder
     private func sourceLabel(_ dll: DLLSource) -> some View {
-        if let url = dll.link, let host = url.host {
+        if let url = dll.link {
             Link(destination: url) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let source = dll.source { Text(verbatim: source) }
-                    Text(verbatim: host).font(.caption)
-                }
+                if let source = dll.source { Text(verbatim: source) }
+                else { Text("Open Link") }
             }
             .help(url.absoluteString)
         } else if let source = dll.source {

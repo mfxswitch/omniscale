@@ -1,5 +1,10 @@
 # Releases
 
+## v5.2.2 (2026-12-23)
+
+- **Weight Manager improvements** — See how many files are missing and reach the import buttons without scrolling through filenames. Expand **Details** for individual files. Hover over a source link to see its URL.
+- [Setup and upgrade instructions](docs/releases/v5.2.2.md)
+
 ## v5.2.1 (2026-12-23)
 
 - Fix a game discovery issue that could leave newly installed Mac games missing from the list until OmniScale restarted. Choose **Refresh List** after installation finishes.

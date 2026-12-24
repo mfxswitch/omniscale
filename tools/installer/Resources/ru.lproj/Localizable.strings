@@ -209,7 +209,9 @@
 "Upscaler Plugins" = "Плагины масштабирования";
 "Needed DLL" = "Необходимая DLL";
 "Source" = "Источник";
-"Missing files" = "Отсутствующие файлы";
+"Open Link" = "Открыть ссылку";
+"1/1 file missing" = "Отсутствует 1/1 файл";
+"%lld/%lld files missing" = "Отсутствует файлов: %lld/%lld";
 "Import DLL…" = "Импортировать DLL…";
 "Import Files…" = "Импортировать файлы…";
 "Import Weight Set…" = "Импортировать набор весов…";
