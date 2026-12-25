@@ -8,10 +8,14 @@ See [Upscalers and weights](UPSCALER_PLUGINS.md) for plugin installation, weight
 ## Manager build
 
 Use Apple Silicon, macOS 26 or later, Xcode with the macOS and iPhoneOS
-SDKs, and Python 3. Prepare the Lite inputs for the embedded iOS framework
+SDKs, and Homebrew Python 3.14+ on the default Apple Silicon prefix.
+The app build embeds a private Python runtime, Zstd and SPIRV-Cross for
+offline ANR imports. Ensure Homebrew’s python3 and spirv-cross are on PATH.
+Prepare the Lite inputs for the embedded iOS framework
 once per checkout. The importer reads the DLL without executing it.
 
 ```sh
+brew install python spirv-cross zstd
 xcodebuild -downloadComponent MetalToolchain
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make installer
@@ -28,7 +32,7 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 OmniScale packages a [provider](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.2.2 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists.
+Run `python3 tools/installer/build_app.py v5.3 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists.
 
 Local builds use `org.fsr4mac.installer.local` for app preferences and
 `fsr4-native-macos-local` under Application Support and Caches for provider
@@ -97,7 +101,8 @@ For existing root-owned installations, the first explicit **Install Update** cho
 ## Release build
 
 Use a clean Git checkout on Apple Silicon, macOS 26 or later, Xcode with
-the macOS and iPhoneOS SDKs, and Python 3. Import the verified Lite inputs
+the macOS and iPhoneOS SDKs, and the Homebrew dependencies listed under
+[Manager build](#manager-build). Import the verified Lite inputs
 once per checkout. Keep generated data under the ignored `build/` folder.
 
 Stage the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) with the same Sparkle feed URLs, keys and versions as the published release. The staging tool verifies the signatures of all four bundles. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
@@ -106,8 +111,8 @@ Stage the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) with
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make -C ../fsr4-mfxplugin plugins-all
 python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.2.2
-python3 tools/installer/release.py v5.2.2 --check-repo OWNER/REPO
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.3
+python3 tools/installer/release.py v5.3 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -147,9 +152,9 @@ a temporary test package and tests the SDKs.
 
 The release writes the following files under `dist/release/` for the example version.
 
-- `OmniScale-Installer-v5.2.2.pkg`
-- `MFXSwitchRuntime-v5.2.2.zip`
-- `MFXSwitchRuntimeBundled-v5.2.2.zip`
+- `OmniScale-Installer-v5.3.pkg`
+- `MFXSwitchRuntime-v5.3.zip`
+- `MFXSwitchRuntimeBundled-v5.3.zip`
 - `SHA256SUMS`
 
 The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the FSR 4 initializer list and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
@@ -184,10 +189,15 @@ the specification and runtime. Update the pinned sources under
 headers, runtime, SDK packaging inputs, tools and runtime tests. Leave the
 standalone guides and their documentation checks upstream.
 
+Preserve the optional `observeSystemEncode` callback at offset 48 in
+`MFXSwitchInterpolationAPI` when updating the embedded runtime. OmniScale
+uses it for native MetalFX frame generation timing. Older runtimes use
+`observeSystem` and report activity without a duration.
+
 ## Release checks
 
 Use an isolated Python environment for tests. NumPy exercises the numeric
-reference checks. The optional zstandard package enables ANR archive tests.
+reference checks. Python 3.14+ includes Zstd for the ANR archive tests.
 These dependencies stay on the development Mac.
 
 ```sh

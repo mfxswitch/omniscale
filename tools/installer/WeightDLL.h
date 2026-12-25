@@ -42,9 +42,9 @@ inline NSData *verbatim(NSData *dll, NSDictionary *file) {
     }
 }
 
-inline NSDictionary *extract(NSData *dll, NSArray *requirements) {
+inline NSDictionary *extract(NSData *dll, NSArray *requirements, bool requireMZ) {
     auto p = static_cast<const uint8_t *>(dll.bytes);
-    if (dll.length < 2 || p[0] != 'M' || p[1] != 'Z') return nil;
+    if (requireMZ && (dll.length < 2 || p[0] != 'M' || p[1] != 'Z')) return nil;
     NSMutableDictionary *files = [NSMutableDictionary dictionary];
     for (NSDictionary *file in requirements) {
         if (!file[@"fingerprint"]) continue;

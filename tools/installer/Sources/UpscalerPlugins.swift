@@ -115,6 +115,7 @@ struct DLLSource: Decodable, Hashable, Sendable {
               link.user == nil, link.password == nil else { return nil }
         return link
     }
+    var onlyDLLs: Bool { builds.allSatisfy { $0.filename.lowercased().hasSuffix(".dll") } }
     var filenames: [String] { Set(builds.map(\.filename)).sorted() }
 }
 
@@ -608,21 +609,21 @@ final class UpscalerPlugins {
     private func call(_ arguments: [String]) async -> Data? {
         failure = nil
         let result = await Task.detached(priority: .userInitiated) { [tool] in
-            // Open the user-selected DLL in the app. The helper may not
+            // Open the user-selected file in the app. The helper may not
             // have access to the same path when it runs.
             if arguments.first == "weight-import", let path = arguments.last,
-               URL(fileURLWithPath: path).pathExtension.lowercased() == "dll" {
+               !["zip", "weightset"].contains(URL(fileURLWithPath: path).pathExtension.lowercased()) {
                 let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
                 guard fd >= 0 else { return CommandResult(status: 1, output: "dllRead") }
                 let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                return runCommand(tool, ["weight-import-dll", arguments[1]], input: input)
+                return runCommand(tool, ["weight-import-file", arguments[1], URL(fileURLWithPath: path).lastPathComponent], input: input)
             }
             return runCommand(tool, arguments)
         }.value
         if result.ok { return Data(result.output.utf8) }
         switch result.output.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "dllRead":
-            failure = String(localized: "Couldn’t read the selected DLL. Check file access and make sure the download is complete.")
+            failure = String(localized: "Couldn’t read the selected file. Check file access and make sure the download is complete.")
         case "dllPlugins":
             failure = String(localized: "No installed plugin declares DLL weights. Install the upscaler plugin first.")
         case "dll":

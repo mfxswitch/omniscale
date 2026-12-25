@@ -30,7 +30,7 @@ NSDictionary *dllSources(id sources, NSArray *requirements) {
         for (NSDictionary *build in source[@"builds"]) {
             if (![build isKindOfClass:NSDictionary.class]) continue;
             NSString *name = build[@"filename"];
-            if (!label(name) || ![name.lowercaseString hasSuffix:@".dll"] || name.length <= 4 ||
+            if (!label(name) || [name isEqual:@"."] || [name isEqual:@".."] ||
                 [name containsString:@"/"] || [name containsString:@"\\"]) continue;
             NSMutableDictionary *entry = [@{@"filename": name} mutableCopy];
             if (label(build[@"version"])) entry[@"version"] = build[@"version"];

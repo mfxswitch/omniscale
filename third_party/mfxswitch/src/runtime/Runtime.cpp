@@ -90,7 +90,8 @@ std::unique_ptr<Provider> readProvider(const MFXSwitchProviderAPI *api) {
         auto &fg = p->fg;
         if (!snapshot(fg, p->interpolation, MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, releaseState),
                       {MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, presentation),
-                       MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, observeSystem)}) ||
+                       MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, observeSystem),
+                       MFXSWITCH_FIELD_END(MFXSwitchInterpolationAPI, observeSystemEncode)}) ||
             !fg.multiplier || !fg.encode || !fg.releaseState) return nullptr;
         if (fg.presentation) {
             auto &present = p->present;

@@ -351,12 +351,30 @@ int restoreWeights(int dir, NSString *source, NSArray *files, bool scoped) {
     return found ? 0 : fail("weight");
 }
 
-// Read exactly the selected regular file. A helper launched by the app
-// receives the open descriptor on stdin, never a pipe or a second path.
-NSData *readDLL(int fd) {
+// Match only the basename chosen by the user. Patterns never enumerate paths.
+NSArray *scanTargets(NSArray *models, NSArray *files, NSString *name) {
+    NSMutableSet *matches = [NSMutableSet set];
+    for (NSDictionary *plugin in models) {
+        NSDictionary *sources = plugin[@"dllSources"];
+        for (NSString *model in sources) {
+            for (NSDictionary *build in sources[model][@"builds"]) {
+                NSPredicate *pattern = [NSPredicate predicateWithFormat:@"SELF LIKE[c] %@", build[@"filename"]];
+                if ([pattern evaluateWithObject:name]) {
+                    [matches addObject:model];
+                    break;
+                }
+            }
+        }
+    }
+    return [files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"modelID IN %@", matches]];
+}
+
+// The app hands off an open descriptor so the selected file need not be reopened.
+NSData *readSource(int fd, NSArray *files, bool scan) {
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
         st.st_size > 600 * 1024 * 1024) return nil;
+    if (!scan && ![[files valueForKey:@"bytes"] containsObject:@(st.st_size)]) return nil;
     NSMutableData *data = [NSMutableData dataWithLength:st.st_size];
     for (off_t pos = 0; pos < st.st_size;) {
         ssize_t n = pread(fd, static_cast<char *>(data.mutableBytes) + pos, st.st_size - pos, pos);
@@ -367,21 +385,37 @@ NSData *readDLL(int fd) {
     return data;
 }
 
-int importWeights(NSArray *files, NSString *source, bool scoped = false, int dllFD = -1) {
-    // Multi-model archives can exceed the single-file limit. restoreWeights bounds each read.
-    bool archive = source && [@[@"zip", @"weightset"] containsObject:source.pathExtension.lowercaseString];
-    struct stat st;
-    if (dllFD < 0 && (!source || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) ||
-        st.st_size <= 0 || (!archive && st.st_size > 600 * 1024 * 1024))) return fail("weight");
+int importWeights(NSArray *models, NSArray *files, NSString *source, bool scoped = false, int input = -1) {
+    if (!source) return fail("weight");
+    bool archive = [@[@"zip", @"weightset"] containsObject:source.pathExtension.lowercaseString];
+    bool dll = [source.pathExtension.lowercaseString isEqual:@"dll"];
     NSDictionary *extracted = nil;
-    if (dllFD >= 0 || [source.pathExtension.lowercaseString isEqual:@"dll"]) {
-        int fd = dllFD >= 0 ? dllFD : open(source.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-        NSData *dll = readDLL(fd);
-        if (dllFD < 0 && fd >= 0) close(fd);
-        if (!dll) return fail("dllRead");
-        if (![files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"fingerprint != nil"]].count)
-            return fail("dllPlugins");
-        extracted = weight_dll::extract(dll, files);
+    NSData *raw = nil;
+    NSString *digest = nil;
+    if (archive) {
+        struct stat st;
+        if (input >= 0 || stat(source.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
+            return fail("weight");
+    } else {
+        NSArray *targets = dll ? files : scanTargets(models, files, source.lastPathComponent);
+        int fd = input >= 0 ? input : open(source.fileSystemRepresentation, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+        NSData *data = readSource(fd, files, dll || targets.count);
+        if (input < 0 && fd >= 0) close(fd);
+        if (!data) return fail(dll ? "dllRead" : "weight");
+        // A broad pattern such as *.bin must not break individual weight imports.
+        if (!dll && [[files valueForKey:@"bytes"] containsObject:@(data.length)]) {
+            digest = @(mfxswitch_weights::sha256_bytes(data.bytes, data.length).c_str());
+            if ([[files valueForKey:@"sha256"] containsObject:digest]) raw = data;
+        }
+        if (!raw) {
+            if (!dll && !targets.count) return fail("weight");
+            files = targets;
+            if (![files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"fingerprint != nil"]].count)
+                return fail(dll ? "dllPlugins" : "weight");
+            extracted = weight_dll::extract(data, files, dll);
+        }
+    }
+    if (!archive && !raw) {
         // Verify a complete model set before publishing any of its files.
         NSMutableSet *complete = [NSMutableSet set], *incomplete = [NSMutableSet set];
         for (NSDictionary *file in files) {
@@ -392,7 +426,7 @@ int importWeights(NSArray *files, NSString *source, bool scoped = false, int dll
             else [incomplete addObject:file[@"modelID"]];
         }
         [complete minusSet:incomplete];
-        if (!complete.count) return fail("dll");
+        if (!complete.count) return fail(dll ? "dll" : "weight");
         files = [files filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"modelID IN %@", complete]];
     }
     NSString *root = [weightRegistry() stringByAppendingPathComponent:@"weights/sha256"];
@@ -411,16 +445,9 @@ int importWeights(NSArray *files, NSString *source, bool scoped = false, int dll
             continue;
         }
         NSUInteger size = [file[@"bytes"] unsignedIntegerValue];
-        NSData *data = nil;
-        if (extracted) {
-            data = extracted[sha];
-            if (data.length != size) continue;
-        } else {
-            data = mfxswitch_weights::readAndClose(
-                open(source.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK),
-                size, sha.UTF8String);
-        }
-        if (!data || (file[@"fingerprint"] && ![weight_dll::marker(data) isEqual:file[@"fingerprint"]])) continue;
+        NSData *data = extracted ? extracted[sha] : ([sha isEqual:digest] ? raw : nil);
+        if (!data || data.length != size ||
+            (file[@"fingerprint"] && ![weight_dll::marker(data) isEqual:file[@"fingerprint"]])) continue;
         found = true;
         if (!publish(dir, file, data)) conflict = true;
     }
@@ -621,7 +648,7 @@ int main(int argc, char **argv) {
             if (argc == 5 && !strcmp(argv[1], "weights")) {
                 for (NSDictionary *item in models)
                     if ([item[@"sha256"] isEqual:@(argv[3])] && item[@"weights"])
-                        return importWeights(item[@"weights"], canonical(argv[4]), true);
+                        return importWeights(@[item], item[@"weights"], canonical(argv[4]), true);
                 return fail("changed");
             }
             NSArray *files = inventory(models);
@@ -629,9 +656,11 @@ int main(int argc, char **argv) {
             if (argc == 3 && !strcmp(argv[1], "weight-list"))
                 return output(@{@"plugins": models, @"weights": files});
             if (argc == 3 && !strcmp(argv[1], "weight-import-dll"))
-                return importWeights(files, nil, false, STDIN_FILENO);
+                return importWeights(models, files, @"selected.dll", false, STDIN_FILENO);
+            if (argc == 4 && !strcmp(argv[1], "weight-import-file"))
+                return importWeights(models, files, @(argv[3]), false, STDIN_FILENO);
             if (argc == 4 && !strcmp(argv[1], "weight-import"))
-                return importWeights(files, canonical(argv[3]));
+                return importWeights(models, files, canonical(argv[3]));
             if (argc == 4 && !strcmp(argv[1], "weight-export"))
                 return exportWeights(files, canonical(argv[3]));
         }

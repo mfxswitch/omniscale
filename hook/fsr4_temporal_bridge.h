@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Shared MetalFX input conversion, activity reporting and manager settings.
-// Included once per dylib. This code never installs a hook.
+// Included once per dylib. Metal 4 FG timing observes sampled submissions.
 #pragma once
 #import <MetalFX/MetalFX.h>
 #import <Foundation/Foundation.h>
@@ -267,6 +267,7 @@ static UpscalerMode watch_global_mode(NSString *directory, NSString *initial) {
     FSR4Window window;
     FSR4Sampler *sampler;
     unsigned source;
+    BOOL sampling4;
 }
 @end
 @implementation FSR4FGMonitor
@@ -274,18 +275,30 @@ static UpscalerMode watch_global_mode(NSString *directory, NSString *initial) {
 
 id fsr4_fg_monitor(void) { return activity ? [FSR4FGMonitor new] : nil; }
 
-id fsr4_fg_begin(FSR4FGMonitor *monitor, id command) {
-    if (!monitor || ![command respondsToSelector:@selector(addCompletedHandler:)]) return command;
-    if (!monitor->sampler) monitor->sampler = fsr4_sampler([command device]);
+#import "fsr4_fg_metal4.h"
+
+id fsr4_fg_begin(FSR4FGMonitor *monitor, id command, id<MTLDevice> device, bool metal4) {
+    if (!monitor) return command;
+    if (metal4) {
+        monitor->sampling4 = begin_metal4_sample(monitor, device, command) != nil;
+        return command;
+    }
+    if (!monitor->sampler) monitor->sampler = fsr4_sampler(device);
     return begin_sample(monitor->sampler, command) ?: command;
 }
 
 void fsr4_fg_end(FSR4FGMonitor *monitor, id command, id sampled, unsigned source) {
     if (!monitor || !activity) return;
-    if (sampled != command) fsr4_finish_sample(monitor->sampler, sampled);
+    if (monitor->sampling4) {
+        finish_metal4_sample((FSR4ProviderFGSampler4 *)monitor->sampler, command);
+        monitor->sampling4 = NO;
+    } else if (sampled != command) {
+        fsr4_finish_sample(monitor->sampler, sampled);
+    }
     if (monitor->source != source) {
+        // Discard even a pending priming sample. It never generated a frame.
+        if (monitor->window.last) monitor->sampler = nil;
         monitor->window = (FSR4Window){0};
-        if (monitor->source) monitor->sampler = nil;
         monitor->source = source;
     }
     uint64_t now = update_window(&monitor->window, monitor->sampler);

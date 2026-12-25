@@ -99,7 +99,7 @@ test-anr-startup:
 # Swift 6.4 can omit Observation macros from its default search paths.
 INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
 INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
-INSTALLER_VERSION ?= v5.2.2
+INSTALLER_VERSION ?= v5.3
 
 .PHONY: release
 release:
@@ -131,7 +131,7 @@ $(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
     $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/bip39_english.inc $(MFX_ROOT)/src/common/mfxswitch_registry.h \
     $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(MFX_RUNTIME_HEADERS) \
     hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
-    hook/fsr4_activity.h hook/fsr4_channels.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
+    hook/fsr4_activity.h hook/fsr4_fg_metal4.h hook/fsr4_channels.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
 	mkdir -p $(@D)
 	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o
 	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \

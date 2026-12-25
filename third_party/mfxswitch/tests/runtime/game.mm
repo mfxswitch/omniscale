@@ -42,7 +42,7 @@ static const MFXSwitchInterpolationAPI fg = {
         result = 3;
         return frame->reset ? MFXSwitchPriming : MFXSwitchGenerated;
     },
-    [](void *state) { assert(state == &result); ++releases; }, nullptr, [] { assert(false && "read beyond interpolation prefix"); }
+    [](void *state) { assert(state == &result); ++releases; }, nullptr, [] { assert(false && "read beyond interpolation prefix"); }, nullptr
 };
 
 static void testInterpolation(const MFXSwitchProviderInfo *info) {

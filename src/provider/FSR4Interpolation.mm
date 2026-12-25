@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #import <MetalFX/MetalFX.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #include "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 #include "../common/fsr4_fg_settings.h"
 #include "../anr/anr_live.h"
@@ -10,7 +11,7 @@
 #include <mutex>
 
 extern "C" id fsr4_fg_monitor(void);
-extern "C" id fsr4_fg_begin(id, id);
+extern "C" id fsr4_fg_begin(id, id, id, bool);
 extern "C" void fsr4_fg_end(id, id, id, unsigned);
 extern "C" int fsr4_anr_is_3x_active(void);
 extern "C" void fsr4_provider_native_fg(void);
@@ -35,6 +36,23 @@ void refresh(const std::string &path, const std::string &manifest) {
     mode.store(next);
 }
 
+// Keep native timing independent from ANR history. A new ANR stream
+// detaches this monitor so a late GPU completion cannot cross modes.
+char nativeMonitorKey;
+void observeSystemEncode(const MFXSwitchInterpolationFrame *frame,
+                         void (*original)(void *, void *), void *context) {
+    id fg = (__bridge id)frame->interpolator;
+    id command = (__bridge id)frame->commandBuffer;
+    id monitor = objc_getAssociatedObject(fg, &nativeMonitorKey);
+    if (!monitor) {
+        monitor = fsr4_fg_monitor();
+        objc_setAssociatedObject(fg, &nativeMonitorKey, monitor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    id sampled = fsr4_fg_begin(monitor, command, (__bridge id)frame->device, frame->metal4);
+    original(context, (__bridge void *)sampled);
+    fsr4_fg_end(monitor, command, sampled, 1);
+}
+
 struct Stream {
     id device;
     void *owner;
@@ -49,10 +67,13 @@ MFXSwitchInterpolationResult encode(const MFXSwitchInterpolationFrame *frame, vo
     // A manager change between the runtime query and encode must never submit
     // a third frame without the presentation hooks installed.
     if (!mode.load() || (mode.load() == 2 && !frame->extraPresentation)) return MFXSwitchUseSystem;
-    if (!*state) *state = new Stream{(__bridge id)frame->device, frame->interpolator, fsr4_fg_monitor()};
+    if (!*state) {
+        objc_setAssociatedObject((__bridge id)frame->interpolator, &nativeMonitorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        *state = new Stream{(__bridge id)frame->device, frame->interpolator, fsr4_fg_monitor()};
+    }
     auto stream = static_cast<Stream *>(*state);
     id command = (__bridge id)frame->commandBuffer;
-    id sampled = fsr4_fg_begin(stream->monitor, command);
+    id sampled = fsr4_fg_begin(stream->monitor, command, stream->device, frame->metal4);
     int result = encodeInterpolation((__bridge id)frame->interpolator, sampled, frame->distortion, frame->reset);
     unsigned source = result == 1 ? (fsr4_anr_is_3x_active() ? 3 : 2) : result == 2 ? 0 : 4;
     fsr4_fg_end(stream->monitor, command, sampled, source);
@@ -88,7 +109,7 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directo
         };
         static const MFXSwitchInterpolationAPI api = {
             sizeof(api), [] { return uint32_t(fsr4_anr_multiplier()); }, encode,
-            [](void *state) { delete static_cast<Stream *>(state); }, &presentation, fsr4_provider_native_fg
+            [](void *state) { delete static_cast<Stream *>(state); }, &presentation, fsr4_provider_native_fg, observeSystemEncode
         };
         return &api;
     }

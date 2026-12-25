@@ -41,7 +41,7 @@ bool fsr4_provider_encode(int profile, const MFXSwitchTemporalFrame *frame, void
     }
     BOOL changed = owner->mode != profile;
     if (changed) switch_mode(scaler, owner, (UpscalerMode)profile);
-    // The provider never intercepts Metal 4 queue commits.
+    // Temporal scaling uses only classic command-buffer counters.
     FSR4TimedCommands *sample = nil;
     if (activity && !frame->metal4) {
         if (!owner->sampler) owner->sampler = fsr4_sampler(device);

@@ -43,6 +43,16 @@ def unmask(data):
 
 def decompress(data):
     try:
+        from compression import zstd
+    except ImportError:
+        pass
+    else:
+        try:
+            with zstd.open(io.BytesIO(data)) as reader:
+                return reader.read(MAX_BYTES + 1)
+        except (EOFError, zstd.ZstdError) as error:
+            raise ValueError("zstd rejected NRX payload: " + str(error)) from error
+    try:
         import zstandard
     except ImportError:
         # Optional external zstd already installed by the user. No install.

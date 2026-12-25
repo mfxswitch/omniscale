@@ -22,7 +22,7 @@ struct WeightDropTarget: ViewModifier {
                         .strokeBorder(Color.accentColor, lineWidth: 3)
                         .padding(6)
                         .overlay {
-                            Label("Drop DLLs, weight files, or weight sets to import", systemImage: "square.and.arrow.down")
+                            Label("Drop files or weight sets to import", systemImage: "square.and.arrow.down")
                                 .font(.headline)
                                 .padding()
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -124,7 +124,7 @@ struct WeightManager: View {
                     }
                 }
                 HStack {
-                    if missing > 0 && !sources.isEmpty {
+                    if missing > 0 && !sources.isEmpty && sources.allSatisfy(\.onlyDLLs) {
                         Button("Import DLL…") { choose(String(localized: "Import DLL…")) }
                             .buttonStyle(.borderedProminent)
                     } else if missing > 0 {
@@ -170,7 +170,7 @@ struct WeightManager: View {
                             if let path = dll.path {
                                 Text(verbatim: path).font(.caption.monospaced()).textSelection(.enabled)
                             }
-                            DisclosureGroup("Known compatible DLLs") {
+                            DisclosureGroup(dll.onlyDLLs ? LocalizedStringKey("Known compatible DLLs") : LocalizedStringKey("Known compatible files")) {
                                 ForEach(dll.builds.indices, id: \.self) { index in
                                     let build = dll.builds[index]
                                     VStack(alignment: .leading, spacing: 3) {
@@ -210,7 +210,10 @@ struct WeightManager: View {
     @ViewBuilder
     private func dllColumns(_ dll: DLLSource) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Needed DLL").foregroundStyle(.secondary)
+            Group {
+                if dll.onlyDLLs { Text("Needed DLL") }
+                else { Text("Needed file") }
+            }.foregroundStyle(.secondary)
             Text(verbatim: dll.filenames.formatted(.list(type: .or)))
                 .font(.system(.body, design: .monospaced).bold())
                 .textSelection(.enabled)
@@ -226,7 +229,7 @@ struct WeightManager: View {
     private func choose(_ title: String) {
         let panel = NSOpenPanel()
         panel.title = title
-        panel.message = String(localized: "Choose DLLs, weight files, or ZIP weight sets. Matching weights are shared with all accounts.")
+        panel.message = String(localized: "Choose source files, individual weights, or ZIP weight sets. Matching weights are shared with all accounts.")
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { plugins.importFiles(panel.urls) }
     }

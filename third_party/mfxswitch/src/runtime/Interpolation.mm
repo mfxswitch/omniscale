@@ -72,7 +72,6 @@ struct Stream {
         auto api = mfxruntime::currentInterpolation();
         auto mode = api ? api->multiplier() : 1;
         if (active != api) clear();
-        if (mode == 1 && api && api->observeSystem) api->observeSystem();
         auto result = MFXSwitchUseSystem;
         if (mode == 2 || (mode == 3 && api->presentation)) {
             if (mode == 3) ensurePresentHooks(device, buffer);
@@ -91,7 +90,20 @@ struct Stream {
         bool force = (dirty || result == MFXSwitchPriming) && !fg.shouldResetHistory;
         dirty = false;
         if (force) fg.shouldResetHistory = YES;
-        original(fg, @selector(encodeToCommandBuffer:), buffer);
+        if (mode == 1 && api && api->observeSystemEncode) {
+            MFXSwitchInterpolationFrame frame = {
+                sizeof(frame), (__bridge void *)device, (__bridge void *)fg, (__bridge void *)buffer,
+                metal4, distortion, bool(fg.shouldResetHistory), false, {}
+            };
+            struct Native { id object; mfxruntime::Encode encode; } native{fg, original};
+            api->observeSystemEncode(&frame, [](void *context, void *command) {
+                auto call = static_cast<Native *>(context);
+                call->encode(call->object, @selector(encodeToCommandBuffer:), (__bridge id)command);
+            }, &native);
+        } else {
+            if (mode == 1 && api && api->observeSystem) api->observeSystem();
+            original(fg, @selector(encodeToCommandBuffer:), buffer);
+        }
         if (force) fg.shouldResetHistory = NO;
     }
 };

@@ -1,19 +1,27 @@
-# Build the ANR frame generation runtime
+# Set up ANR frame generation in OmniScale
 
-OmniScale imports a finished FG-V.B20 runtime folder. Build it once
-on a Mac, then import the entire folder. Only the build step needs developer
-tools. Keep the generated model files and shaders local.
+1. Download **anr-fg-V.B20-addon.zip** from the
+   [ANR FG-V.B20 release](https://github.com/apex-compute/ANR/releases/tag/FG-V.B20).
+   Leave it zipped or use the folder your browser extracted.
+2. Choose **Frame Generation → ANR → Import ANR…** and select the ZIP or
+   folder. Wait for the ready message. You can also select a previously
+   built **anr_runtime_v20** folder containing manifest.json.
+3. Choose ANR 2× or experimental ANR 3× under Frame Generation. Enable
+   frame generation in the game. The game or compatibility layer must
+   request MetalFX frame interpolation. Choose **Use system default** to
+   return to Apple's implementation.
 
-## 1. Get the inputs
+OmniScale includes the converter and uses the Mac’s built-in Metal compiler.
+You don’t need Xcode, Homebrew, Python or the add-on’s installer scripts.
+Only FG-V.B20 is supported. OmniScale checks the original packs, converts
+them locally and stores the runtime under Application Support. Keep the
+generated model files and shaders local. A failed import leaves the
+previous runtime in place.
 
-- Use the project checkout containing this README. Open Terminal at the
-  repository root, where you can see the tools and src directories.
-  https://github.com/UzenUPoZiTiV4ik/fsr4-native-macos
-- Download **anr-fg-V.B20-addon.zip** from the FG-V.B20 release assets.
-  Save it in Downloads and leave it zipped.
-  https://github.com/apex-compute/ANR/releases/tag/FG-V.B20
+## Optional developer build
 
-## 2. Check the build tools
+For a precompiled runtime with .metallib files, use the following steps
+from the repository root. These tools are only needed for this manual build.
 
 Use Python 3.9 or later and full Xcode 26 or later. Open Xcode once to finish
 setup. Install missing command-line dependencies with Homebrew (https://brew.sh).
@@ -32,7 +40,7 @@ xcodebuild -downloadComponent MetalToolchain
 If the status is already installed, try the build first. The script checks
 for a working compiler and linker even when Xcode has cached an old tool path.
 
-## 3. Build the folder
+### Build the folder
 
 Run this command from the repository root.
 
@@ -51,17 +59,3 @@ three color formats. The additional kernels_mpp.metallib is optional.
 ```sh
 open -R out/anr_runtime_v20
 ```
-
-## 4. Import into OmniScale
-
-1. Choose **OmniScale → Set Up ANR… → Import Runtime Folder…**.
-2. Select **anr_runtime_v20** itself. OmniScale looks for manifest.json
-   directly inside the selected folder, validates the files and saves a
-   local copy under `~/Library/Application Support/fsr4-native-macos/ANR`.
-   OmniScale no longer needs the output folder after import.
-3. Choose ANR 2× or experimental ANR 3× under Frame Generation. Enable frame
-   generation in the game’s graphics settings. A running game using the
-   current OmniScale provider can pick up the first import without a restart.
-
-The game or compatibility layer must request MetalFX frame interpolation.
-Choose **Use system default** to return to Apple's implementation.

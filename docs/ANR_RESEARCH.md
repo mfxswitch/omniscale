@@ -235,8 +235,11 @@ is still needed for a proper camera-motion/game quality evaluation.
 
 ## Install in OmniScale
 
-Use the [ANR runtime guide](../tools/anr/README.md) to prepare and import
-the runtime. Run `make test-anr-startup` to check startup behavior.
+[Import the V.B20 ZIP](../tools/anr/README.md) directly in OmniScale.
+The bundled converter emits per-kernel Metal source and math settings.
+OmniScale checks the portable shaders at import. The provider loads them
+through Metal and caches each library per device, with optional Metal 4
+overrides. Precompiled runtimes remain supported. Run `make test-anr-startup` to check startup behavior.
 
 ## UI recomposition
 

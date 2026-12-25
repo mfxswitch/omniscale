@@ -133,7 +133,23 @@ def resolve_v20_dlssg_root(addon_path, scratch_dir):
         extract = scratch_dir / "addon_unzipped"
         extract.mkdir()
         with zipfile.ZipFile(source) as archive:
-            archive.extractall(extract)
+            # Copy only known data packs to fixed paths. Ignore executables and
+            # arbitrary archive paths, and bound expansion before decoding.
+            packs = ["kernels", "kernels-portable"] + [
+                "programs/" + name for programs in V20_PROGRAMS.values() for name, _ in programs.values()]
+            for prefix in ("Apex Neural Rendering FG/dlssg/", "dlssg/", ""):
+                if prefix + "kernels/pack.nrx" not in archive.namelist():
+                    continue
+                for pack in packs:
+                    name = prefix + pack + "/pack.nrx"
+                    if name not in archive.namelist():
+                        continue
+                    if archive.getinfo(name).file_size > 2 * 1024 * 1024:
+                        raise ValueError("oversized ANR pack")
+                    dest = extract / pack / "pack.nrx"
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(archive.read(name))
+                break
         source = extract
     candidates = [
         source / "Apex Neural Rendering FG" / "dlssg",
@@ -731,7 +747,7 @@ STRICT_MATH_KERNELS = frozenset({
 
 
 def translate_spv_kernel(spv_bytes, slang_reflection, entry_name, work_dir, kernel_key=None, backend="packed",
-                         *, unoptimized=False, compiler=None):
+                         *, unoptimized=False, compiler=None, source_only=False):
     spv_path = work_dir / (entry_name + ".spv")
     msl_path = work_dir / (entry_name + ".metal")
     air_path = work_dir / (entry_name + ".air")
@@ -781,15 +797,16 @@ def translate_spv_kernel(spv_bytes, slang_reflection, entry_name, work_dir, kern
         msl_code = opt_msl.optimize(msl_code, slang_reflection)
     msl_path.write_text(msl_code)
 
-    metal_flags = [compiler or metal_tools()[0], "-std=metal3.1", "-O2" if unoptimized else "-O3"]
-    if unoptimized or kernel_key in STRICT_MATH_KERNELS:
-        metal_flags.append("-fno-fast-math")
-    metal_flags.extend(["-Wno-sometimes-uninitialized", "-c", str(msl_path), "-o", str(air_path)])
-    subprocess.run(
-        metal_flags,
-        check=True,
-        timeout=60,
-    )
+    if not source_only:
+        metal_flags = [compiler or metal_tools()[0], "-std=metal3.1", "-O2" if unoptimized else "-O3"]
+        if unoptimized or kernel_key in STRICT_MATH_KERNELS:
+            metal_flags.append("-fno-fast-math")
+        metal_flags.extend(["-Wno-sometimes-uninitialized", "-c", str(msl_path), "-o", str(air_path)])
+        subprocess.run(
+            metal_flags,
+            check=True,
+            timeout=60,
+        )
     sig_match = re.search(r"kernel void " + re.escape(entry_name) + r"\([^{]*\)", msl_code, re.S)
     if not sig_match:
         raise ValueError("missing translated entry point " + entry_name)
@@ -870,7 +887,7 @@ def translate_spv_kernel(spv_bytes, slang_reflection, entry_name, work_dir, kern
                 "writable": not is_readonly,
             })
 
-    return air_path, {
+    return (msl_path if source_only else air_path), {
         "entry": entry_name,
         "slot_count": len(bindings),
         "uniform_bytes": uniform_size,
@@ -933,7 +950,7 @@ def pack_v20_program(program_dict, kernel_uniform_fields):
     }
 
 
-def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
+def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_only=False):
     if not shutil.which("spirv-cross"):
         raise ValueError("spirv-cross is required to prepare ANR V.B20 Metal shaders")
     if backend not in V20_PROGRAMS:
@@ -975,7 +992,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
         compile_dir = temp / "kernels"
         compile_dir.mkdir()
 
-        compiler, linker = metal_tools()
+        compiler, linker = (None, None) if source_only else metal_tools()
         sorted_kernels = sorted(all_kernels)
 
         def build_one_kernel(item):
@@ -985,7 +1002,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
             slang_refl = json.loads(kernels_main[prefix + ".json"])
             spv_bytes = kernels_main[prefix + ".spv"]
             air_path, meta, ufields = translate_spv_kernel(spv_bytes, slang_refl, "k" + str(index), compile_dir,
-                                                         kernel_key, backend, unoptimized=unoptimized, compiler=compiler)
+                                                         kernel_key, backend, unoptimized=unoptimized, compiler=compiler, source_only=source_only)
             return kernel_key, str(air_path), meta, ufields
 
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -999,8 +1016,15 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
             kernel_meta[kernel_key] = meta
             kernel_uniform_fields[kernel_key] = ufields
 
-        metallib_path = build / "kernels.metallib"
-        subprocess.run([linker, *air_paths, "-o", str(metallib_path)], check=True, timeout=60)
+        library = "kernels.msl.json" if source_only else "kernels.metallib"
+        if source_only:
+            # Separate translation units have conflicting type names and math modes.
+            sources = {meta["entry"]: {"source": Path(path).read_text(),
+                                       "strict": unoptimized or key in STRICT_MATH_KERNELS}
+                       for key, path, meta, _ in built}
+            (build / library).write_text(json.dumps(sources))
+        else:
+            subprocess.run([linker, *air_paths, "-o", str(build / library)], check=True, timeout=60)
 
         # Optional Metal 4 MPP NAX kernel library for Apple10 / M5+ GPUs (falls back cleanly to
         # kernels.metallib on M1-M4 Macs or if the Metal 4 toolchain is unavailable).
@@ -1012,6 +1036,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
             overrides[conv_key] = CONV_PACKED_M1_MPP_MSL
             if CONV_FUSE_KEY in kernel_meta and supports_fuse_mpp(raw_programs, kernel_uniform_fields[CONV_FUSE_KEY]):
                 overrides[CONV_FUSE_KEY] = CONV_FUSE_MPP_MSL
+        mpp_sources = {}
         mpp_objects = []
         for key, shader in overrides.items():
             if key not in kernel_meta:
@@ -1020,6 +1045,10 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
             mpp_src = compile_dir / (mpp_entry + ".metal")
             mpp_air = compile_dir / (mpp_entry + ".air")
             mpp_src.write_text(shader.replace("__ENTRY_NAME__", mpp_entry))
+            if source_only:
+                mpp_sources[mpp_entry] = {"source": mpp_src.read_text(), "strict": False}
+                mpp_kernels[key] = mpp_entry
+                continue
             compiled = subprocess.run(
                 [compiler, "-std=metal4.0", "-O3", "-c", str(mpp_src), "-o", str(mpp_air)],
                 capture_output=True, text=True, timeout=60,
@@ -1029,6 +1058,9 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
                 continue
             mpp_objects.append(str(mpp_air))
             mpp_kernels[key] = mpp_entry
+        if mpp_sources:
+            metallib_mpp_name = "kernels_mpp.msl.json"
+            (build / metallib_mpp_name).write_text(json.dumps(mpp_sources))
         if mpp_objects:
             metallib_mpp_name = "kernels_mpp.metallib"
             subprocess.run([linker, *mpp_objects, "-o", str(build / metallib_mpp_name)],
@@ -1057,7 +1089,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
             "family": raw_programs["pq10"]["family"],
             "sizes": raw_programs["pq10"]["sizes"],
             "phases": raw_programs["pq10"]["phases"],
-            "metallib": "kernels.metallib",
+            "metallib": library,
             "source_kernels_sha256": V20_KERNELS_HASH,
             "source_kernels_portable_sha256": V20_KERNELS_PORTABLE_HASH,
             "encodings": encodings_meta,
@@ -1084,7 +1116,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False):
         "kernels": len(kernel_meta),
         "mpp_kernels": len(mpp_kernels),
         "encodings": list(encodings_meta.keys()),
-        "metallib_bytes": (output / "kernels.metallib").stat().st_size,
+        "metallib_bytes": (output / library).stat().st_size,
         "inference_executed": False,
     }
 

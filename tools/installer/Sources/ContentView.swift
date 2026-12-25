@@ -8,7 +8,6 @@ struct ContentView: View {
     let activity: ActivityMonitor
     let appUpdates: AppUpdates
     @Bindable var overrides: MFXSwitchController
-    @Binding var showANRSetup: Bool
     let plugin: NotProtonController
     private var library: NativeLibrary { plugin.library }
     @State private var setup: LibraryItem?
@@ -155,7 +154,7 @@ struct ContentView: View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 20) {
                 modePicker
-                FrameGenerationPicker(overrides: overrides, showSetup: $showANRSetup, busy: model.busy || plugin.busy)
+                FrameGenerationPicker(overrides: overrides, busy: model.busy || plugin.busy)
             }
             GameActivityStatus(activity: activity)
         }

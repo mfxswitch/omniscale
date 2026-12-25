@@ -1,5 +1,12 @@
 # Releases
 
+## v5.3 (2026-12-24)
+
+- Import the ANR FG-V.B20 ZIP or extracted folder from **Frame Generation → ANR**. OmniScale handles conversion locally.
+- See GPU time for native MetalFX frame generation alongside the existing ANR timing.
+- Import embedded weights from more file types when an installed plugin declares a matching filename or pattern.
+- [Setup and upgrade instructions](docs/releases/v5.3.md)
+
 ## v5.2.2 (2026-12-23)
 
 - **Weight Manager improvements** — See how many files are missing and reach the import buttons without scrolling through filenames. Expand **Details** for individual files. Hover over a source link to see its URL.

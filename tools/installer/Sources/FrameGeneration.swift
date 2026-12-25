@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private enum FrameMode: String {
     case metalfx, anr, anr3x
@@ -26,7 +27,7 @@ struct FrameGenerationPicker: View {
     @State private var expanded = false
     @State private var hovered: FrameMode?
     let overrides: MFXSwitchController
-    @Binding var showSetup: Bool
+    @State private var showSetup = false
     let busy: Bool
     private var importing: Bool { overrides.importingANR }
     @State private var failure: String?
@@ -52,15 +53,14 @@ struct FrameGenerationPicker: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if installed { picker.disabled(busy) }
-        }
-        .onAppear { refresh() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(ProviderChannels.notifications + ".settingsChanged"))) { _ in
-            refresh()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
-        .sheet(isPresented: $showSetup, onDismiss: { failure = nil }) { setup }
+        picker
+            .disabled(busy)
+            .onAppear { refresh() }
+            .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(ProviderChannels.notifications + ".settingsChanged"))) { _ in
+                refresh()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+            .sheet(isPresented: $showSetup, onDismiss: { failure = nil }) { setup }
     }
 
     private var picker: some View {
@@ -76,17 +76,23 @@ struct FrameGenerationPicker: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .popover(isPresented: $expanded, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach([FrameMode.metalfx, .anr, .anr3x], id: \.self) { option in
+                ForEach(installed ? [FrameMode.metalfx, .anr, .anr3x] : [.metalfx, .anr], id: \.self) { option in
+                    let opensSetup = !installed && option == .anr
                     Button {
                         expanded = false
-                        select(option)
+                        if opensSetup {
+                            showSetup = true
+                        } else {
+                            select(option)
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
                                 .opacity(mode == option ? 1 : 0).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
-                                option.title
-                                option.detail.font(.caption).foregroundStyle(.secondary)
+                                opensSetup ? Text(verbatim: "ANR") : option.title
+                                (opensSetup ? Text("Set Up ANR…") : option.detail)
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                         }
@@ -111,12 +117,12 @@ struct FrameGenerationPicker: View {
     private var setup: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("ANR Frame Generation", systemImage: "rectangle.stack").font(.title2.bold())
-            Text("ANR replaces MetalFX frame interpolation. Enable frame generation in the game. For DLSS Frame Generation, the compatibility tool must use MetalFX.")
-            Divider()
-            Text("Select the **anr_runtime_v20** folder created by the build script. It should contain manifest.json, Metal libraries and model files.")
-                .fixedSize(horizontal: false, vertical: true)
-            if let guide = Bundle.main.url(forResource: "ANR-README", withExtension: "txt") {
-                Button("View build instructions") { NSWorkspace.shared.open(guide) }.buttonStyle(.link)
+            if !installed {
+                VStack(alignment: .leading, spacing: 8) {
+                    Link("Download ANR FG-V.B20 (ZIP)", destination: URL(string: "https://github.com/apex-compute/ANR/releases/download/FG-V.B20/anr-fg-V.B20-addon.zip")!)
+                    Text("Choose **Import ANR…** and select the downloaded ZIP or its extracted folder. OmniScale handles the conversion.")
+                }
+                Divider()
             }
             if importing {
                 HStack { ProgressView().controlSize(.small); Text("Importing ANR…") }
@@ -126,8 +132,11 @@ struct FrameGenerationPicker: View {
                 Label("ANR is ready. Choose 2× or 3× under Frame Generation.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             }
+            Text("In the game’s graphics settings, enable **MetalFX Frame Generation** for Mac games or **DLSS Frame Generation** for Windows games.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Import Runtime Folder…") { choose() }
+                Button("Import ANR…") { choose() }
                 Spacer()
                 Button("Done") { showSetup = false }.keyboardShortcut(.defaultAction)
             }.disabled(importing)
@@ -138,8 +147,9 @@ struct FrameGenerationPicker: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.message = String(localized: "Choose the built ANR V.B20 folder containing manifest.json.")
-        panel.canChooseFiles = false
+        panel.message = String(localized: "Choose the V.B20 add-on ZIP, extracted folder or built runtime folder.")
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.zip, .folder]
         panel.canChooseDirectories = true
         guard panel.runModal() == .OK, let source = panel.url else { return }
         overrides.importingANR = true
@@ -151,6 +161,10 @@ struct FrameGenerationPicker: View {
                 try await Task.detached(priority: .userInitiated) {
                     try ANRRuntime.install(from: source, into: destination)
                 }.value
+            } catch ANRRuntime.Failure.conversion {
+                failure = String(localized: "Conversion failed. Choose the complete anr-fg-V.B20-addon.zip or its extracted folder.")
+            } catch ANRRuntime.Failure.compiler {
+                failure = String(localized: "Metal could not compile the ANR shaders. The previous runtime is unchanged.")
             } catch ANRRuntime.Failure.unmanaged {
                 failure = String(localized: "Another file occupies the ANR installation path. No files were replaced.")
             } catch {

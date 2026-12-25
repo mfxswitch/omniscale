@@ -22,8 +22,9 @@ sys.path.insert(0, str(ROOT / "tools" / "crossover"))
 sys.path.insert(0, str(ROOT / "tools" / "native"))
 sys.path.insert(0, str(ROOT / "third_party/mfxswitch/tools"))
 if __package__:
-    from . import build_sparkle
+    from . import build_anr, build_sparkle
 else:
+    import build_anr
     import build_sparkle
 import mfxsdk  # noqa: E402
 from model_notices import write_notices  # noqa: E402
@@ -295,6 +296,7 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict, *, release
 
 
 def package_anr(resources: Path):
+    build_anr.package(resources.parent)
     shutil.copyfile(ROOT / "tools/anr/README.md", resources / "ANR-README.txt")
 
 

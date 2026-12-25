@@ -67,7 +67,30 @@ Select a model to see which files you need. Drag one or more DLLs, weight files 
 
 The manager lists the files declared by installed plugins. Plugins can share a file by declaring the same weight model ID and SHA-256. Uninstalling the last plugin that needs a file removes it from the list and leaves the file on disk.
 
-Installed plugins can supply DLL filenames, source links and known build details through [optional manifest metadata](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-dll-sources). Identical hints appear once per weight set. Older plugins without hints show the missing weight files instead. For any installed plugin that declares rolling fingerprints, the manager can locate matching bytes in a DLL without knowing the DLL version. It checks the size and SHA-256 of every file before importing a complete model set. Plugins prepare their runtime layouts in memory.
+Installed plugins can supply filenames, source links and known build details through [optional manifest metadata](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-dll-sources). Identical hints appear once per weight set.
+
+### Scan other files for embedded weights
+
+Use **Import Files…** or drop a file onto OmniScale. The manager scans only the file you choose. DLLs remain eligible regardless of their filename. Other files can contain embedded weights when their name matches a pattern supplied by an installed plugin.
+
+Plugin authors can add exact names or patterns to the existing `dllSources` entry for a declared weight model ID. For example, this manifest fragment accepts an extensionless file named `Engine` and files such as `models-full-v2.bin`.
+
+```json
+{
+  "dllSources": {
+    "org.example.model": {
+      "builds": [
+        { "filename": "Engine" },
+        { "filename": "models-*-v?.bin" }
+      ]
+    }
+  }
+}
+```
+
+OmniScale matches the entire filename without regard to case. `*` matches zero or more characters and `?` matches one. Directory paths are unsupported. ZIP and `.weightset` files use the backup importer. Individual weight files still work even if their names match a pattern.
+
+For a matching non-DLL file, OmniScale scans only the corresponding weight sets. Each weight needs a rolling fingerprint, byte count and SHA-256. The manager reads up to a 600 MiB file as data and verifies a complete set before importing any of its extracted weights. The bytes must be present verbatim. OmniScale does not execute the file or decompress embedded data.
 
 ### Weight sets
 

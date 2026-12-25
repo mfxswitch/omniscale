@@ -86,6 +86,52 @@ std::mutex g_pipelineMutex;
 std::map<std::pair<uintptr_t, std::string>, id<MTLComputePipelineState>> g_pipelineCache;
 std::map<std::pair<uintptr_t, std::string>, id<MTLLibrary>> g_libraryCache;
 
+// Offline builds provide one metallib. In-app imports keep separate Metal
+// translation units so each entry can retain its own types and math mode.
+struct KernelLibrary {
+    NSString *path = nil;
+    NSDictionary *sources = nil;
+    std::string sha;
+    bool mpp = false;
+
+    void open(NSString *directory, NSString *file, NSDictionary *files, bool accelerated) {
+        path = [directory stringByAppendingPathComponent:file];
+        sha = utf8(files[file][@"sha256"]);
+        mpp = accelerated;
+        if ([file hasSuffix:@".msl.json"]) {
+            NSData *data = load_file(directory, file);
+            id rows = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            sources = [rows isKindOfClass:NSDictionary.class] ? rows : @{};
+        }
+    }
+
+    id<MTLFunction> function(id<MTLDevice> device, NSString *entry, NSError **error) const {
+        if (!path || ![entry isKindOfClass:NSString.class]) return nil;
+        const auto key = std::make_pair((uintptr_t)(__bridge void *)device,
+            sources ? sha + (mpp ? ":4:" : ":3:") + utf8(entry) : sha);
+        std::lock_guard<std::mutex> lock(g_pipelineMutex);
+        auto found = g_libraryCache.find(key);
+        id<MTLLibrary> library = nil;
+        if (found != g_libraryCache.end()) {
+            library = found->second;
+        } else {
+            if (sources) {
+                NSDictionary *unit = sources[entry];
+                if (![unit isKindOfClass:NSDictionary.class] || ![unit[@"source"] isKindOfClass:NSString.class]
+                    || ![unit[@"strict"] isKindOfClass:NSNumber.class]) return nil;
+                MTLCompileOptions *options = [MTLCompileOptions new];
+                options.languageVersion = mpp ? MTLLanguageVersion4_0 : MTLLanguageVersion3_1;
+                if ([unit[@"strict"] boolValue]) options.mathMode = MTLMathModeSafe;
+                library = [device newLibraryWithSource:unit[@"source"] options:options error:error];
+            } else {
+                library = [device newLibraryWithURL:[NSURL fileURLWithPath:path] error:error];
+            }
+            if (library) g_libraryCache.emplace(key, library);
+        }
+        return [library newFunctionWithName:entry];
+    }
+};
+
 enum class BindKind {
     Uniform = 0,
     Buffer = 1,
@@ -1258,44 +1304,18 @@ struct Runtime::Impl {
         sd.sAddressMode = sd.tAddressMode = MTLSamplerAddressModeClampToZero;
         sampler = [device newSamplerStateWithDescriptor:sd];
 
-        // Load single combined metallib (cached per device + sha256).
-        const std::string libSha = utf8(files[metallibFile][@"sha256"]);
-        id<MTLLibrary> library = nil;
-        {
-            std::lock_guard<std::mutex> lock(g_pipelineMutex);
-            const auto libKey = std::make_pair((uintptr_t)(__bridge void *)device, libSha);
-            auto foundLib = g_libraryCache.find(libKey);
-            if (foundLib != g_libraryCache.end()) {
-                library = foundLib->second;
-            } else {
-                NSURL *url = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:metallibFile]];
-                library = [device newLibraryWithURL:url error:&metalError];
-                if (library) g_libraryCache.emplace(libKey, library);
-            }
-        }
-        if (!library) return fail(error, "ANR v2 metallib load failed: " + utf8(metalError.localizedDescription));
+        KernelLibrary library, mppLibrary;
+        library.open(directory, metallibFile, files, false);
 
         // Optional Metal 4 MPP library for Apple10 / M5+ GPUs (NAX matrix engines).
         const char *mppEnv = getenv("FSR4_ANR_MPP");
         const bool wantMpp = [device supportsFamily:MTLGPUFamilyApple10] && (!mppEnv || strcmp(mppEnv, "0") != 0);
         NSString *metallibMppFile = manifest[@"metallib_mpp"];
         NSDictionary *mppKernelMap = manifest[@"mpp_kernels"];
-        id<MTLLibrary> mppLibrary = nil;
-        std::string mppLibSha;
         if (wantMpp && [metallibMppFile isKindOfClass:NSString.class]
             && [mppKernelMap isKindOfClass:NSDictionary.class]
             && safe_path(metallibMppFile) && files[metallibMppFile]) {
-            mppLibSha = utf8(files[metallibMppFile][@"sha256"]);
-            std::lock_guard<std::mutex> lock(g_pipelineMutex);
-            const auto mppKey = std::make_pair((uintptr_t)(__bridge void *)device, mppLibSha);
-            auto foundMpp = g_libraryCache.find(mppKey);
-            if (foundMpp != g_libraryCache.end()) {
-                mppLibrary = foundMpp->second;
-            } else {
-                NSURL *url = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:metallibMppFile]];
-                mppLibrary = [device newLibraryWithURL:url error:&metalError];
-                if (mppLibrary) g_libraryCache.emplace(mppKey, mppLibrary);
-            }
+            mppLibrary.open(directory, metallibMppFile, files, true);
         }
 
         NSDictionary *kernelRecords = manifest[@"kernels"];
@@ -1326,19 +1346,16 @@ struct Runtime::Impl {
             }
             Kernel kernel;
             NSString *entryName = record[@"entry"];
-            id<MTLLibrary> useLib = library;
-            std::string useSha = libSha;
-            if (mppLibrary && [mppKernelMap[key] isKindOfClass:NSString.class]) {
-                id<MTLFunction> mppFn = [mppLibrary newFunctionWithName:mppKernelMap[key]];
-                if (mppFn) {
-                    entryName = mppKernelMap[key];
-                    useLib = mppLibrary;
-                    useSha = mppLibSha;
-                    mppActive = true;
-                }
+            id<MTLFunction> function = nil;
+            if (mppLibrary.path) function = mppLibrary.function(device, mppKernelMap[key], nullptr);
+            const std::string &useSha = function ? mppLibrary.sha : library.sha;
+            if (function) {
+                entryName = mppKernelMap[key];
+                mppActive = true;
+            } else {
+                function = library.function(device, entryName, &metalError);
             }
-            id<MTLFunction> function = [useLib newFunctionWithName:entryName];
-            if (!function) return fail(error, "ANR v2 missing function: " + utf8(entryName));
+            if (!function) return fail(error, "ANR v2 function " + utf8(entryName) + ": " + utf8(metalError.localizedDescription));
             const bool isMul32 = kernelMul32[utf8(key)];
             const NSUInteger maxThreads = kernelMaxThreads.at(utf8(key));
             const auto cacheKey = std::make_pair((uintptr_t)(__bridge void *)device,

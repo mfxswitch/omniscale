@@ -479,7 +479,8 @@ def check(tmp):
     sample.write_bytes(prefix + blobs[1] + b"gap" + blobs[0])
     tool("weight-import", provider, sample, error="dll" if any(f.get("fingerprint") for f in before) else "dllPlugins")
     required = [requirement(data) for data in blobs]
-    first = install(plugin("custom", weights=required))
+    hints = {model: dict(builds=[dict(filename="Engine"), dict(filename="models-*-v?.bin")])}
+    first = install(plugin("custom", weights=required, dllSources=hints))
     shared = install(plugin("shared", weights=required))
     def external():
         return [f for f in tool("weight-list", provider)["weights"] if f["modelID"] == model]
@@ -489,6 +490,32 @@ def check(tmp):
     partial_dll.write_bytes(prefix + blobs[1] + blobs[0][:-1])
     tool("weight-import", provider, partial_dll, error="dll")
     assert not folder.exists()
+    # A non-PE container needs a matching basename. Its contents still have to verify.
+    payload = b"header" + blobs[1] + b"gap" + blobs[0]
+    for name in ("other.bin", "models-test-v12.bin", "MyEngine", "Engine.bak"):
+        candidate = tmp / name
+        candidate.write_bytes(payload)
+        tool("weight-import", provider, candidate, error="weight")
+    candidate = tmp / "Models-test-V2.BIN"
+    candidate.write_bytes(payload[:-1] + b"!")
+    tool("weight-import", provider, candidate, error="weight")
+    assert not folder.exists()
+    candidate.write_bytes(payload)
+    with candidate.open("rb") as selected:
+        candidate.unlink()
+        subprocess.run([tmp / "manager", "weight-import-file", provider, candidate.name], stdin=selected, check=True)
+    assert all(f["available"] for f in external())
+    for file in external():
+        (folder / file["filename"]).unlink()
+    candidate.write_bytes(blobs[0])
+    tool("weight-import", provider, candidate)
+    assert sum(f["available"] for f in external()) == 1
+    engine = tmp / "ENGINE"
+    engine.write_bytes(payload)
+    tool("weights", provider, first["sha256"], engine)
+    assert all(f["available"] for f in external())
+    for file in external():
+        (folder / file["filename"]).unlink()
     # The app can hand the helper an open file even if its path disappears.
     with sample.open("rb") as selected:
         sample.unlink()

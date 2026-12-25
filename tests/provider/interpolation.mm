@@ -41,14 +41,15 @@ static const MFXSwitchPresentation presentation = {
 static const MFXSwitchInterpolationAPI testInterpolation = {
     sizeof(testInterpolation), [] { return 3u; },
     [](const MFXSwitchInterpolationFrame *, void **) { return MFXSwitchGenerated; },
-    [](void *) {}, &presentation, nullptr
+    [](void *) {}, &presentation, nullptr, nullptr
 };
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         assert(argc >= 4 && argc <= 6);
         bool lastFrame = !strcmp(argv[3], "last-frame");
-        bool modern = lastFrame || !strcmp(argv[3], "metal4");
+        bool configured = !strcmp(argv[3], "metal4-options");
+        bool modern = lastFrame || configured || !strcmp(argv[3], "metal4");
         if (lastFrame) {
             static const MFXSwitchProviderAPI api = {
                 .structSize = sizeof(api), .abiVersion = MFXSWITCH_PROVIDER_ABI, .interpolation = &testInterpolation
@@ -110,6 +111,7 @@ int main(int argc, char **argv) {
         auto q4 = [device newMTL4CommandQueue];
         auto event = [device newSharedEvent];
         uint64_t token = 0;
+        auto feedback = dispatch_semaphore_create(0);
         id<MTLFXTemporalScaler> pluginScaler = nil;
         auto draw = [&] {
             if (pluginScaler) {
@@ -127,7 +129,17 @@ int main(int argc, char **argv) {
                 [(id<MTL4FXFrameInterpolator>)fg encodeToCommandBuffer:cb];
                 [cb endCommandBuffer];
                 id<MTL4CommandBuffer> buffers[] = {cb};
-                [q4 commit:buffers count:1];
+                if (configured) {
+                    auto options = [MTL4CommitOptions new];
+                    [options addFeedbackHandler:^(id<MTL4CommitFeedback> result) {
+                        assert(!result.error);
+                        dispatch_semaphore_signal(feedback);
+                    }];
+                    [q4 commit:buffers count:1 options:options];
+                    assert(dispatch_semaphore_wait(feedback, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+                } else {
+                    [q4 commit:buffers count:1];
+                }
                 [q4 signalEvent:event value:++token];
                 if (![event waitUntilSignaledValue:token timeoutMS:20000]) {
                     fprintf(stderr, "Metal 4 timed out on frame %llu\n", token);
@@ -218,7 +230,7 @@ int main(int argc, char **argv) {
             waitFor(mode);
         };
         auto cache = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/" FSR4_ACTIVITY_PATH];
-        auto check = [&](unsigned source) {
+        auto check = [&](unsigned source) -> uint64_t {
             assert(!fg.shouldResetHistory);
             for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:cache error:nil]) {
                 if (![name hasPrefix:[NSString stringWithFormat:@"%d-", getpid()]]) continue;
@@ -228,13 +240,24 @@ int main(int argc, char **argv) {
                 if (pluginScaler) assert(fields[0] && !fields[3] && fields[9] >= 1000);
                 if (fields[8] != source) fprintf(stderr,"expected %u, got %llu\n", source, fields[8]);
                 assert(fields[6] && fields[8] == source);
-                return;
+                return fields[7];
             }
             assert(false);
         };
         // The fixture requests ANR before launch, with no runtime installed.
         assert(interp->multiplier() == 1);
         draw(); check(1);
+        // A rolling window needs half a second of frames and a later publish.
+        uint64_t cost = 0;
+        for (int i = 0; i < 100 && !cost; ++i) {
+            @autoreleasepool {
+                usleep(16000);
+                draw();
+                cost = check(1);
+            }
+        }
+        printf("Native MetalFX FG (%s): %.3f ms\n", argv[3], cost / 1e6);
+        assert(cost && cost < 1000000000);
         if (argc == 4) {
             puts("MetalFX activity without ANR passed");
             return 0;
@@ -242,8 +265,8 @@ int main(int argc, char **argv) {
         auto current = [support stringByAppendingPathComponent:@"ANR/current"];
         assert(symlink(argv[4], current.fileSystemRepresentation) == 0);
         waitFor(fsr4_fg::Mode::ANR);
-        draw(); check(0);
-        draw(); check(2);
+        draw(); assert(check(0) == 0);
+        draw(); assert(check(2) == 0);
         change(fsr4_fg::Mode::ANR3x);
         auto layer = [CountingLayer layer];
         layer.device = device;
@@ -271,10 +294,10 @@ int main(int argc, char **argv) {
         present([layer nextDrawable]);
         assert(layer.requests == 3);
         change(fsr4_fg::Mode::MetalFX);
-        draw(); check(1);
+        draw(); assert(check(1) == 0);
         change(fsr4_fg::Mode::ANR);
-        draw(); check(0);
-        draw(); check(2);
+        draw(); assert(check(0) == 0);
+        draw(); assert(check(2) == 0);
         assert(unlink(current.fileSystemRepresentation) == 0);
         waitFor(fsr4_fg::Mode::MetalFX);
         draw(); check(1);

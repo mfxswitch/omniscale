@@ -1,4 +1,5 @@
 """Exercise the Swift importer in isolation. No ANR data is checked in."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -23,18 +24,37 @@ class LauncherImport(unittest.TestCase):
         main.write_text("""
 import Foundation
 do {
-    try ANRRuntime.install(from: URL(fileURLWithPath: CommandLine.arguments[1]),
-                           into: URL(fileURLWithPath: CommandLine.arguments[2]))
+    let urls = CommandLine.arguments.dropFirst().map { URL(fileURLWithPath: $0) }
+    if urls.count == 3 {
+        try ANRRuntime.install(from: urls[0], into: urls[1], converter: urls[2])
+    } else {
+        try ANRRuntime.install(from: urls[0], into: urls[1])
+    }
 } catch { print(error); exit(1) }
 """)
         subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-module-cache-path",
                         cls.root / "cache", ROOT / "tools/installer/Sources/ANRRuntime.swift",
                         main, "-o", cls.binary], check=True)
 
-    def run_import(self, source, destination, expected):
-        result = subprocess.run([self.binary, source, destination], env={"PATH": ""},
+    def run_import(self, source, destination, expected, *extra):
+        result = subprocess.run([self.binary, source, destination, *extra], env={"PATH": ""},
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
+    @unittest.skipUnless(os.getenv("ANR_ADDON") and os.getenv("ANR_CONVERTER"),
+                         "requires V.B20 add-on, bundled helper and Metal device")
+    def test_direct_import(self):
+        destination = self.root / "converted"
+        converter = Path(os.environ["ANR_CONVERTER"]).resolve()
+        self.run_import(os.environ["ANR_ADDON"], destination, 0, converter)
+        current = (destination / "current").resolve(strict=True)
+        manifest = json.loads((current / "manifest.json").read_text())
+        self.assertEqual(manifest["metallib"], "kernels.msl.json")
+        self.assertEqual(set(manifest["encodings"]), {"pq10", "srgb8", "scrgb16"})
+        invalid = self.root / "damaged.zip"
+        invalid.write_bytes(b"invalid")
+        self.run_import(invalid, destination, 1, converter)
+        self.assertEqual((destination / "current").resolve(strict=True), current)
 
     def test_reject_unprepared(self):
         source = self.root / "raw"

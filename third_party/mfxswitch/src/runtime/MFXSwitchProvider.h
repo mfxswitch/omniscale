@@ -74,6 +74,11 @@ typedef struct MFXSwitchInterpolationAPI {
     const MFXSwitchPresentation * _Nullable presentation; // optional for 2x
     // Optional activity notification when the manager selects native MetalFX.
     void (* _Nullable observeSystem)(void);
+    // Optional replacement for observeSystem. Call original synchronously once
+    // with the borrowed context and the (optionally instrumented) command buffer.
+    // The runtime still owns reset handling and all submission decisions.
+    void (* _Nullable observeSystemEncode)(const MFXSwitchInterpolationFrame *frame,
+                                          void (*original)(void *context, void *commandBuffer), void *context);
 } MFXSwitchInterpolationAPI;
 
 // Combined denoising and upscaling. All objects are borrowed for this call.

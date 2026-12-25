@@ -122,13 +122,15 @@
 "ANR 3× (Experimental)" = "ANR 3× (экспериментально)";
 "Set Up ANR…" = "Настроить ANR…";
 "ANR Frame Generation" = "Генерация кадров ANR";
-"ANR replaces MetalFX frame interpolation. Enable frame generation in the game. For DLSS Frame Generation, the compatibility tool must use MetalFX." = "ANR заменяет интерполяцию кадров MetalFX. Включите генерацию кадров в игре. Для DLSS Frame Generation средство совместимости должно использовать MetalFX.";
+"In the game’s graphics settings, enable **MetalFX Frame Generation** for Mac games or **DLSS Frame Generation** for Windows games." = "В настройках графики игры включите **MetalFX Frame Generation** для игр на Mac или **DLSS Frame Generation** для игр на Windows.";
 "Importing ANR…" = "Импорт ANR…";
 "ANR is ready. Choose 2× or 3× under Frame Generation." = "ANR готов. Выберите 2× или 3× в меню генерации кадров.";
-"Import Runtime Folder…" = "Импортировать папку среды…";
-"Select the **anr_runtime_v20** folder created by the build script. It should contain manifest.json, Metal libraries and model files." = "Выберите созданную скриптом сборки папку **anr_runtime_v20** с файлом manifest.json, библиотеками Metal и файлами модели.";
-"View build instructions" = "Инструкции по сборке";
-"Choose the built ANR V.B20 folder containing manifest.json." = "Выберите папку сборки ANR V.B20 с файлом manifest.json.";
+"Import ANR…" = "Импортировать ANR…";
+"Download ANR FG-V.B20 (ZIP)" = "Скачать ANR FG-V.B20 (ZIP)";
+"Choose **Import ANR…** and select the downloaded ZIP or its extracted folder. OmniScale handles the conversion." = "Нажмите **Импортировать ANR…** и выберите скачанный ZIP-архив или папку с распакованными файлами. OmniScale автоматически преобразует файлы.";
+"Choose the V.B20 add-on ZIP, extracted folder or built runtime folder." = "Выберите ZIP-архив дополнения V.B20, распакованную папку или папку готовой среды.";
+"Conversion failed. Choose the complete anr-fg-V.B20-addon.zip or its extracted folder." = "Ошибка преобразования. Выберите полный архив anr-fg-V.B20-addon.zip или папку с распакованным архивом.";
+"Metal could not compile the ANR shaders. The previous runtime is unchanged." = "Metal не удалось скомпилировать шейдеры ANR. Прежняя среда не изменена.";
 "Another file occupies the ANR installation path. No files were replaced." = "Путь для установки ANR занят другим файлом. Файлы не заменены.";
 "Choose the complete anr_runtime_v20 output folder. The runtime is missing, damaged or incompatible." = "Выберите папку anr_runtime_v20 со всеми файлами сборки. Среда отсутствует, повреждена или несовместима.";
 "Steam Launch Options…" = "Параметры запуска Steam…";
@@ -234,8 +236,8 @@
 "All Weights" = "Все веса";
 "Used by Installed Plugins" = "Используемые установленными плагинами";
 "No verified weights to export." = "Нет проверенных весов для экспорта.";
-"Drop DLLs, weight files, or weight sets to import" = "Перетащите DLL, файлы или наборы весов для импорта";
-"Choose DLLs, weight files, or ZIP weight sets. Matching weights are shared with all accounts." = "Выберите DLL, файлы весов или наборы весов в ZIP-архивах. Подходящие веса станут доступны всем пользователям.";
+"Drop files or weight sets to import" = "Перетащите файлы или наборы весов для импорта";
+"Choose source files, individual weights, or ZIP weight sets. Matching weights are shared with all accounts." = "Выберите исходные файлы, отдельные веса или наборы весов в ZIP-архивах. Подходящие веса станут доступны всем пользователям.";
 "Save a personal backup. Some weights may have redistribution restrictions." = "Сохраните личную резервную копию. Распространение некоторых весов может быть ограничено.";
 "Weights imported." = "Веса импортированы.";
 "Weight set exported." = "Набор весов экспортирован.";
@@ -330,7 +332,7 @@
 "Replace upscaler plugin?" = "Заменить плагин масштабирования?";
 "Replace" = "Заменить";
 "This will replace %@ v%@ with %@ v%@.\n\n%@\n%@\n\nOmniScale will clear quarantine on the installed plugin so it can run code in games for all accounts. Install only if you trust the source." = "Вместо %@ v%@ будет установлен %@ v%@.\n\n%@\n%@\n\nOmniScale снимет установленный плагин с карантина, чтобы он мог выполнять код в играх всех пользователей. Устанавливайте его, только если доверяете источнику.";
-"Couldn’t read the selected DLL. Check file access and make sure the download is complete." = "Не удалось прочитать выбранную DLL. Проверьте права доступа к файлу и убедитесь, что загрузка завершена.";
+"Couldn’t read the selected file. Check file access and make sure the download is complete." = "Не удалось прочитать выбранный файл. Проверьте права доступа к файлу и убедитесь, что загрузка завершена.";
 "No installed plugin declares DLL weights. Install the upscaler plugin first." = "Ни один из установленных плагинов не запрашивает веса из DLL. Сначала установите плагин масштабирования.";
 "%@ %@" = "%@ %@";
 "Edit" = "Правка";
@@ -356,3 +358,6 @@
 "Stop Capture" = "Остановить запись";
 "This game’s input format or Metal command buffer is unsupported." = "Формат входных данных или командный буфер Metal этой игры не поддерживается.";
 "Waiting for upscaler inputs…" = "Ожидание входных данных…";
+
+"Needed file" = "Необходимый файл";
+"Known compatible files" = "Известные совместимые файлы";

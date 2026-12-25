@@ -79,12 +79,14 @@ ABI_FIELD(MFXSwitchPresentation, onPresent, 8, int (*)(void *, void **, double *
 ABI_FIELD(MFXSwitchPresentation, releaseTicket, 16, void (*)(uint64_t, int));
 ABI_FIELD(MFXSwitchPresentation, reportStall, 24, void (*)(void *, double));
 
-ABI_RECORD(MFXSwitchInterpolationAPI, 48, multiplier, encode, releaseState, presentation, observeSystem);
+ABI_RECORD(MFXSwitchInterpolationAPI, 56, multiplier, encode, releaseState, presentation, observeSystem, observeSystemEncode);
 ABI_FIELD(MFXSwitchInterpolationAPI, multiplier, 8, uint32_t (*)(void));
 ABI_FIELD(MFXSwitchInterpolationAPI, encode, 16, MFXSwitchInterpolationResult (*)(const MFXSwitchInterpolationFrame *, void **));
 ABI_FIELD(MFXSwitchInterpolationAPI, releaseState, 24, void (*)(void *));
 ABI_FIELD(MFXSwitchInterpolationAPI, presentation, 32, const MFXSwitchPresentation *);
 ABI_FIELD(MFXSwitchInterpolationAPI, observeSystem, 40, void (*)(void));
+ABI_FIELD(MFXSwitchInterpolationAPI, observeSystemEncode, 48,
+          void (*)(const MFXSwitchInterpolationFrame *, void (*)(void *, void *), void *));
 
 ABI_RECORD(MFXSwitchDenoisingAPI, 24, encode, releaseState);
 ABI_FIELD(MFXSwitchDenoisingAPI, encode, 8, bool (*)(const MFXSwitchDenoisedFrame *, void **));

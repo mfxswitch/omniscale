@@ -51,6 +51,7 @@ check_fg() {
 }
 check_fg last-frame
 check_fg disabled
+check_fg metal4-options
 if [[ -n "${2:-}" ]]; then
     runtime="$(cd "$2" && pwd -P)"
     check_fg classic "$runtime"

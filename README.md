@@ -49,7 +49,7 @@ OmniScale’s nxnative integration currently supports Mac builds only.
 
 - **Monitor upscaling.** See whether OmniScale has loaded into the game and whether upscaling is active. Compare input and output resolution, FPS and the GPU time spent upscaling each frame.
 
-- **Try experimental frame generation.** [ANR](tools/anr/README.md) offers 2× and 3× modes in games that use MetalFX frame interpolation. It requires a separate build.
+- **Try experimental frame generation.** [ANR](tools/anr/README.md) offers 2× and 3× modes in games that use MetalFX frame interpolation. Import the FG-V.B20 add-on ZIP directly in **Frame Generation → ANR**.
 
 ## For developers
 

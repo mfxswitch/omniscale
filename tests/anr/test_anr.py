@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -126,22 +127,30 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
             Path(command[-1]).write_bytes(b"compiled fixture")
             return prepare.subprocess.CompletedProcess(command, 0)
 
-        for oracle in (False, True):
-            with self.subTest(oracle=oracle), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+        for oracle, source_only in ((False, False), (True, False), (False, True)):
+            with self.subTest(oracle=oracle, source_only=source_only), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                 root = Path(directory)
                 stack.enter_context(patch.object(prepare.shutil, "which", return_value="spirv-cross"))
                 stack.enter_context(patch.object(prepare, "resolve_v20_dlssg_root", return_value=root))
                 stack.enter_context(patch.object(prepare, "read_pack", side_effect=read_pack))
-                stack.enter_context(patch.object(prepare, "metal_tools", return_value=("metal", "metallib")))
+                offline = stack.enter_context(patch.object(prepare, "metal_tools", return_value=("metal", "metallib")))
+                (root / "k0.air").write_text("fixture")
                 translation = stack.enter_context(patch.object(prepare, "translate_spv_kernel",
                                                                return_value=(root / "k0.air", {"entry": "k0"}, {})))
                 run = stack.enter_context(patch.object(prepare.subprocess, "run", side_effect=compile_shader))
                 output = root / "runtime"
-                prepare.prepare_v20(root, output, unoptimized=oracle)
+                prepare.prepare_v20(root, output, unoptimized=oracle, source_only=source_only)
                 result = json.loads((output / "manifest.json").read_text())
                 self.assertEqual(result["oracle"], oracle)
                 self.assertEqual(translation.call_args.kwargs["unoptimized"], oracle)
                 self.assertEqual("metallib_mpp" in result, not oracle)
+                if source_only:
+                    offline.assert_not_called()
+                    run.assert_not_called()
+                    self.assertEqual(result["metallib_mpp"], "kernels_mpp.msl.json")
+                    self.assertEqual(json.loads((output / "kernels.msl.json").read_text()),
+                                     {"k0": {"source": "fixture", "strict": False}})
+                    continue
                 commands = [call.args[0] for call in run.call_args_list if call.args[0][0] == "metal"]
                 if oracle:
                     self.assertFalse(commands)
@@ -235,18 +244,33 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
         with patch.dict(stage, groups=[3, 5, 3]):
             self.assertFalse(prepare.supports_fuse_mpp(programs, fields))
 
+    def test_addon_reads_only_expected_packs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "addon.zip"
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr("Apex Neural Rendering FG/dlssg/kernels/pack.nrx", b"fixture")
+                archive.writestr("../ignored.exe", b"discard")
+                archive.writestr("Apex Neural Rendering FG/dlssg/script.py", b"discard")
+            dlssg = prepare.resolve_v20_dlssg_root(source, root)
+            self.assertEqual([p.relative_to(dlssg).as_posix() for p in dlssg.rglob("*") if p.is_file()],
+                             ["kernels/pack.nrx"])
+
     def pack(self, members):
         try:
-            import zstandard
+            from compression.zstd import compress
         except ImportError:
-            self.skipTest("optional zstandard not installed")
+            try:
+                from zstandard import compress
+            except ImportError:
+                self.skipTest("optional zstandard not installed")
         payload = b"".join(data for _, data in members)
         directory = struct.pack("<I", len(members))
         offset = 0
         for name, data in members:
             directory += struct.pack("<I", len(name)) + name + struct.pack("<QQ", offset, len(data))
             offset += len(data)
-        compressed = zstandard.ZstdCompressor().compress(directory + payload)
+        compressed = compress(directory + payload)
         wrapper = b"NRX1" + struct.pack("<IQ", 2, 17) + compressed
         # XOR stream is symmetric; re-use only the independently reconstructed
         # public mask primitive, not the archive parser under test.
@@ -325,7 +349,9 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
         with tempfile.TemporaryDirectory() as tmp:
             resources = Path(tmp) / "Resources"
             resources.mkdir()
-            manager.package_anr(resources)
+            with patch.object(manager.build_anr, "package") as converter:
+                manager.package_anr(resources)
+                converter.assert_called_once_with(resources.parent)
             self.assertEqual(list(resources.iterdir()), [resources / "ANR-README.txt"])
             self.assertEqual(package.prebuilt_files(resources), {
                 "dlopen_test": resources / "CrossOver/dlopen_test",

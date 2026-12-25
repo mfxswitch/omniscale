@@ -7,7 +7,6 @@ import SwiftUI
 struct OmniScaleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
-    @State private var showANRSetup = false
     @State private var model = InstallerModel()
     @State private var plugin = NotProtonController(library: NativeLibrary())
     @State private var confirmUninstall = false
@@ -20,7 +19,7 @@ struct OmniScaleApp: App {
             model.activity != nil || plugin.busy || plugin.library.upscalers.writing
         }
         Window(AppInstallation.appName, id: "main") {
-            ContentView(model: model, activity: delegate.activity, appUpdates: delegate.appUpdates, overrides: overrides, showANRSetup: $showANRSetup, plugin: plugin)
+            ContentView(model: model, activity: delegate.activity, appUpdates: delegate.appUpdates, overrides: overrides, plugin: plugin)
                 .onChange(of: delegate.activity.hosts.map(\.session), initial: true) {
                     plugin.library.refreshConfirmations()
                 }
@@ -85,12 +84,6 @@ struct OmniScaleApp: App {
                         NSWorkspace.shared.open(InputCapture.folder)
                     } catch { NSApp.presentError(error) }
                 }
-                Divider()
-                Button("Set Up ANR…") {
-                    delegate.openLauncher?(id: "main")
-                    showANRSetup = true
-                }
-                .disabled(showANRSetup || model.busy)
             }
             CommandMenu("Integrations") {
                 Button("Copy Steam Launch Option") { plugin.library.copySteamOption() }

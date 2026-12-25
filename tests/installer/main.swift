@@ -1036,6 +1036,13 @@ do {
     check(host(21_000_000_000).indicator == .recent && host(21_000_000_000).frameGeneration?.age == 1,
           "FG pauses after one second")
     check(host(80_000_000_000).frameGeneration == nil, "expire FG readings after a minute")
+    fg.2 = 1
+    precondition(pwrite(fd, &fg, 24, 48) == 24)
+    check(host(20_000_000_001).frameGeneration?.message.contains("MetalFX · 2.50 ms") == true,
+          "native MetalFX reports its own GPU cost")
+    fg.1 = 0
+    precondition(pwrite(fd, &fg, 24, 48) == 24)
+    check(host(20_000_000_001).frameGeneration?.message.contains(" ms") == false, "hide unavailable timing")
     fg.2 = 4
     precondition(pwrite(fd, &fg, 24, 48) == 24)
     check(host(20_000_000_001).frameGeneration?.message.contains("MetalFX fallback") == true, "show real fallback")
