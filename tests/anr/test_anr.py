@@ -447,7 +447,11 @@ kernel void k(constant spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
             with patch.object(manager.build_anr, "package") as converter:
                 manager.package_anr(resources)
                 converter.assert_called_once_with(resources.parent)
-            self.assertEqual(list(resources.iterdir()), [resources / "ANR-README.txt"])
+            # The plugin template is our own code. The model arrives with the user's import.
+            files = {str(p.relative_to(resources)) for p in resources.rglob("*") if p.is_file()}
+            self.assertEqual(files, {"ANR-README.txt", "ANRPlugin/Contents/MacOS/Generator",
+                                     "ANRPlugin/Contents/Resources/anr_helpers.metal",
+                                     "ANRPlugin/Contents/Resources/manifest.json"})
             self.assertEqual(package.prebuilt_files(resources), {
                 "dlopen_test": resources / "CrossOver/dlopen_test",
                 "libMFXSwitchRuntimeOptIn.dylib": resources.parent / "Frameworks/libMFXSwitchRuntime.dylib",

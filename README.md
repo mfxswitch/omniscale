@@ -51,6 +51,8 @@ OmniScale’s nxnative integration currently supports Mac builds only.
 
 - **Try experimental frame generation.** [ANR](tools/anr/README.md) offers 2× and 3× modes in games that use MetalFX frame interpolation. Import the FG-V.B20 add-on ZIP directly in **Frame Generation → ANR**.
 
+[Experimental frame generator plugins](docs/FRAME_GENERATOR_PLUGINS.md) support local 2× generators in games that already use MetalFX interpolation.
+
 ## For developers
 
 OmniScale is built on [MFXSwitch](https://github.com/mfxswitch/mfxswitch), a standard that promotes interoperability between upscalers, frame generators, games, recompilations, launchers and system-wide managers like OmniScale. See the [architecture diagrams](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_ARCHITECTURE.md) to compare integration options.

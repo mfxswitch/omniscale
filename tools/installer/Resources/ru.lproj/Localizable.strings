@@ -361,3 +361,11 @@
 
 "Needed file" = "Необходимый файл";
 "Known compatible files" = "Известные совместимые файлы";
+
+"Choose a frame generator (.mfxplugin)" = "Выберите генератор кадров (.mfxplugin)";
+"Experimental plugin" = "Экспериментальный плагин";
+"Frame generator plugin" = "Плагин генерации кадров";
+"Install Frame Generator…" = "Установить генератор кадров…";
+"Install this frame generator?" = "Установить этот генератор кадров?";
+"Remove plugin" = "Удалить плагин";
+"This plugin runs native code inside games. Its publisher has not been verified. Only install plugins you trust." = "Плагин выполняет нативный код в играх. Издатель не проверен. Устанавливайте только плагины, которым доверяете.";

@@ -19,10 +19,10 @@ mkdir -p "$registry/providers" "$home/Library/Application Support/$channel_root"
 other=fsr4-native-macos-local
 if [[ $channel_root == "$other" ]]; then other=fsr4-native-macos; fi
 foreign="$home/Library/Application Support/$other"
-mkdir -p "$foreign/dist/crossover" "$foreign/ANR/current"
+mkdir -p "$foreign/dist/crossover" "$foreign/FrameGenerators/anr"
 printf 'system' > "$foreign/override-mode"
 printf 'mode=anr3x\n' > "$foreign/dist/crossover/fg-settings.conf"
-printf '{}' > "$foreign/ANR/current/manifest.json"
+printf '{}' > "$foreign/FrameGenerators/anr/manifest.json"
 frameworks="$app/Contents/Frameworks"
 for choice in default full; do
     provider="$app/Contents/Resources/MFXSwitch"
@@ -40,7 +40,7 @@ for choice in default full; do
 done
 
 support="$home/Library/Application Support/$channel_root"
-mkdir -p "$support/ANR" "$support/dist/crossover"
+mkdir -p "$support/dist/crossover"
 clang++ $channel_flag -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm "$home/discovery.o" \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -framework QuartzCore -o "$home/interpolation"
@@ -54,8 +54,13 @@ check_fg disabled
 check_fg metal4-options
 if [[ -n "${2:-}" ]]; then
     runtime="$(cd "$2" && pwd -P)"
-    check_fg classic "$runtime"
-    check_fg metal4 "$runtime"
+    store="$support/FrameGenerators"
+    xcrun swiftc -swift-version 6 tools/installer/Sources/{ANRRuntime,ANRPlugin,FrameGeneratorPlugin}.swift \
+        tests/provider/anr_plugin.swift -o "$home/assemble"
+    key=$("$home/assemble" "$runtime" "$app/Contents/Resources/ANRPlugin" "$store")
+    unlink "$store/anr"
+    check_fg classic "$key"
+    check_fg metal4 "$key"
 fi
 test ! -e "$home/Library/Caches/$other/activity-v1"
 test "$(cat "$foreign/override-mode")" = system

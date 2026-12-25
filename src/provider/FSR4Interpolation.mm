@@ -4,36 +4,57 @@
 #import <objc/runtime.h>
 #include "../../third_party/mfxswitch/src/runtime/MFXSwitchProvider.h"
 #include "../common/fsr4_fg_settings.h"
-#include "../anr/anr_live.h"
-#include "../../hook/anr_frame.h"
 #include "../../hook/fsr4_channels.h"
+#include <algorithm>
 #include <atomic>
 #include <mutex>
+#include "FrameGeneratorPlugin.h"
 
 extern "C" id fsr4_fg_monitor(void);
 extern "C" id fsr4_fg_begin(id, id, id, bool);
 extern "C" void fsr4_fg_end(id, id, id, unsigned);
-extern "C" int fsr4_anr_is_3x_active(void);
 extern "C" void fsr4_provider_native_fg(void);
 
-namespace fsr4_live_bridge {
-const char *anrRuntime = nullptr;
-}
-
 namespace {
-std::atomic<int> mode{0};
 std::mutex transition;
 dispatch_source_t timer;
+std::atomic<const MFXSwitchFrameGenerator *> generator{nullptr};
+std::atomic<uint32_t> factor{1};
+// Set once the loaded ANR build supports 3x. Its image stays mapped.
+std::atomic<const MFXSwitchInterpolationAPI *> anr{nullptr};
+bool anrSelected = false;
+fsr4_fg::Generator anrImage;
+std::string selection;
 
-void refresh(const std::string &path, const std::string &manifest) {
+// Runs at startup, then only on the timer.
+void refresh(const std::string &path, const std::string &link) {
     auto saved = fsr4_fg::read_settings(path);
-    // Keep the requested mode on disk. Only activate ANR while its import is readable.
-    int next = saved.valid && saved.mode != fsr4_fg::Mode::MetalFX && !access(manifest.c_str(), R_OK)
-        ? int(saved.mode) : 0;
-    if (next == mode.load()) return;
+    const bool wantsANR = saved.valid && saved.mode != fsr4_fg::Mode::MetalFX;
+    // Keep the requested mode on disk. ANR activates once its plugin is assembled.
+    const auto key = wantsANR ? fsr4_fg::anr_key(link) : saved.valid ? saved.generator : std::string{};
+    const uint32_t wanted = key.empty() ? 1 : wantsANR ? uint32_t(fsr4_fg::multiplier(saved.mode)) : 2;
+    const auto next = key + ":" + std::to_string(wanted) + (wantsANR ? ":anr" : "");
+    if (next == selection) return;
+    // Loading can call arbitrary initializers. Never hold transition across dlopen.
+    NSString *root = [NSHomeDirectory() stringByAppendingPathComponent:@FSR4_SUPPORT_PATH];
+    fsr4_fg::Generator image;
+    if (wantsANR && !key.empty()) {
+        // Presentation tickets belong to one image. A running game keeps the
+        // build it loaded, and the next launch uses a new import.
+        if (!anrImage.api) anrImage = fsr4_fg::load_generator(root, key, true);
+        image = anrImage;
+    } else if (!key.empty()) {
+        image = fsr4_fg::load_generator(root, key);
+    }
     std::lock_guard guard(transition);
-    fsr4_anr_mode_changed(next);
-    mode.store(next);
+    selection = next;
+    const auto record = image.select ? image.select(OMNISCALE_ANR_VERSION, wanted) : nullptr;
+    if (!image.select && anrImage.select) anrImage.select(OMNISCALE_ANR_VERSION, 1);
+    if (record) anr.store(record);
+    anrSelected = image.api && wantsANR;
+    generator.store(image.api);
+    // Without a matching private interface, ANR is an ordinary 2x generator.
+    factor.store(!image.api ? 1 : record && record->presentation ? wanted : 2);
 }
 
 // Keep native timing independent from ANR history. A new ANR stream
@@ -55,34 +76,55 @@ void observeSystemEncode(const MFXSwitchInterpolationFrame *frame,
 
 struct Stream {
     id device;
-    void *owner;
     id monitor;
-    ~Stream() { fsr4_anr_release_owner((__bridge void *)device, owner); }
+    const MFXSwitchFrameGenerator *plugin;
+    void *pluginState = nullptr;
+    ~Stream() { if (pluginState) plugin->releaseState(pluginState); }
 };
 
 MFXSwitchInterpolationResult encode(const MFXSwitchInterpolationFrame *frame, void **state) {
     if (!frame || frame->structSize < MFXSWITCH_FIELD_END(MFXSwitchInterpolationFrame, extraPresentation) || !state || !frame->device ||
         !frame->interpolator || !frame->commandBuffer) return MFXSwitchUseSystem;
     std::lock_guard guard(transition);
+    auto plugin = generator.load();
+    if (*state && static_cast<Stream *>(*state)->plugin != plugin) {
+        delete static_cast<Stream *>(*state);
+        *state = nullptr;
+    }
     // A manager change between the runtime query and encode must never submit
     // a third frame without the presentation hooks installed.
-    if (!mode.load() || (mode.load() == 2 && !frame->extraPresentation)) return MFXSwitchUseSystem;
+    if (!plugin || (factor.load() == 3 && !frame->extraPresentation)) return MFXSwitchUseSystem;
     if (!*state) {
         objc_setAssociatedObject((__bridge id)frame->interpolator, &nativeMonitorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        *state = new Stream{(__bridge id)frame->device, frame->interpolator, fsr4_fg_monitor()};
+        *state = new Stream{(__bridge id)frame->device, fsr4_fg_monitor(), plugin};
     }
     auto stream = static_cast<Stream *>(*state);
     id command = (__bridge id)frame->commandBuffer;
     id sampled = fsr4_fg_begin(stream->monitor, command, stream->device, frame->metal4);
-    int result = encodeInterpolation((__bridge id)frame->interpolator, sampled, frame->distortion, frame->reset);
-    unsigned source = result == 1 ? (fsr4_anr_is_3x_active() ? 3 : 2) : result == 2 ? 0 : 4;
+    MFXSwitchInterpolationFrame input{};
+    memcpy(&input, frame, std::min<size_t>(frame->structSize, sizeof(input)));
+    input.structSize = sizeof(input);
+    input.reset |= !stream->pluginState;
+    input.commandBuffer = (__bridge void *)sampled;
+    auto result = plugin->encode(&input, &stream->pluginState);
+    const auto record = anrSelected ? anr.load() : nullptr;
+    unsigned source = result == MFXSwitchPriming ? 0 : result != MFXSwitchGenerated ? 4 :
+        !anrSelected ? 5 : record && record->multiplier() == 3 ? 3 : 2;
     fsr4_fg_end(stream->monitor, command, sampled, source);
-    return result == 1 ? MFXSwitchGenerated : result == 2 ? MFXSwitchPriming : MFXSwitchUseSystem;
-}
+    return result;
 }
 
-int fsr4_anr_selected_mode() { return mode.load(); }
-int fsr4_anr_multiplier() { return fsr4_fg::multiplier(fsr4_fg::Mode(mode.load())); }
+// Forward to the image that issued the ticket, even after a mode change.
+const MFXSwitchPresentation presentation = {
+    sizeof(presentation),
+    [](void *device, void **texture, double *step, uint64_t *ticket) {
+        auto record = anr.load();
+        return record ? record->presentation->onPresent(device, texture, step, ticket) : 0;
+    },
+    [](uint64_t ticket, int presented) { if (auto record = anr.load()) record->presentation->releaseTicket(ticket, presented); },
+    [](void *device, double seconds) { if (auto record = anr.load()) record->presentation->reportStall(device, seconds); }
+};
+}
 
 const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directory) {
     @autoreleasepool {
@@ -92,23 +134,17 @@ const MFXSwitchInterpolationAPI *fsr4_provider_interpolation(const char *directo
         if (![info isKindOfClass:NSDictionary.class] || ![info[@"overrides"] isKindOfClass:NSArray.class] ||
             ![info[@"overrides"] containsObject:@"frame-generation"]) return nullptr;
         NSString *support = [NSHomeDirectory() stringByAppendingPathComponent:@FSR4_SUPPORT_PATH];
-        static const std::string runtime = [support stringByAppendingPathComponent:@"ANR/current"].fileSystemRepresentation;
-        static const std::string anrManifest = runtime + "/manifest.json";
-        fsr4_live_bridge::anrRuntime = runtime.c_str();
+        static const std::string link = [support stringByAppendingPathComponent:@"FrameGenerators/" OMNISCALE_ANR_LINK].fileSystemRepresentation;
         static const auto path = fsr4_fg::settings_path(support.fileSystemRepresentation, nullptr);
-        refresh(path, anrManifest);
+        refresh(path, link);
         timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
                                        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
         dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC),
                                   500 * NSEC_PER_MSEC, 50 * NSEC_PER_MSEC);
-        dispatch_source_set_event_handler(timer, ^{ refresh(path, anrManifest); });
+        dispatch_source_set_event_handler(timer, ^{ @autoreleasepool { refresh(path, link); } });
         dispatch_resume(timer);
-        static const MFXSwitchPresentation presentation = {
-            sizeof(presentation),
-            fsr4_anr_on_present_event, fsr4_anr_release_extra_ticket, fsr4_anr_report_present_stall
-        };
         static const MFXSwitchInterpolationAPI api = {
-            sizeof(api), [] { return uint32_t(fsr4_anr_multiplier()); }, encode,
+            sizeof(api), [] { return factor.load(); }, encode,
             [](void *state) { delete static_cast<Stream *>(state); }, &presentation, fsr4_provider_native_fg, observeSystemEncode
         };
         return &api;

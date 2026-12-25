@@ -38,6 +38,7 @@ struct HookActivity: Identifiable, Equatable, Sendable {
             case 2: provider = "ANR 2×"
             case 3: provider = "ANR 3×"
             case 4: provider = String(localized: "System MetalFX fallback")
+            case 5: provider = String(localized: "Frame generator plugin")
             default: provider = "MetalFX"
             }
             var label = age == 0 ? String(localized: "Frame generation active") : String(localized: "Frame generation paused")
@@ -188,7 +189,7 @@ struct HookActivity: Identifiable, Equatable, Sendable {
         let now = now ?? clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
         let age = last != 0 && last <= now ? (now - last) / 1_000_000_000 : nil
         var fg: FrameGenerationActivity?
-        if (1...4).contains(fgSource), fgLast > 0, fgLast <= now, now - fgLast < 60_000_000_000 {
+        if (1...5).contains(fgSource), fgLast > 0, fgLast <= now, now - fgLast < 60_000_000_000 {
             fg = FrameGenerationActivity(age: (now - fgLast) / 1_000_000_000, source: fgSource, gpuNs: fgGpuNs)
         }
         var metrics: String?

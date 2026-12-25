@@ -1208,7 +1208,7 @@ do {
     try fm.removeItem(at: fsr.provider)
     try fm.createSymbolicLink(at: fsr.provider, withDestinationURL: anr)
     try fsr.registerOnInstall()
-    let marker = fsr.anrDirectory.appendingPathComponent("current/manifest.json")
+    let marker = fsr.anrDirectory.deletingLastPathComponent().appendingPathComponent("FrameGenerators/anr/Contents/Resources/runtime/manifest.json")
     for available in [true, false] {
         if available { write("{}", marker) } else { try fm.removeItem(at: marker) }
         try fsr.registerOnInstall()

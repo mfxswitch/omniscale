@@ -533,11 +533,26 @@ final class MFXSwitchController {
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
         refresh()
+        syncANR()
         #if !MFXSWITCH_TEST_EMPTY_WEIGHTS
         if FileManager.default.isWritableFile(atPath: provider.directory.appendingPathComponent("weights/sha256").path) {
             perform { try provider.installSharedWeights() }
         }
         #endif
+    }
+
+    /// Carry an import from an earlier version, or one built with an older
+    /// OmniScale, into a plugin with the current code.
+    private func syncANR() {
+        let runtime = provider.anrDirectory.appendingPathComponent("current")
+        guard !importingANR, FileManager.default.fileExists(atPath: runtime.path) else { return }
+        importingANR = true
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) { try ANRPlugin.assemble(from: runtime) }.value
+            } catch { failure = error.localizedDescription }
+            importingANR = false
+        }
     }
 
     func refresh() {

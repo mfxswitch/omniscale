@@ -1,0 +1,4 @@
+{
+  "schemaVersion": 1, "type": "frame-generator", "abi": 1,
+  "id": "org.omniscale.anr", "name": "ANR", "version": "FG-V.B20", "multiplier": 2
+}

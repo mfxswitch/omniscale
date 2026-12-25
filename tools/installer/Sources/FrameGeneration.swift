@@ -23,6 +23,8 @@ private enum FrameMode: String {
 
 struct FrameGenerationPicker: View {
     @State private var mode = FrameMode.metalfx
+    @State private var generators: [FrameGeneratorPlugin] = []
+    @State private var selected: FrameGeneratorPlugin?
     @State private var installed = false
     @State private var expanded = false
     @State private var hovered: FrameMode?
@@ -37,14 +39,17 @@ struct FrameGenerationPicker: View {
         installed = overrides.provider.hasANR
         let text = try? String(contentsOf: settings, encoding: .utf8)
         let value = text?.split(separator: "\n").first { $0.hasPrefix("mode=") }
+        generators = FrameGeneratorPlugin.inventory().filter { !$0.isANR }
+        selected = generators.first { value == "mode=" + $0.selector }
         mode = installed ? FrameMode(rawValue: String(value?.dropFirst(5) ?? "")) ?? .metalfx : .metalfx
     }
 
-    private func select(_ next: FrameMode) {
+    private func select(_ next: FrameMode, plugin: FrameGeneratorPlugin? = nil) {
         do {
             try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try "schema=fsr4.fg.settings.v1\nmode=\(next.rawValue)\n".write(to: settings, atomically: true, encoding: .utf8)
+            try "schema=fsr4.fg.settings.v1\nmode=\(plugin?.selector ?? next.rawValue)\n".write(to: settings, atomically: true, encoding: .utf8)
             mode = next
+            selected = plugin
             failure = nil
         } catch {
             failure = error.localizedDescription
@@ -52,10 +57,37 @@ struct FrameGenerationPicker: View {
         }
     }
 
+    private func installGenerator() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.message = String(localized: "Choose a frame generator (.mfxplugin)")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let item = try FrameGeneratorPlugin.inspect(url)
+            guard !item.isANR else { showSetup = true; return }
+            let alert = NSAlert()
+            alert.messageText = String(localized: "Install this frame generator?")
+            alert.informativeText = [item.manifest.name + " " + item.manifest.version, item.manifest.id,
+                "SHA-256 " + item.id,
+                String(localized: "This plugin runs native code inside games. Its publisher has not been verified. Only install plugins you trust.")
+            ].joined(separator: "\n\n")
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            alert.addButton(withTitle: String(localized: "Install"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            try item.install()
+            refresh()
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
     var body: some View {
         picker
             .disabled(busy)
             .onAppear { refresh() }
+            .onChange(of: importing) { refresh() }
             .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name(ProviderChannels.notifications + ".settingsChanged"))) { _ in
                 refresh()
             }
@@ -67,11 +99,12 @@ struct FrameGenerationPicker: View {
         VStack(alignment: .leading, spacing: 7) {
             SelectorHeading(title: Text("Frame Generation"), symbol: "square.stack.3d.forward.dottedline")
             Button { expanded.toggle() } label: {
-                SelectorValue(title: mode.title, detail: mode.detail)
+                SelectorValue(title: selected.map { Text(verbatim: $0.manifest.name + " 2×") } ?? mode.title,
+                              detail: selected == nil ? mode.detail : Text("Experimental plugin"))
             }
             .buttonStyle(.bordered)
             .accessibilityLabel("Frame Generation")
-            .accessibilityValue(mode.title)
+            .accessibilityValue(selected.map { Text(verbatim: $0.manifest.name) } ?? mode.title)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .popover(isPresented: $expanded, arrowEdge: .bottom) {
@@ -88,7 +121,7 @@ struct FrameGenerationPicker: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                                .opacity(mode == option ? 1 : 0).accessibilityHidden(true)
+                                .opacity(selected == nil && mode == option ? 1 : 0).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 opensSetup ? Text(verbatim: "ANR") : option.title
                                 (opensSetup ? Text("Set Up ANR…") : option.detail)
@@ -102,12 +135,39 @@ struct FrameGenerationPicker: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(mode == option ? .isSelected : [])
+                    .accessibilityAddTraits(selected == nil && mode == option ? .isSelected : [])
                     .onHover { inside in
                         if inside { hovered = option }
                         else if hovered == option { hovered = nil }
                     }
                 }
+                Divider()
+                ForEach(generators) { item in
+                    HStack {
+                        Button {
+                            expanded = false
+                            select(.metalfx, plugin: item)
+                        } label: {
+                            Label {
+                                Text(verbatim: item.manifest.name + " 2× · " + item.manifest.version)
+                            } icon: {
+                                Image(systemName: "checkmark").opacity(selected?.id == item.id ? 1 : 0)
+                            }
+                        }.buttonStyle(.plain)
+                        Spacer()
+                        Button {
+                            do {
+                                try FileManager.default.removeItem(at: item.url)
+                                if selected?.id == item.id { select(.metalfx) }
+                                refresh()
+                            } catch { NSAlert(error: error).runModal() }
+                        } label: { Image(systemName: "trash") }.help("Remove plugin")
+                    }.padding(6)
+                }
+                Button("Install Frame Generator…") {
+                    expanded = false
+                    installGenerator()
+                }.padding(6)
             }
             .frame(width: 254).padding(8)
             .onAppear { hovered = nil }
@@ -160,6 +220,7 @@ struct FrameGenerationPicker: View {
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try ANRRuntime.install(from: source, into: destination)
+                    try ANRPlugin.assemble(from: destination.appendingPathComponent("current"))
                 }.value
             } catch ANRRuntime.Failure.conversion {
                 failure = String(localized: "Conversion failed. Choose the complete anr-fg-V.B20-addon.zip or its extracted folder.")

@@ -162,7 +162,7 @@ def core(stage, out, build=ROOT / "build"):
     provider = stage / "MFXSwitchProvider"
     for name in ("Makefile", "Provider.m", "Check.m", "manifest.json", "README.md"):
         copy(ROOT / "sdk/ProviderTemplate" / name, provider / name)
-    for header in ("MFXSwitchRuntime.h", "MFXSwitchProvider.h", "MFXSwitchPlugin.h"):
+    for header in ("MFXSwitchRuntime.h", "MFXSwitchProvider.h", "MFXSwitchPlugin.h", "MFXSwitchFrameGenerator.h"):
         copy(sdk / "include" / header, provider / "include" / header)
     for header in ("bip39_english.inc", "mfxswitch_weights.h", "mfxswitch_registry.h"):
         copy(ROOT / "src/common" / header, provider / "include" / header)

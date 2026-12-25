@@ -79,7 +79,11 @@ final class MFXSwitch {
         runtime.deletingLastPathComponent().appendingPathComponent(runtime.lastPathComponent + "ANR")
     }
     var anrDirectory: URL { support.appendingPathComponent(ProviderChannels.root + "/ANR") }
-    var hasANR: Bool { fm.isReadableFile(atPath: anrDirectory.appendingPathComponent("current/manifest.json").path) }
+    // ANRPlugin.swift maintains this link to the build it assembled from the import.
+    var hasANR: Bool {
+        fm.isReadableFile(atPath: support.appendingPathComponent(ProviderChannels.root +
+            "/FrameGenerators/anr/Contents/Resources/runtime/manifest.json").path)
+    }
     var registration: Entry {
         guard !id.isEmpty else { return .blocked }
         let link = entry(provider, expected: runtime, anrProvider)

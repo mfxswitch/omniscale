@@ -32,7 +32,7 @@ inline std::string trim(std::string value) {
     if (begin == std::string::npos) return {};
     return value.substr(begin, value.find_last_not_of(" \t\r\n") - begin + 1);
 }
-struct Settings { bool exists = false, valid = false; Mode mode = Mode::MetalFX; };
+struct Settings { bool exists = false, valid = false; Mode mode = Mode::MetalFX; std::string generator; };
 inline Settings parse_settings(const std::string &text) {
     Settings result;
     result.exists = true;
@@ -49,7 +49,12 @@ inline Settings parse_settings(const std::string &text) {
         const auto key = trim(line.substr(0, eq));
         const auto value = trim(line.substr(eq + 1));
         if (key == "mode") {
-            if (found || !parse_mode(value, result.mode)) return result;
+            if (found) return result;
+            if (value.compare(0, 7, "plugin:") == 0) {
+                auto key = value.substr(7);
+                if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != std::string::npos) return result;
+                result.generator = key;
+            } else if (!parse_mode(value, result.mode)) return result;
             found = true;
         } else if (key != "schema" || value != "fsr4.fg.settings.v1") {
             return result;

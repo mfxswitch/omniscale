@@ -273,7 +273,6 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict, *, release
     archive = mfxsdk.static_framework(provider / "macOS", ios=False, provider_header=True)
     mfxsdk.copy(ROOT / "build/MFXSwitchRuntime/lib/libMFXSwitchRuntime.a", archive)
     (runtime / "iOS").rename(provider / "iOS")
-    shutil.copyfile(ROOT / "src/anr/anr_helpers.metal", provider / "anr_helpers.metal")
     (provider / "lib").mkdir()
     for name, source in REGISTERED_LIBRARIES.items():
         if not release and source == "MFXSwitchProvider":
@@ -297,6 +296,9 @@ def package_mfxswitch(resources: Path, runtime: Path, manifest: dict, *, release
 
 def package_anr(resources: Path):
     build_anr.package(resources.parent)
+    # Code only. The manager adds the model from the user's own ANR download.
+    run(["make", "anr-plugin"], cwd=ROOT)
+    shutil.copytree(ROOT / "build/ANRPlugin", resources / "ANRPlugin")
     shutil.copyfile(ROOT / "tools/anr/README.md", resources / "ANR-README.txt")
 
 

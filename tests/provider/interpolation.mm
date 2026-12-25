@@ -262,7 +262,8 @@ int main(int argc, char **argv) {
             puts("MetalFX activity without ANR passed");
             return 0;
         }
-        auto current = [support stringByAppendingPathComponent:@"ANR/current"];
+        // argv[4] names the build assembled in this home's plugin store.
+        auto current = [support stringByAppendingPathComponent:@"FrameGenerators/anr"];
         assert(symlink(argv[4], current.fileSystemRepresentation) == 0);
         waitFor(fsr4_fg::Mode::ANR);
         draw(); assert(check(0) == 0);

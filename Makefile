@@ -122,16 +122,16 @@ test-installer:
 MFX_PROVIDER := build/MFXSwitchProvider$(if $(filter 1,$(OMNISCALE_LOCAL)),Local)
 MFX_PROVIDER_SOURCES := src/provider/FSR4Provider.cpp src/provider/InputCapture.mm src/provider/FSR4Temporal.m \
     src/provider/FSR4Plugins.mm src/provider/PluginCatalog.mm \
-    src/provider/FSR4Interpolation.mm src/anr/anr_live.mm src/anr/anr_runtime.mm
+    src/provider/FSR4Interpolation.mm
 MFX_PROVIDER_FLAGS := $(if $(filter 1,$(OMNISCALE_LOCAL)),-DOMNISCALE_LOCAL) -O2 -fvisibility=hidden -DFSR4_MFXSWITCH_PROVIDER=1 $(SRC_INC) \
     -mmacosx-version-min=$(FSR4_MIN_MACOS) -arch arm64 -arch x86_64
 MFX_PROVIDER_LIB := $(MFX_PROVIDER)/libMFXSwitchProvider.dylib
 
-$(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
+$(MFX_PROVIDER_LIB): src/provider/FrameGeneratorPlugin.h src/provider/ANRPluginPrivate.h src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
     $(MFX_ROOT)/src/common/mfxswitch_weights.h $(MFX_ROOT)/src/common/bip39_english.inc $(MFX_ROOT)/src/common/mfxswitch_registry.h \
     $(MFX_PROVIDER_RUNTIME) $(MFX_ROOT)/src/runtime/ABI3Layout.h $(MFX_PROVIDER_SOURCES) $(MFX_RUNTIME_HEADERS) \
     hook/fsr4_temporal_input.h hook/fsr4_temporal_bridge.h hook/fsr4_temporal.h hook/fsr4_variants.h \
-    hook/fsr4_activity.h hook/fsr4_fg_metal4.h hook/fsr4_channels.h hook/anr_frame.h src/common/fsr4_fg_settings.h src/anr/anr_live.h src/anr/anr_runtime.h Makefile
+    hook/fsr4_activity.h hook/fsr4_fg_metal4.h hook/fsr4_channels.h src/common/fsr4_fg_settings.h Makefile
 	mkdir -p $(@D)
 	clang $(MFX_PROVIDER_FLAGS) -fobjc-arc -c src/provider/FSR4Temporal.m -o $(@D)/temporal.o
 	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \
@@ -140,7 +140,23 @@ $(MFX_PROVIDER_LIB): src/provider/PluginCatalog.h src/provider/FSR4Plugins.h \
 	codesign --force --sign - --timestamp=none $@
 	codesign --verify --strict --all-architectures $@
 
-.PHONY: mfxswitch-provider
+# ANR without its model. The manager assembles the plugin from the user's import.
+ANR_PLUGIN := build/ANRPlugin
+$(ANR_PLUGIN)/Contents/MacOS/Generator: src/anr/anr_plugin.mm src/anr/anr_live.mm src/anr/anr_runtime.mm src/anr/anr_live.h \
+    src/anr/anr_runtime.h src/anr/anr_plugin.json src/anr/anr_helpers.metal src/provider/ANRPluginPrivate.h \
+    hook/anr_frame.h src/common/fsr4_fg_settings.h $(MFX_RUNTIME_HEADERS) Makefile
+	rm -rf $(ANR_PLUGIN)
+	mkdir -p $(@D) $(ANR_PLUGIN)/Contents/Resources
+	cp src/anr/anr_plugin.json $(ANR_PLUGIN)/Contents/Resources/manifest.json
+	cp src/anr/anr_helpers.metal $(ANR_PLUGIN)/Contents/Resources/
+	$(CXX) $(MFX_PROVIDER_FLAGS) -std=c++17 -fvisibility-inlines-hidden -fobjc-arc -dynamiclib \
+	    $(filter %.mm,$^) $(FRAMEWORKS) -framework MetalFX -install_name @rpath/ANR -Wl,-exported_symbol,_mfxswitch_get_frame_generator \
+	    -Wl,-exported_symbol,_omniscale_anr_select -o $@
+	codesign --force --sign - --timestamp=none $@
+	codesign --verify --strict --all-architectures $@
+
+.PHONY: mfxswitch-provider anr-plugin
+anr-plugin: $(ANR_PLUGIN)/Contents/MacOS/Generator
 mfxswitch-provider: $(MFX_PROVIDER_LIB)
 
 .PHONY: mfxswitch-bundled
@@ -177,3 +193,8 @@ test-activity-timing:
 	build/tests/timing </dev/null
 	clang -fobjc-arc tests/installer/mfxswitch/timing_gpu.m $(FRAMEWORKS) -o build/tests/timing_gpu
 	build/tests/timing_gpu
+
+.PHONY: test-frame-generator
+FG_PLUGIN ?= ../fsr3-fg-mfxplugin/build/FSR31.mfxplugin
+test-frame-generator: mfxswitch-provider
+	bash tests/provider/frame_generator.sh "$(FG_PLUGIN)"
