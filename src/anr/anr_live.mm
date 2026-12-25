@@ -67,7 +67,7 @@ static_assert(sizeof(Convert) == 100, "ANR helper constants ABI");
 
 enum class Helper : unsigned {
     Import, ImportDM, Match, ConvertHudless, Fit, History, HistoryConvert,
-    Luma, Decide, Export, Extra, CutCopy, CutCopyExtra, Retire, Count
+    Luma, CachedLuma, Decide, Export, Extra, CutCopy, CutCopyExtra, Retire, Count
 };
 constexpr size_t kHelpers = static_cast<size_t>(Helper::Count);
 constexpr size_t kStatsOffset = 16;
@@ -109,7 +109,7 @@ struct View {
     float whiteNits = 80.f;
     float prevNear = 0.f, prevFar = 0.f;
     bool prevReversed = false;
-    bool sceneCut = true, uiHistoryValid = false;
+    bool sceneCut = true, uiHistoryValid = false, compactCut = false;
     uint32_t lumaParity = 0;
     bool nativeRenderDm = false;
     MTLPixelFormat outputFormat = MTLPixelFormatInvalid;
@@ -535,12 +535,15 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
         error = "ANR helpers: " + std::string(metalError.localizedDescription.UTF8String);
         return {};
     }
+    // Older helper libraries use 256 luma lanes, 32-bit bins and one copy thread per pixel.
+    v->compactCut = [library.functionNames containsObject:@"anr_cut_copy_tiles"];
+    NSString *cutCopy = v->compactCut ? @"anr_cut_copy_tiles" : @"anr_cut_copy";
     NSString *names[kHelpers] = {@"anr_import", @"anr_import_dm", @"anr_hudless_match", @"anr_hudless_convert",
-        @"anr_ui_fit", @"anr_ui_history", @"anr_ui_history_convert", @"anr_cut_luma", @"anr_cut_decide",
-        @"anr_export", @"anr_export", @"anr_cut_copy", @"anr_cut_copy", @"anr_retire"};
+        @"anr_ui_fit", @"anr_ui_history", @"anr_ui_history_convert", @"anr_cut_luma", @"anr_cut_cached", @"anr_cut_decide",
+        @"anr_export", @"anr_export", cutCopy, cutCopy, @"anr_retire"};
     for (unsigned i = 0; i < kHelpers; ++i) {
         Helper pass = static_cast<Helper>(i);
-        const bool optional = (pass == Helper::HistoryConvert || pass == Helper::CutCopy || pass == Helper::CutCopyExtra);
+        const bool optional = (pass == Helper::CachedLuma || pass == Helper::HistoryConvert || pass == Helper::CutCopy || pass == Helper::CutCopyExtra);
         if (pass == Helper::Extra) v->pipelines[i] = v->pipelines[(unsigned)Helper::Export];
         else if (pass == Helper::CutCopyExtra) v->pipelines[i] = v->pipelines[(unsigned)Helper::CutCopy];
         else v->pipelines[i] = pipeline(names[i], pass == Helper::Retire ? 1 : pass == Helper::Fit ? 64 : 256);
@@ -560,7 +563,7 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
     v->sceneCut = v->runtime->is_v2() && (!cuts || strcmp(cuts, "0") != 0);
     if (v->sceneCut) {
         v->luma = [v->device newBufferWithLength:kLumaBytes + 4 options:MTLResourceStorageModePrivate];
-        v->cutCells = [v->device newBufferWithLength:540 * 132 * 4 options:MTLResourceStorageModePrivate];
+        v->cutCells = [v->device newBufferWithLength:540 * (v->compactCut ? 36 : 132) * sizeof(uint32_t) options:MTLResourceStorageModePrivate];
         if (!v->luma || !v->cutCells) {
             error = "ANR scene-cut buffer allocation failed";
             return {};
@@ -721,14 +724,17 @@ void encode_helper(View &v, id encoder, bool metal4, Helper pass,
             texture(5, v.motion);
             if (pass == Helper::ImportDM) groups = MTLSizeMake((v.depth.width + 15) / 16, (v.depth.height + 15) / 16, 1);
             break;
+        case Helper::CachedLuma:
         case Helper::Luma:
             texture(0, color);
             texture(1, motion);
             texture(2, ui ?: color);
             buffer(1, v.luma);
             buffer(2, v.cutCells);
-            buffer(3, slot.completion, kVoteOffset);
+            if (pass == Helper::CachedLuma) buffer(3, hardFrame);
+            else buffer(3, slot.completion, kVoteOffset);
             groups = MTLSizeMake(30, 18, 1);
+            if (v.compactCut) threads = MTLSizeMake(16, 8, 1);
             break;
         case Helper::Decide:
             buffer(2, v.cutCells);
@@ -739,6 +745,7 @@ void encode_helper(View &v, id encoder, bool metal4, Helper pass,
             break;
         case Helper::CutCopy:
         case Helper::CutCopyExtra:
+            if (v.compactCut) groups = MTLSizeMake((width + 63) / 64, (height + 63) / 64, 1);
             texture(1, output);
             texture(2, color);
             buffer(6, slot.completion, kCutOffset);
@@ -1145,7 +1152,13 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
                 encode_helper(v, enc, metal4, importColor ? Helper::Import : Helper::ImportDM, color, depth, motion, output);
             };
         }
-        if (v.sceneCut || precomposited) {
+        if (v.sceneCut && directColor && directDM && fullDm && v.runtime->has_cut_samples()
+            && v.pipelines[(unsigned)Helper::CachedLuma]) {
+            extras.afterInputs = ^(id enc, id<MTLBuffer> gpuFrame, id<MTLBuffer> samples, unsigned step) {
+                encode_helper(v, enc, metal4, step ? Helper::Decide : Helper::CachedLuma, color, depth, motion, output, ui,
+                              step ? gpuFrame : samples);
+            };
+        } else if (v.sceneCut || precomposited) {
             extras.beforePair = ^(id enc, id<MTLBuffer> gpuFrame) {
                 auto run = [&](Helper pass) {
                     encode_helper(v, enc, metal4, pass, color, depth, motion, output, ui, gpuFrame);

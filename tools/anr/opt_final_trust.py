@@ -135,6 +135,23 @@ def optimize_final_trust_msl(entry_key, msl_code):
     kernel = kernel.replace(f"    threadgroup spvUnsafeArray<uint, 8> _{row};", stage)
     kernel = _span(kernel, f"    if (_{lane_zero})", "    int _", "")
 
+    # These features arrive as eight binary16 values. Keep the original bits
+    # in shared memory, widening only at the FP32 interpolation sites.
+    tile, words, copy, tid = (11, 295, 214, 233) if hdr else (9, 245, 164, 183)
+    # The scRGB gain tile below reuses both indices.
+    first, second = ("_305", "_312") if hdr else ("featureLo", "featureHi")
+    kernel = kernel.replace(f"threadgroup spvUnsafeArray<float4, 36> _{tile};",
+                            f"threadgroup spvUnsafeArray<half4, 36> _{tile};")
+    kernel = _span(kernel, f"        spvUnsafeArray<uint, 4> _{copy} =", f"        _{tile + 1}[_{tid}] =",
+                   f"""        const uint {first} = 2u * _{tid};
+        const uint {second} = {first} + 1u;
+        _{tile}[{first}] = as_type<half4>(uint2(_{words}[0], _{words}[1]));
+        _{tile}[{second}] = as_type<half4>(uint2(_{words}[2], _{words}[3]));
+""")
+    kernel, count = re.subn(fr"= (_{tile}\[[^\]]+\]) \*", r"= float4(\1) *", kernel)
+    if count != 8:
+        raise ValueError("unexpected low-band interpolation tap count")
+
     # Keep the emitter's coordinate clamp and all four (ordered) FMAs. Replace
     # only the four decodes/finite checks and their validity-mask reduction.
     y0, y1, x0, x1 = (448, 449, 471, 472) if hdr else (310, 311, 333, 334)

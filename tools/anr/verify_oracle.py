@@ -135,7 +135,8 @@ def get_oracle(addon, backend, cache):
     # Include the translator/compiler and recipe, not just the checkpoint name.
     key = hashlib.sha256(addon.read_bytes())
     key.update(Path(prepare.__file__).read_bytes())
-    for command in (["xcrun", "metal", "--version"], ["spirv-cross", "--revision"]):
+    compiler, _ = prepare.metal_tools()
+    for command in ([compiler, "--version"], ["spirv-cross", "--revision"]):
         key.update(subprocess.check_output(command, stderr=subprocess.STDOUT, timeout=30))
     oracle = cache / f"v20-{backend}-{key.hexdigest()}"
     if not oracle.exists():

@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
         PyConfig_Clear(&config);
         if (PyStatus_Exception(status)) Py_ExitStatusException(status);
         int result = PyRun_SimpleString("import prepare, sys\n"
-            "prepare.prepare_v20(sys.argv[1], sys.argv[2], source_only=True)");
+            "prepare.prepare_v20(sys.argv[1], sys.argv[2], source_only=True, metalfx=True)");
         return Py_FinalizeEx() < 0 || result != 0;
     }
 }

@@ -372,17 +372,22 @@ fragment float4 anr_export_fs(float4 position [[position]], constant AnrConvert 
     return anr_export_pixel(p, votes, slopes, cut, generated, color, ui, pos);
 }
 
-// Fast scene-cut-only fixup for direct-to-output native export: exits on line 1 on non-cut frames.
-kernel void anr_cut_copy(constant AnrConvert &p [[buffer(0)]], device const uint &cut [[buffer(6)]],
-                         texture2d<float, access::write> output [[texture(1)]],
-                         texture2d<float, access::read> color [[texture(2)]],
-                         uint2 pos [[thread_position_in_grid]]) {
-    if (!cut || any(pos >= uint2(p.width, p.height))) return;
-    float3 rgb = clean_rgb(color, pos, p);
-    if (p.qMax > 0.f) rgb = round(saturate(rgb) * p.qMax) / p.qMax;
-    if (p.outputSrgb && (p.encoding & 3u) == 1u) rgb = srgb_decode(rgb);
-    output.write(float4(rgb, 1), pos + uint2(p.outputX, p.outputY));
+// Non-cut frames only need one flag check per 4x4 block.
+kernel void anr_cut_copy_tiles(constant AnrConvert &p [[buffer(0)]], device const uint &cut [[buffer(6)]],
+                               texture2d<float, access::write> output [[texture(1)]],
+                               texture2d<float, access::read> color [[texture(2)]],
+                               uint2 block [[thread_position_in_grid]]) {
+    if (!cut) return;
+    for (uint i = 0; i < 16u; ++i) {
+        const uint2 pos = block * 4u + uint2(i & 3u, i >> 2u);
+        if (any(pos >= uint2(p.width, p.height))) continue;
+        float3 rgb = clean_rgb(color, pos, p);
+        if (p.qMax > 0.f) rgb = round(saturate(rgb) * p.qMax) / p.qMax;
+        if (p.outputSrgb && (p.encoding & 3u) == 1u) rgb = srgb_decode(rgb);
+        output.write(float4(rgb, 1), pos + uint2(p.outputX, p.outputY));
+    }
 }
+
 kernel void anr_retire(device atomic_uint *done [[buffer(0)]]) {
     atomic_store_explicit(done,1u,memory_order_relaxed);
 }
@@ -390,42 +395,48 @@ kernel void anr_retire(device atomic_uint *done [[buffer(0)]]) {
 // Each of the 30x18 groups owns one rectangular patch of the 320x180 luma grid.
 // Per-cell histograms avoid device atomics and a global last-group protocol.
 struct CutCell {
-    uint hist[128];
+    uint hist[32]; // Four 8-bit bins per word, at most 11 x 10 samples per cell.
     uint sums[2];
     uint valid;
     uint padding;
 };
 
-kernel void anr_cut_luma(constant AnrConvert &p [[buffer(0)]], device ushort *luma [[buffer(1)]],
-                         device CutCell *cells [[buffer(2)]], device const uint *votes [[buffer(3)]],
-                         texture2d<float, access::read> color [[texture(0)]], texture2d<float, access::read> ui [[texture(2)]],
-                         texture2d<float, access::read> motion [[texture(1)]], uint2 tile [[threadgroup_position_in_grid]],
-                         uint2 xy [[thread_position_in_threadgroup]], uint lane [[thread_index_in_threadgroup]]) {
-    threadgroup atomic_uint hist[128];
-    threadgroup atomic_uint sums[3];
+inline void cut_luma(constant AnrConvert &p, device ushort *luma, device CutCell *cells,
+                     device const uint *votes, device const float4 *samples,
+                     texture2d<float, access::read> color, texture2d<float, access::read> ui,
+                     texture2d<float, access::read> motion, uint2 tile, uint lane,
+                     threadgroup atomic_uint *hist, threadgroup atomic_uint *sums) {
     if (lane < 128) atomic_store_explicit(hist + lane, 0u, memory_order_relaxed);
     if (lane < 3) atomic_store_explicit(sums + lane, 0u, memory_order_relaxed);
     threadgroup_barrier(mem_flags::mem_threadgroup);
     const uint2 grid(320, 180);
     const uint2 groups(30, 18);
-    uint2 pos = tile * grid / groups + xy;
+    // A 128-lane group covers every 10x10 or 11x10 cell and all 128 bins.
+    uint2 pos = tile * grid / groups + uint2(lane % 11u, lane / 11u);
     uint3 sample = 0;
     if (all(pos < (tile + 1u) * grid / groups)) {
         uint2 extent(p.width, p.height);
         uint2 pixel = ((2u * pos + 1u) * extent) / (2u * grid);
-        float3 rgb = clean_rgb(color, pixel, p);
-        if ((p.uiMode & 255u) == 2u) rgb = matched_clean(rgb, ui_rgba(ui, pixel, p).rgb, votes, p);
-        if (!finite_rgb(rgb)) rgb = 0;
-        const float3 rec709(.2126f, .7152f, .0722f);
-        float light = (p.encoding & 3u) == 0u ? pq_encode(float3(dot(rgb, rec709)), p.whiteNits).x
-                                                : dot(saturate(rgb), rec709);
+        float light;
+        if (samples) {
+            light = samples[pos.y * 320u + pos.x].x;
+        } else {
+            float3 rgb = clean_rgb(color, pixel, p);
+            if ((p.uiMode & 255u) == 2u) rgb = matched_clean(rgb, ui_rgba(ui, pixel, p).rgb, votes, p);
+            if (!finite_rgb(rgb)) rgb = 0;
+            const float3 rec709(.2126f, .7152f, .0722f);
+            light = (p.encoding & 3u) == 0u ? pq_encode(float3(dot(rgb, rec709)), p.whiteNits).x
+                                                    : dot(saturate(rgb), rec709);
+        }
         uint current = uint(round(saturate(light) * 65535.f));
         luma[p.lumaParity * 57600u + pos.y * 320u + pos.x] = ushort(current);
         if (p.historyValid & 2u) {
             float2 center = float2(pixel) + .5f;
             uint2 render(p.renderWidth, p.renderHeight);
             uint2 mvPixel = min(uint2(center / float2(extent) * float2(render)), render - 1u);
-            float2 mv = motion.read(mvPixel + uint2(p.motionX, p.motionY)).xy * float2(p.motionScaleX, p.motionScaleY);
+            float2 mv = samples ? samples[pos.y * 320u + pos.x].yz
+                                : motion.read(mvPixel + uint2(p.motionX, p.motionY)).xy;
+            mv *= float2(p.motionScaleX, p.motionScaleY);
             float2 warped = (center + mv * (float2(extent) / float2(render))) * float2(grid) / float2(extent) - .5f;
             if (all(warped >= 0.f) && all(warped <= float2(grid - 1u))) {
                 uint2 lo = min(uint2(warped), grid - 2u);
@@ -446,9 +457,41 @@ kernel void anr_cut_luma(constant AnrConvert &p [[buffer(0)]], device ushort *lu
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     device CutCell &cell = cells[tile.y * 30u + tile.x];
-    if (lane < 128) cell.hist[lane] = atomic_load_explicit(hist + lane, memory_order_relaxed);
+    if (lane < 32u) {
+        uint word = 0;
+        for (uint i = 0; i < 4; ++i)
+            word |= atomic_load_explicit(hist + 4u * lane + i, memory_order_relaxed) << (i * 8u);
+        cell.hist[lane] = word;
+    }
     if (lane < 2) cell.sums[lane] = atomic_load_explicit(sums + lane, memory_order_relaxed);
     if (!lane) cell.valid = atomic_load_explicit(sums + 2, memory_order_relaxed);
+}
+
+kernel void anr_cut_luma(constant AnrConvert &p [[buffer(0)]], device ushort *luma [[buffer(1)]],
+                         device CutCell *cells [[buffer(2)]], device const uint *votes [[buffer(3)]],
+                         texture2d<float, access::read> color [[texture(0)]], texture2d<float, access::read> ui [[texture(2)]],
+                         texture2d<float, access::read> motion [[texture(1)]], uint2 tile [[threadgroup_position_in_grid]],
+                         uint lane [[thread_index_in_threadgroup]]) {
+    threadgroup atomic_uint hist[128], sums[3];
+    cut_luma(p, luma, cells, votes, nullptr, color, ui, motion, tile, lane, hist, sums);
+}
+
+kernel void anr_cut_cached(constant AnrConvert &p [[buffer(0)]], device ushort *luma [[buffer(1)]],
+                           device CutCell *cells [[buffer(2)]], device const float4 *samples [[buffer(3)]],
+                           texture2d<float, access::read> unused [[texture(0)]],
+                           uint2 tile [[threadgroup_position_in_grid]],
+                           uint lane [[thread_index_in_threadgroup]]) {
+    threadgroup atomic_uint hist[128], sums[3];
+    cut_luma(p, luma, cells, nullptr, samples, unused, unused, unused, tile, lane, hist, sums);
+}
+
+inline void record_cut(bool detected, bool comparable, device uint &cut,
+                       device uint &previousCut, device uint *hardFrame) {
+    // Invalidate pair state on the cut and the following frame. Only
+    // the cut frame itself bypasses interpolation at export.
+    cut = detected;
+    if (detected || (comparable && previousCut)) hardFrame[8] &= ~256u;
+    previousCut = cut;
 }
 
 kernel void anr_cut_decide(constant AnrConvert &p [[buffer(0)]], device CutCell *cells [[buffer(2)]],
@@ -461,24 +504,13 @@ kernel void anr_cut_decide(constant AnrConvert &p [[buffer(0)]], device CutCell 
     threadgroup uint count[18];
     threadgroup atomic_uint edges[4];
     if (lane < 4) atomic_store_explicit(edges + lane, 0u, memory_order_relaxed);
-    for (uint i = lane; i < 18u * 64u; i += 256u) {
-        uint region = (i / 64u) % 9u;
-        uint first = region / 3u * 180u + region % 3u * 10u;
-        uint bin = i % 64u + i / 576u * 64u;
-        uint sum = 0u;
-        for (uint y = 0; y < 6u; ++y) {
-            for (uint x = 0; x < 10u; ++x) sum += cells[first + y * 30u + x].hist[bin];
-        }
-        regional[i / 64u][i % 64u] = sum;
-    }
+    threadgroup atomic_uint sampleCount;
+    if (!lane) atomic_store_explicit(&sampleCount, 0u, memory_order_relaxed);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (lane < 128u) {
-        uint sum = 0u;
-        for (uint r = 0; r < 9; ++r) sum += regional[(lane / 64u) * 9u + r][lane % 64u];
-        global[lane / 64u][lane % 64u] = sum;
-    }
+    uint samples = 0;
     uint4 flips = 0;
     for (uint i = lane; i < 540u; i += 256u) {
+        samples += cells[i].valid;
         for (uint axis = 0; axis < 2u; ++axis) {
             if (axis ? i >= 510u : i % 30u == 29u) continue;
             device const CutCell &a = cells[i];
@@ -492,8 +524,52 @@ kernel void anr_cut_decide(constant AnrConvert &p [[buffer(0)]], device CutCell 
         }
     }
     flips = simd_sum(flips);
+    samples = simd_sum(samples);
     if (simd_is_first()) {
+        atomic_fetch_add_explicit(&sampleCount, samples, memory_order_relaxed);
         for (uint i = 0; i < 4; ++i) atomic_fetch_add_explicit(edges + i, flips[i], memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float gradient = 0;
+    for (uint axis = 0; axis < 2; ++axis) {
+        uint changed = atomic_load_explicit(edges + 2u * axis, memory_order_relaxed);
+        uint total = atomic_load_explicit(edges + 2u * axis + 1u, memory_order_relaxed);
+        gradient += .5f * changed / max(float(total), 1.f);
+    }
+    bool comparable = (p.historyValid & 2u) != 0u;
+    // Every valid sample contributes once to each histogram. Coverage
+    // and edge signs alone settle the decision on most frames.
+    const uint valid = atomic_load_explicit(&sampleCount, memory_order_relaxed);
+    const bool sparse = valid < .15f * 57600.f;
+    if (!comparable || sparse || gradient <= .40f) {
+        if (!lane) record_cut(comparable && sparse, comparable, cut, previousCut, hardFrame);
+        return;
+    }
+    // Sum alternate bytes as independent 16-bit integers. Even the
+    // largest region has only 60 * 110 samples, so no carry crosses bins.
+    for (uint i = lane; i < 18u * 16u; i += 256u) {
+        const uint region = (i / 16u) % 9u;
+        const uint first = region / 3u * 180u + region % 3u * 10u;
+        const uint word = i % 16u + i / 144u * 16u;
+        uint even = 0, odd = 0;
+        for (uint y = 0; y < 6; ++y) {
+            for (uint x = 0; x < 10; ++x) {
+                const uint v = cells[first + y * 30u + x].hist[word];
+                even += v & 0xff00ffu;
+                odd += (v >> 8u) & 0xff00ffu;
+            }
+        }
+        const uint bin = i % 16u * 4u;
+        regional[i / 16u][bin] = even & 65535u;
+        regional[i / 16u][bin + 1u] = odd & 65535u;
+        regional[i / 16u][bin + 2u] = even >> 16u;
+        regional[i / 16u][bin + 3u] = odd >> 16u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (lane < 128u) {
+        uint sum = 0u;
+        for (uint r = 0; r < 9; ++r) sum += regional[(lane / 64u) * 9u + r][lane % 64u];
+        global[lane / 64u][lane % 64u] = sum;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (lane < 128u) {
@@ -522,28 +598,15 @@ kernel void anr_cut_decide(constant AnrConvert &p [[buffer(0)]], device CutCell 
     if (lane) return;
     float difference = 0;
     uint regions = 0;
-    uint valid = 0;
     for (uint r = 0; r < 9; ++r) {
         if (!count[r]) continue;
         difference += abs(regionRank[r] - regionRank[9u + r]);
-        valid += count[r];
         ++regions;
     }
     uint peak = 0;
     for (uint b = 0; b < 64; ++b) peak = max(peak, max(global[0][b], global[1][b]));
-    float gradient = 0;
-    for (uint axis = 0; axis < 2; ++axis) {
-        uint changed = atomic_load_explicit(edges + 2u * axis, memory_order_relaxed);
-        uint total = atomic_load_explicit(edges + 2u * axis + 1u, memory_order_relaxed);
-        gradient += .5f * changed / max(float(total), 1.f);
-    }
-    bool comparable = (p.historyValid & 2u) != 0u;
-    bool structureChanged = difference > .14f * regions && gradient > .40f && peak <= .85f * valid;
-    cut = comparable && (valid < .15f * 57600.f || structureChanged);
-    // V.B20 also invalidates pair state immediately after a cut; only the
-    // cut frame itself bypasses interpolation at export.
-    if (cut || (comparable && previousCut)) hardFrame[8] &= ~256u;
-    previousCut = cut;
+    const bool changed = difference > .14f * regions && peak <= .85f * valid;
+    record_cut(changed, comparable, cut, previousCut, hardFrame);
 }
 
 // Fullscreen triangle render blit for 3x extra-frame presentation onto any CAMetalDrawable

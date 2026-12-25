@@ -216,6 +216,313 @@ Verified on Apple M5 (`v4.5`): **6/6 PASS** - Portable **87.90 / 89.81 / 89.69 d
   Mach timebase (~41.667 ns on M5). Standalone GPU durations are **not game FPS
   or a guaranteed ceiling**; thermal state and GPU clocks vary under load.
 
+### Full-resolution V.B20 follow-up on Apple M5
+
+The converter packs the three nonwinning depths together in raster order
+and stages the final pass's eight binary16 features without expanding them
+until FP32 interpolation. The feature tile shrinks from 576 to 288 bytes.
+The output dimensions, tap counts and model weights stay unchanged.
+
+The table reports the median of ten run medians per build and size, using
+the v5.3 imported source runtime as baseline. The tests interleaved both
+builds for four runs each at 96 frames and six each at 128 frames.
+They used the tilted PQ10 scene, MPP, 2x, `ANR_FRAME=1` and phase 0.5.
+
+| Replay size | Baseline GPU time | Updated GPU time |
+| --- | ---: | ---: |
+| 1920 × 1080 | 2.832 ms | 2.832 ms |
+| 2560 × 1440 | 4.986 ms | 4.954 ms |
+
+The 1080p result varied in direction between runs. At 1440p the savings
+were about 0.6%. The 720p SPIR-V comparison passed all six portable and
+MPP checks with a maximum RGB10 error of 2 and minimum PSNR of 85.89 dB.
+The 1080p Metal 3 and Metal 4 hook tests passed for PQ, scRGB and SDR.
+
+The four largest 1080p passes accounted for about 62% of profiled time.
+They were input preparation (`trust_half`), final interpolation, phase
+gather and pair feature generation. Saving 25% overall from these passes
+alone would require cutting their combined time by about 40%. Larger
+gather batches, loop unrolling and higher threadgroup limits showed no
+consistent end-to-end benefit.
+
+### MetalFX pair-pass fusion on Apple M5
+
+The bundled converter requests `prepare_v20(..., source_only=True, metalfx=True)`.
+For the pinned packed graph, `opt_fusion.py` reduces the pair from 23 to 21
+dispatches. MetalFX sets flag 128 on every frame, so camera-matrix occlusion
+corrections are zero. The input pass reduces the depth minimum using its
+existing barrier, reverse gather reads current depth directly, and phase
+gather and silhouette repair use zero corrections. The pair-input pass
+also reconstructs motion from the push pyramid and computes its bounds.
+The two changes save work once per real frame pair, including in 3× mode.
+
+The fused runtime requires flag 128 and rejects matrix inputs. Generic
+conversion, the reference graph and unknown translator layouts retain the
+original passes. Existing imports are unchanged until reconverted.
+
+These are separate interleaved measurements against the immediately preceding
+unfused build with identical input and feature precision. The tilted PQ10
+replays used MPP and `ANR_FRAME=1`. Values are medians of six 96-frame runs
+per build for 2× and four 80-frame runs per build for 3×.
+
+| Resolution and mode | Unfused | Fused | GPU time saved |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080, 2× | 2.728 ms | 2.539 ms | 6.9% |
+| 2560 × 1440, 2× | 4.866 ms | 4.487 ms | 7.8% |
+| 1920 × 1080, 3× | 4.031 ms | 3.890 ms | 3.5% |
+
+All twelve reference comparisons passed across 720p and 1080p, three
+phases and both backends. Worst RGB10 error was 2/1023 and minimum PSNR
+was 85.89 dB. A 1365 × 767 replay matched the unfused output exactly.
+Both MetalFX hook tests passed for SDR, PQ and scRGB. These synthetic
+measurements do not establish the speedup in a particular game.
+
+### Phase gather and landing fusion on Apple M5
+
+The MetalFX converter now also folds `trust_phase_neither` into
+`phase_gather_sil_pd` for each generated frame. Gather already has the two
+motion vectors and coverage values in registers. Its 4×4 reduction now
+includes the two motion errors and the missing-coverage statistic. Each
+coarse cell can sample the color grid immediately using its own reduced
+motion. This removes one dispatch per generated frame. The converter checks
+the grids, phase, packing modes, mip count and buffer bindings across all
+variants before enabling fusion.
+
+The following interleaved MPP measurements compare the original v5.3
+import, pair fusion alone and both fusions in the same session. The
+tilted PQ10 scene used six 96-frame runs per runtime at 2× and four
+80-frame runs per runtime at 3×. Values are medians of GPU run medians
+with `ANR_FRAME=1`. The 3× times include both generated frames.
+
+| Replay | Original | Pair only | Both | Additional saving | Total saving |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1080p 2× | 2.773 ms | 2.546 ms | 2.392 ms | 6.0% | 13.7% |
+| 1440p 2× | 5.056 ms | 4.595 ms | 4.298 ms | 6.5% | 15.0% |
+| 1080p 3× | 4.142 ms | 3.922 ms | 3.586 ms | 8.6% | 13.4% |
+
+All 12 reference checks at 720p and 1080p passed with minimum PSNR
+85.89 dB and maximum error 2/1023. The changed reduction order can
+affect rounding. At 1365 × 767 the largest difference from pair fusion
+alone was 1/1023. SDR, PQ and scRGB passed both MetalFX hook tests.
+Reaching a 25% total reduction at 1080p 2× would require saving another
+0.31 ms per pair under the same conditions.
+
+### Native color history and final interpolation
+
+The MetalFX converter writes the quantized PQ10 and SDR input directly
+to the native color history texture. This avoids an R32Uint view and
+manual channel packing. The final pass derives the four motion and
+feature taps from the pixel position within each 32×8 group for all
+three encodings. It keeps the original grids and FP32 interpolation.
+The PQ10 and SDR outputs use the target's UNORM conversion on store.
+Sampling the color textures at half precision failed the quality gate
+and was excluded.
+
+Interleaved Apple M5 PQ10 replay with MPP enabled gave the following
+GPU medians. Each 2× series used six 96-frame runs per build. The 3×
+series used four 80-frame runs. The 1440p series was repeated because
+of timing variation. Both series are shown separately.
+
+| Replay | v5.3 | After fusion | Latest | Total saving |
+| --- | ---: | ---: | ---: | ---: |
+| 1080p 2× | 2.776 ms | 2.389 ms | 2.290 ms | 17.5% |
+| 1440p 2× | 5.336 ms | 4.540 ms | 4.094 ms | 23.3% |
+| 1440p 2× repeat | 4.922 ms | 4.250 ms | 4.035 ms | 18.0% |
+| 1080p 3× | 4.174 ms | 3.566 ms | 3.439 ms | 17.6% |
+
+At 1080p 2×, a 25% reduction would require 2.082 ms, another 0.208 ms
+below the new median. The 12 portable and MPP reference tests passed
+at 720p and 1080p with minimum PSNR 85.89 dB and maximum error 2/1023.
+At 1365 × 767 the largest difference from the previous fused runtime
+was 1/1023. Both MetalFX integration paths passed for PQ, SDR and scRGB.
+
+### Direct motion gathering
+
+For V.B20 MetalFX imports, reverse and phase gathering check the motion
+bounds of up to 32 source blocks per tile. When all projected samples
+share one integer displacement, each bin has at most one source. The
+shader looks up that source directly, checks its projected position and
+uses its original fractional motion, confidence and bilinear weights.
+Adjacent lanes share samples and a 33-element column supplies the left
+edge. Mixed displacements, ambiguous rounding, longer lists and global
+overflow retain the original binning and overflow paths.
+
+Interleaved M5 PQ10 replay on the tilted synthetic scene, using the same
+run counts as above, yielded these median GPU times at full resolution.
+
+| Replay | v5.3 | Before direct gather | Direct gather | Gather change alone | Total time saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1080p 2× | 2.755 ms | 2.271 ms | 2.048 ms | 9.8% | 25.7% |
+| 1440p 2× | 4.873 ms | 4.010 ms | 3.626 ms | 9.6% | 25.6% |
+| 1080p 3× | 4.056 ms | 3.406 ms | 3.015 ms | 11.5% | 25.7% |
+
+All 12 portable and MPP reference checks at 720p and 1080p passed
+(minimum 85.89 dB, maximum error 2/1023). The 1365 × 767 replay differed
+by at most 1/1023 from the previous build. Metal 3 and Metal 4 integration
+tests passed for PQ, SDR and scRGB.
+
+The gain depends on motion coherence. With only the input vectors
+replaced in the 1080p replay, stationary and panning fields saved 9.2%
+and 9.8% over the previous build. Swirling and discontinuous block
+fields cost 1.8% and 1.4% more. These synthetic stress inputs also
+showed isolated differences up to 60 and 138 codes against the first
+previous-build run. Repeating the previous build alone varied by up to
+117 codes on the block field. Parity on these fields remains unresolved.
+
+### Reusing scene-cut samples
+
+On direct full-resolution PQ10 and SDR inputs, the input kernel saves
+the 320 × 180 scene detector's luma and motion samples while processing
+each 2 × 2 footprint. A dedicated 900 KiB buffer holds these samples.
+The histogram and cut decision run immediately afterward, before temporal
+state is consumed. The detector retains its motion compensation, cut
+thresholds and history reset. Older runtimes and helper libraries, scRGB,
+precomposited UI and converted or scaled inputs use the original detector.
+
+These measurements include the live Metal 3 integration and scene
+detection. A temporary harness alternated the two tilted PQ10 images
+and reversed the motion vectors on the return frame. Each entry is the
+median of six interleaved 96-frame medians on M5 at 1080p 2×.
+
+| Helper build | Before | Cached samples | GPU time saved |
+| --- | ---: | ---: | ---: |
+| Compiled from source at launch | 2.407 ms | 2.258 ms | 6.2% |
+| Offline metallib | 2.325 ms | 2.213 ms | 4.8% |
+
+The 2 ms live target remains open. The replay timings above exclude
+live scene detection. The live tests force consecutive full-resolution
+scene cuts and a subsequent change in depth and motion resolution.
+
+### Compact motion and interpolation buffers
+
+The MetalFX converter stores each direction of intermediate motion as
+two FP16 values, reverse flow and weight as FP16×2 plus FP32, and the
+two phase coverages as FP16×2. Bounds use the stored vectors so that
+binning and gathering agree at integer boundaries. Depth, reverse weight,
+final displacement vectors and interpolation arithmetic remain FP32.
+Compressing final displacement raised the subpixel stress case to a
+13-code difference and was excluded.
+
+The four stores together fall from 36 to 20 bytes per motion pixel.
+At 960 × 540 this saves 8,294,400 bytes of writes per 1080p 2× frame,
+plus narrower reads. This counts shader payloads. The allocations are
+reused and GPU cache behavior determines the actual DRAM traffic.
+The final pass stages flow, coverage and validity in separate arrays.
+Silhouette detection reads both depths together in the original tap order.
+
+Scene detection packs four histogram bins per word. Each cell contains
+at most 110 samples. The detector only reads regional histograms when
+coverage and edge changes leave the cut undecided. Each cut-copy thread
+handles a 4×4 block. Older helper libraries retain their original dispatch
+geometry and buffer size.
+
+On the same M5 live 1080p 2× PQ10 harness with source-compiled helpers,
+six interleaved 96-frame runs per build gave median GPU times of **2.212 ms
+before and 1.993 ms after** (9.9% lower). Optimized run medians ranged
+from 1.988 to 2.0004 ms. This is a synthetic scene with coherent motion.
+Reimport the add-on using the updated converter to get the new shaders.
+
+All 12 reference checks at 720p and 1080p passed (minimum 85.88 dB,
+maximum error 2/1023). Both Metal integration paths passed for all three
+encodings. The discontinuous block-motion stress input remains unstable.
+Relative to the first previous-build run, compact output differed by up
+to 50 codes, and repeats of the previous build varied by up to 137.
+
+### Staged inputs and SIMD row masks
+
+PQ10 and SDR input preparation now issues the four color, motion and
+depth reads together before processing each 2×2 footprint. Reads at
+odd edges clamp to the active rectangle. Only in-bounds pixels contribute
+to history, scene detection and feature reductions. For all three formats,
+the final shader maps each SIMD32 group to one logical row of the 32×8
+tile. A ballot produces the hole mask without checking the physical
+lane layout. Other SIMD widths retain the shared-memory fallback.
+
+The M5 live Metal 3 test at 1920×1080 2× used the same tilted PQ10 pair
+and source-compiled helpers. Across six interleaved 96-frame runs per
+build, the median fell from **2.008 to 1.987 ms** (1.1%). Run medians
+ranged from 2.001 to 2.019 ms before and 1.973 to 1.993 ms after.
+The 1.82 ms target remains 0.167 ms away. The midpoint replay matched
+the preceding build exactly. All 12 reference comparisons passed
+(minimum 85.88 dB, maximum error 2/1023), along with the 1365×767
+Metal 3 test and all six 1080p format and Metal version combinations.
+
+### Motion weights and network input assembly
+
+For the pinned V.B20 no-matrix graph, the phase weight depends on the
+frame pair alone. Pair preparation computes it once per source pixel
+and direction. Each phase reads the resulting FP32 weight and log depth.
+The converter checks the motion encoding, scale and shared depth buffers
+before changing the graph. Silhouette repair still reads the log depth.
+
+An 8×8 group now assembles all 64 network input channels. Both banks
+of 16 warped features reuse the sampling coordinates for the warped
+colors. The second warp also supplies the gain sample. Only the color
+statistics need a one-pixel halo for the 3×3 neighborhood. This removes
+the separate feature warp groups and the shared-memory output transpose.
+The network weights, channel counts and image grids are unchanged.
+
+Two series of six interleaved 96-frame runs per build used the M5
+Metal 3 live hook at 1920×1080 2× with the tilted PQ10 pair and
+source-compiled helpers. Values are medians of run medians.
+
+| Series | Previous | Restructured |
+| --- | ---: | ---: |
+| First | 1.953 ms | 1.936 ms |
+| Repeat | 1.985 ms | 1.969 ms |
+| Combined | 1.973 ms | 1.955 ms |
+
+The combined saving is 0.9%. The synthetic live test remains 0.135 ms
+above 1.82 ms. All 12 portable and MPP comparisons passed with minimum
+PSNR 85.88 dB and maximum RGB10 errors of 4 codes at 720p and 2 at
+1080p. The odd-size Metal 3 check and both Metal paths for PQ10, SDR
+and scRGB passed. Reimport the add-on with the updated converter to
+use these shaders.
+
+### Concurrent passes and smaller pair outputs
+
+The runtime now groups dispatches into waves from the buffers and textures
+they read and write, and places a barrier only between waves. Metal 3 uses
+a concurrent compute encoder, so independent passes overlap as they
+already could on Metal 4. The two scene-cut helpers take part in the same
+schedule instead of running at a fixed position. This changes no output
+pixels. `FSR4_ANR_WAVE_SCHEDULE=0` restores the previous order.
+
+For V.B20 MetalFX imports, three shader changes accompany it:
+
+- The pair pass stored a splat weight and a log depth for each direction,
+  16 bytes per motion pixel. The readers now rebuild log depth from the
+  existing depth buffers, leaving two FP32 weights in 8 bytes. Packing the
+  weights into 16 bits each saved a further 0.015 ms but lowered the
+  depth-tie scene by up to 6 dB, so it was excluded.
+- Input preparation validates motion and linearizes four depths as vectors.
+  PQ10 input skips the transfer function away from odd edges.
+- PQ10 and SDR interpolation blend the network features vertically once
+  per row and column instead of once per pixel.
+
+Interleaved Apple M5 PQ10 medians on the live Metal 3 harness, full
+resolution, including scene detection:
+
+| Scene | Before | After | GPU time saved |
+| --- | ---: | ---: | ---: |
+| 1080p 2×, tilted (15 runs each) | 1.928 ms | 1.812 ms | 6.0% |
+| 1440p 2×, tilted (5 runs each) | 3.382 ms | 3.215 ms | 4.9% |
+| 1080p 2×, discontinuous blocks (3 runs each) | 2.378 ms | 2.259 ms | 5.0% |
+| 1080p 2×, swirl (3 runs each) | 2.217 ms | 2.093 ms | 5.6% |
+
+The tilted reference checks passed at 1280 × 720, 1366 × 768, 1920 × 1080
+and 2560 × 1440 for three phases, portable and MPP (minimum 85.9 dB,
+maximum error 8/1023). Metal 3 and Metal 4 integration tests passed for
+PQ, SDR and scRGB, and at 1365 × 767 for PQ and SDR. Metal 4 live time and
+3× time were not measured.
+
+The flat depth-tie scene still fails the reference gate, as it does with
+v5.3, and the reference differs from itself between runs there (down to
+76.7 dB). At 1080p the lowest phase scores 65.5 dB, equal to the previous
+build but below v5.3 (70.6 dB), so that loss predates this change. On the
+block field 10 to 12 pixels differ from the reference by more than 8 codes,
+against 12 to 14 for the previous build and 7 to 10 for v5.3.
+
 ## Test the real MetalFX seam
 
 ```sh

@@ -20,7 +20,7 @@ def package(contents):
     python = stdlib.parents[1] / "Python"
     cross = Path(shutil.which("spirv-cross") or "/opt/homebrew/bin/spirv-cross").resolve()
     zstd = Path("/opt/homebrew/opt/zstd")
-    for name in ("prepare", "anr_nrx", "opt_msl", "opt_gather", "opt_final_trust"):
+    for name in ("prepare", "anr_nrx", "opt_msl", "opt_gather", "opt_final_trust", "opt_fusion"):
         shutil.copyfile(HERE.parent / "anr" / (name + ".py"), resources / (name + ".py"))
     for name, license_path in (("Python", stdlib / "LICENSE.txt"), ("Zstd", zstd / "LICENSE"),
                                ("SPIRV-Cross", cross.parents[1] / "LICENSE")):

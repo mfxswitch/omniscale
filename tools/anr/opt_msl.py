@@ -431,6 +431,22 @@ def trust_half(body, linear):
         if matmul_old in body:
             body = body.replace(matmul_old, matmul_new, 1)
 
+    # The winning tap occupies the low bits. Compact the other three depths
+    # in raster order before taking logs, so lanes with different winners
+    # execute the same three quantizations. Keep the original 9-bit rounding.
+    winner, taps, nearest, packed = (363, 295, 1937, 2047) if linear else (365, 297, 1927, 2037)
+    math = "precise" if linear else "fast"
+    output = "m_17)._m0[_385]" if linear else "m_16)._m0[_387]"
+    body = replace_region(body, f"bool _{nearest + 1} =", f"(*spvDescriptorSet0.{output} =", f"""const float3 other = float3(
+                _{winner} == 0u ? _{taps}[1] : _{taps}[0],
+                _{winner} <= 1u ? _{taps}[2] : _{taps}[1],
+                _{winner} <= 2u ? _{taps}[3] : _{taps}[2]);
+            const float3 delta = log({math}::max(other, float3(1.e-6f))) - _{nearest};
+            const int3 code = int3((as_type<uint3>({math}::min(delta, float3(31.0f))) + 131072u) >> 18u) - 3711;
+            const uint3 q = select(uint3(0), uint3(clamp(code, int3(1), int3(511))), delta >= 0.000244140625f);
+            const uint _{packed} = (q.x << 5u) | (q.y << 14u) | (q.z << 23u);
+            """)
+
     first = body.index("        bool2 _2067" if linear else "        bool2 _2057")
     # Bind both translations to the named inputs and outputs of the same tail.
     locals_start = 2059 if linear else 2049

@@ -31,6 +31,9 @@ SPEC.loader.exec_module(nrx)
 FINAL_TRUST_SPEC = importlib.util.spec_from_file_location("opt_final_trust", Path(__file__).with_name("opt_final_trust.py"))
 opt_final_trust = importlib.util.module_from_spec(FINAL_TRUST_SPEC)
 FINAL_TRUST_SPEC.loader.exec_module(opt_final_trust)
+FUSION_SPEC = importlib.util.spec_from_file_location("opt_fusion", Path(__file__).with_name("opt_fusion.py"))
+opt_fusion = importlib.util.module_from_spec(FUSION_SPEC)
+FUSION_SPEC.loader.exec_module(opt_fusion)
 GATHER_SPEC = importlib.util.spec_from_file_location("opt_gather", Path(__file__).with_name("opt_gather.py"))
 opt_gather = importlib.util.module_from_spec(GATHER_SPEC)
 GATHER_SPEC.loader.exec_module(opt_gather)
@@ -950,7 +953,7 @@ def pack_v20_program(program_dict, kernel_uniform_fields):
     }
 
 
-def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_only=False):
+def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_only=False, metalfx=False):
     if not shutil.which("spirv-cross"):
         raise ValueError("spirv-cross is required to prepare ANR V.B20 Metal shaders")
     if backend not in V20_PROGRAMS:
@@ -1016,12 +1019,16 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_on
             kernel_meta[kernel_key] = meta
             kernel_uniform_fields[kernel_key] = ufields
 
+        programs = {name: pack_v20_program(prog, kernel_uniform_fields) for name, prog in raw_programs.items()}
+        fused = False
         library = "kernels.msl.json" if source_only else "kernels.metallib"
         if source_only:
             # Separate translation units have conflicting type names and math modes.
             sources = {meta["entry"]: {"source": Path(path).read_text(),
                                        "strict": unoptimized or key in STRICT_MATH_KERNELS}
                        for key, path, meta, _ in built}
+            if metalfx and backend == "packed" and not unoptimized:
+                fused = opt_fusion.specialize(kernel_meta, sources, programs)
             (build / library).write_text(json.dumps(sources))
         else:
             subprocess.run([linker, *air_paths, "-o", str(build / library)], check=True, timeout=60)
@@ -1071,7 +1078,7 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_on
             weights_file = "weights_" + enc_name + ".bin"
             program_file = "program_" + enc_name + ".json"
             (build / weights_file).write_bytes(raw_weights[enc_name])
-            packed_prog = pack_v20_program(raw_programs[enc_name], kernel_uniform_fields)
+            packed_prog = programs[enc_name]
             (build / program_file).write_text(json.dumps(packed_prog, separators=(",", ":")) + "\n")
             encodings_meta[enc_name] = {
                 "program": program_file,
@@ -1096,6 +1103,8 @@ def prepare_v20(addon, output, backend="packed", *, unoptimized=False, source_on
             "kernels": kernel_meta,
             "runtime_executed": False,
         }
+        if fused:
+            manifest["requires_no_matrix"] = True
         if metallib_mpp_name:
             manifest["metallib_mpp"] = metallib_mpp_name
             manifest["mpp_kernels"] = mpp_kernels

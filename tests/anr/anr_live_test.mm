@@ -373,6 +373,19 @@ int main(int argc,char **argv){@autoreleasepool{try{
         uint64_t primed = s.primed;
         uint64_t cuts = fsr4_anr_scene_cuts();
         check.reset = 0;
+        // Exercise detection before DRS switches away from the native input
+        // path. Both transitions must replace the interpolated image.
+        if (rw == w && rh == h) {
+            for (bool inverted : {true, false}) {
+                scene(inverted);
+                need(submit() == 1, "full-resolution cut rejected");
+                ++cuts;
+                need(fsr4_anr_scene_cuts() == cuts, "full-resolution cut missed");
+                readOutput();
+                if (!testSrgbView) need(!memcmp(readback.contents, sceneBytes.data(), sceneBytes.size()),
+                                        "full-resolution cut did not output the real frame");
+            }
+        }
         check.rw = rw * 2 / 3;
         check.rh = rh * 3 / 4;
         check.depthOffsetX = 3;

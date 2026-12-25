@@ -37,6 +37,10 @@ struct FrameExtras {
     void (^import)(id encoder) = nil;
     // Synchronous, after CPU upload/import and before the first pair dispatch.
     void (^beforePair)(id encoder, id<MTLBuffer> hardFrame) = nil;
+    // Scene detection from the V.B20 input pass. Step 0 reads the samples and
+    // step 1 may clear the temporal-valid bit in hardFrame. The runtime orders
+    // both against the graph, with a barrier in between.
+    void (^afterInputs)(id encoder, id<MTLBuffer> hardFrame, id<MTLBuffer> samples, unsigned step) = nil;
     // Runs between compute encoders, before phase two can reuse the generated image.
     bool (^renderFirst)(void) = nil;
     void (^exportPhase)(id encoder, unsigned phaseIndex) = nil;
@@ -60,6 +64,7 @@ public:
     unsigned width() const;
     unsigned height() const;
     bool is_v2() const;
+    bool has_cut_samples() const;
     bool mpp_active() const;
     Encoding encoding() const;
     std::string release_name() const;

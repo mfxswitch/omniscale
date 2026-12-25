@@ -203,7 +203,9 @@ constexpr unsigned kFrameSlots = 8;
 struct Dispatch {
     std::array<Stage *, kFrameSlots> slots;
     size_t wave = 0;
-    bool needsBarrier = true;
+    // Caller-owned scene detection step (0 or 1). It takes part in hazard
+    // scheduling but has no pipeline of its own.
+    int helper = -1;
 };
 using Plan = std::vector<Dispatch>;
 
@@ -251,7 +253,6 @@ void schedule(Plan &plan, const AccessMap &access, bool asap) {
     if (asap) {
         std::stable_sort(plan.begin(), plan.end(), [](const Dispatch &a, const Dispatch &b) { return a.wave < b.wave; });
     }
-    for (size_t i = 0; i < plan.size(); ++i) plan[i].needsBarrier = i && plan[i].wave != plan[i - 1].wave;
 }
 
 struct Descriptor {
@@ -377,6 +378,10 @@ struct Runtime::Impl {
 
     bool initialized = false;
     bool isV2 = false;
+    bool requiresNoMatrix = false;
+    id<MTLBuffer> cutSamples = nil;
+    std::array<Stage, 2> cutStages;
+
     bool mppActive = false;
     bool coalesced = true;
     bool deviceInternalBarrier = false;
@@ -413,6 +418,15 @@ struct Runtime::Impl {
     std::vector<id<MTLResource>> staticMetal3RWResources;
 
     id<MTLTexture> inputColor = nil, inputDepth = nil, inputMotion = nil, output = nil;
+
+    bool accepts_frame(const void *frame, size_t bytes) const {
+        if (!frame || bytes != 204) return false;
+        if (!requiresNoMatrix) return true;
+        // Word 8 is the V.B20 flags field. MetalFX supplies no camera matrices.
+        uint32_t flags;
+        std::memcpy(&flags, static_cast<const uint8_t *>(frame) + 8 * sizeof(flags), sizeof(flags));
+        return (flags & 128u) != 0;
+    }
 
     bool fail(std::string &error, const std::string &why) {
         error = why;
@@ -606,6 +620,7 @@ struct Runtime::Impl {
             m3RWResources = staticMetal3RWResources;
             for (const auto &batch : batches) {
                 for (const auto &dispatch : *batch.plan) {
+                    if (dispatch.helper >= 0) continue;
                     Stage &stage = *dispatch.slots[frameSlot];
                     m3ReadResources.push_back(stage.constants);
                     if (isV2) {
@@ -623,12 +638,13 @@ struct Runtime::Impl {
             if (inputMotion) m3ReadResources.push_back(inputMotion);
             // The decision pass writes a buffer subsequently read through the
             // network's indirect argument buffers on this same encoder.
-            if (extras.beforePair) m3RWResources.push_back(frameBuffers[frameSlot]);
+            if (extras.beforePair || extras.afterInputs) m3RWResources.push_back(frameBuffers[frameSlot]);
         }
 
         for (const auto &batch : batches) {
             if (batch.target) output = batch.target;
             for (const auto &dispatch : *batch.plan) {
+                if (dispatch.helper >= 0) continue;
                 Stage &stage = *dispatch.slots[frameSlot];
                 const bool ok = isV2 ? prepare_stage_v2(stage, error) : prepare_stage_v1(stage, error);
                 if (!ok) return false;
@@ -652,7 +668,7 @@ struct Runtime::Impl {
             if (encoder && (!coalesced || (!fuseGroups && boundary))) closeEncoder();
             if (!encoder) {
                 encoder = metal4 ? (id)[(id<MTL4CommandBuffer>)command computeCommandEncoder]
-                                 : (id)[(id<MTLCommandBuffer>)command computeCommandEncoder];
+                                 : (id)[(id<MTLCommandBuffer>)command computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
                 if (!encoder) return fail(error, "ANR compute encoder allocation failed");
                 if (metal4) {
                     auto enc = (id<MTL4ComputeCommandEncoder>)encoder;
@@ -692,13 +708,24 @@ struct Runtime::Impl {
 
         for (const Batch &batch : batches) {
             const auto &group = *batch.plan;
-            for (size_t sIdx = 0; sIdx < group.size(); ++sIdx) {
-                const Dispatch &dispatch = group[sIdx];
+            bool boundary = true;
+            size_t wave = 0;
+            for (const Dispatch &dispatch : group) {
+                if (dispatch.helper >= 0 && !extras.afterInputs) continue;
+                const bool hazard = !dagBarriers || dispatch.wave != wave;
+                wave = dispatch.wave;
+                if (dispatch.helper >= 0) {
+                    if (!beginDispatch(boundary, hazard)) return false;
+                    boundary = false;
+                    extras.afterInputs(encoder, frameBuffers[frameSlot], cutSamples, unsigned(dispatch.helper));
+                    continue;
+                }
                 Stage &stage = *dispatch.slots[frameSlot];
                 if (profiling) {
                     [(id<MTL4CommandBuffer>)command writeTimestampIntoHeap:profileHeap atIndex:profileBase + stageIdx * 2];
                 }
-                if (!beginDispatch(sIdx == 0, !dagBarriers || dispatch.needsBarrier)) return false;
+                if (!beginDispatch(boundary, hazard)) return false;
+                boundary = false;
                 if (metal4) {
                     auto enc = (id<MTL4ComputeCommandEncoder>)encoder;
                     [enc setComputePipelineState:stage.pipeline];
@@ -1003,11 +1030,12 @@ struct Runtime::Impl {
         }
     }
 
-    AccessMap build_v2_plans() {
-        // Opt-in only: ASAP wave reordering cuts barriers (31 -> 24) but hurts
-        // producer->consumer SLC/L2 cache locality on Apple M5 (+5% at 1440p).
+    AccessMap build_v2_plans(size_t samples, size_t frame) {
+        // Each barrier drains the GPU, about 7 us on Apple M5. Earliest-wave
+        // order shares them between independent dispatches of the no-matrix
+        // graph. The generic graph keeps program order for cache locality.
         const char *env = getenv("FSR4_ANR_WAVE_SCHEDULE");
-        const bool waves = env && strcmp(env, "1") == 0;
+        const bool waves = env ? strcmp(env, "1") == 0 : requiresNoMatrix;
         AccessMap access;
         std::map<std::string, size_t> imageIDs;
         for (auto &entry : stages[0]) {
@@ -1025,6 +1053,22 @@ struct Runtime::Impl {
                         uses.push_back({it->second, binding.writable});
                     }
                 }
+            }
+        }
+        // The no-matrix input kernel ignores the temporal-valid bit, so the
+        // caller can detect scene cuts from its samples and clear the bit
+        // before the next reader. Hazards place both steps in the graph.
+        if (samples != SIZE_MAX) {
+            const size_t cells = SIZE_MAX - 2;
+            access[&cutStages[0]] = {{samples, false}, {cells, true}};
+            access[&cutStages[1]] = {{cells, true}, {frame, true}};
+            Plan &pair = plans.at("pair");
+            auto input = std::find_if(pair.begin(), pair.end(), [](const Dispatch &d) { return d.slots[0]->buffers.count("cutSamples"); });
+            for (int step : {1, 0}) {
+                Dispatch helper;
+                helper.slots.fill(&cutStages[step]);
+                helper.helper = step;
+                input = pair.insert(std::next(input), helper) - 1;
             }
         }
         // Copy references in original program order before scheduling either plan.
@@ -1131,6 +1175,8 @@ struct Runtime::Impl {
                 if (trace && !strcmp(trace, "1") && !plan.empty()) {
                     fprintf(stderr, "ANR plan %s%s: %zu dispatches, %zu internal barriers\n",
                             groups == &combinedPlans ? "pair+" : "", name.c_str(), plan.size(), plan.back().wave);
+                    for (const auto &d : plan)
+                        fprintf(stderr, "  %2zu %s\n", d.wave, d.helper < 0 ? d.slots[0]->kernel.c_str() : d.helper ? "cut decide" : "cut luma");
                 }
             }
         }
@@ -1147,6 +1193,7 @@ struct Runtime::Impl {
 
     bool init_v2(std::string &error, unsigned reqWidth, unsigned reqHeight, Encoding reqEncoding, PhaseMode phaseMode) {
         isV2 = true;
+        requiresNoMatrix = [manifest[@"requires_no_matrix"] boolValue];
         releaseName = utf8(manifest[@"release"] ?: @"FG-V.B20");
         backendName = utf8(manifest[@"backend"] ?: @"packed");
         encoding = reqEncoding;
@@ -1504,7 +1551,21 @@ struct Runtime::Impl {
         }
 
         build_plan_refs();
-        AccessMap access = build_v2_plans();
+        inputFrame = [selectedVariant[@"inputs"][@"frame"] unsignedIntValue];
+        size_t samples = SIZE_MAX;
+        if (requiresNoMatrix) {
+            size_t users = 0;
+            for (const auto &dispatch : plans.at("pair")) {
+                const Stage &stage = *dispatch.slots[0];
+                auto it = stage.buffers.find("cutSamples");
+                if (it == stage.buffers.end()) continue;
+                ++users;
+                if (stage.kernel == "fg_lite_lowband.slang:trust_half_image_pick_occl_tex_sil_low"
+                    && it->second < sizes.size() && sizes[it->second] == 320 * 180 * 16) samples = it->second;
+            }
+            if (users != 1) samples = SIZE_MAX;
+        }
+        AccessMap access = build_v2_plans(samples, inputFrame);
         id<MTLBuffer> stagingWeights = [device newBufferWithBytes:weights.bytes
                                                            length:weights.length
                                                           options:MTLResourceStorageModeShared];
@@ -1571,12 +1632,13 @@ struct Runtime::Impl {
 
         finalize_v2_plans(access, offsets, sizes);
 
+        if (samples != SIZE_MAX && offsets[samples] == SIZE_MAX) cutSamples = buffers[samples];
+
         NSDictionary *inputs = selectedVariant[@"inputs"];
         inputColor0 = [inputs[@"color0"] unsignedIntValue];
         inputColor1 = [inputs[@"color1"] unsignedIntValue];
         inputDepth0 = [inputs[@"depth0"] unsignedIntValue];
         inputDepth1 = [inputs[@"depth1"] unsignedIntValue];
-        inputFrame = [inputs[@"frame"] unsignedIntValue];
         for (NSArray *pair in selectedVariant[@"swaps"]) {
             bufferSwaps.emplace_back([pair[0] unsignedIntValue], [pair[1] unsignedIntValue]);
         }
@@ -1614,6 +1676,7 @@ Runtime::~Runtime() = default;
 unsigned Runtime::width() const { return impl->width; }
 unsigned Runtime::height() const { return impl->height; }
 bool Runtime::is_v2() const { return impl->isV2; }
+bool Runtime::has_cut_samples() const { return impl->cutSamples != nil; }
 bool Runtime::mpp_active() const { return impl->mppActive; }
 Encoding Runtime::encoding() const { return impl->encoding; }
 std::string Runtime::release_name() const { return impl->releaseName; }
@@ -1669,7 +1732,7 @@ bool Runtime::pair(id command, bool metal4, id<MTLTexture> color, id<MTLTexture>
                    id<MTLTexture> motion, const void *frame, size_t frameBytes, std::string &error) {
     auto &r = *impl;
     if (!r.initialized) return r.fail(error, "ANR runtime not initialized");
-    if (!command || [command device] != r.device || !color || !depth || !motion || !frame || frameBytes != 204) {
+    if (!command || [command device] != r.device || !color || !depth || !motion || !r.accepts_frame(frame, frameBytes)) {
         return r.fail(error, "ANR pair contract mismatch");
     }
     if (metal4) {
@@ -1738,7 +1801,7 @@ bool Runtime::frame_combined(id command, bool metal4, id<MTLTexture> color, id<M
     auto &r = *impl;
     if (!r.initialized) return r.fail(error, "ANR runtime not initialized");
     if (!command || [command device] != r.device || !color || !depth || !motion
-        || !frame || frameBytes != 204 || phaseCount > 2 || (phaseCount && (!outputs || !phases))) {
+        || !r.accepts_frame(frame, frameBytes) || phaseCount > 2 || (phaseCount && (!outputs || !phases))) {
         return r.fail(error, "ANR frame contract mismatch");
     }
     id<MTLTexture> o0 = phaseCount >= 1 ? outputs[0] : nil;
@@ -1792,7 +1855,7 @@ bool Runtime::profile_pair(id<MTL4CommandBuffer> command, id<MTL4CounterHeap> he
                            std::vector<StageProfile> &stages, std::string &error) {
     auto &r = *impl;
     if (!r.initialized) return r.fail(error, "ANR runtime not initialized");
-    if (!command || !heap || [command device] != r.device || !color || !depth || !motion || !frame || frameBytes != 204) {
+    if (!command || !heap || [command device] != r.device || !color || !depth || !motion || !r.accepts_frame(frame, frameBytes)) {
         return r.fail(error, "ANR profile_pair contract mismatch");
     }
     r.update_borrowed_residency(color, depth, motion, r.output);
