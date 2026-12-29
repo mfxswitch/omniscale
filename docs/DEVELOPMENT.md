@@ -113,8 +113,8 @@ Copy the published [FSR 3 frame generator](https://github.com/mfxswitch/fsr3-mfx
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
 make -C ../fsr4-mfxplugin plugins-all
 python3 tools/installer/stage_plugins.py --fsr ../fsr4-mfxplugin/build/plugins
-GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.4
-python3 tools/installer/release.py v5.4 --check-repo OWNER/REPO
+GH_REPO=OWNER/REPO make release INSTALLER_VERSION=v5.5
+python3 tools/installer/release.py v5.5 --check-repo OWNER/REPO
 (cd dist/release && shasum -a 256 -c SHA256SUMS)
 ```
 
@@ -154,8 +154,8 @@ a temporary test package and tests the SDKs.
 
 The release writes the following files under `dist/release/` for the example version.
 
-- `OmniScale-Installer-v5.4.pkg`
-- `Runtime-SDK-v5.4.zip` with the `MFXSwitchRuntime` and `MFXSwitchRuntimeBundled` SDKs
+- `OmniScale-Installer-v5.5.pkg`
+- `Runtime-SDK-v5.5.zip` with the `MFXSwitchRuntime` and `MFXSwitchRuntimeBundled` SDKs
 - `SHA256SUMS`
 
 The package contains all four FSR 4 upscalers, the common and Ultra Performance weights for Full and Lite, and the iOS framework. The release checks compare each plugin’s requirements with the FSR 4 initializer list and verify all four weight files. An isolated first-launch test starts with an empty registry and checks that only the four FSR models become available after weight installation. ANR assets are imported separately. Signing is ad hoc. The command does not notarize, tag or publish.
