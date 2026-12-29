@@ -50,17 +50,58 @@ struct ExperimentalBadge: View {
     }
 }
 
+struct PluginUpdateButton: View {
+    let update: PluginUpdate
+    let updates: PluginUpdates
+    let host: any PluginUpdateHost
+    var body: some View {
+        Button("Update Now") { updates.check(update, in: host) }
+            .disabled(updates.updating.contains(update.plugin.id) || !host.acceptsUpdates)
+    }
+}
+
+/// The update settings of one plugin, for either plugin window.
+struct PluginUpdateControls: View {
+    let update: PluginUpdate?
+    let hasFeed: Bool
+    let updates: PluginUpdates
+    let host: any PluginUpdateHost
+
+    var body: some View {
+        if let update {
+            HStack {
+                Toggle("Automatic updates", isOn: Binding(
+                    get: { updates.optedIn(update) },
+                    set: { updates.setAutomatic($0, for: update, in: host) }))
+                    .disabled(!updates.enabled)
+                if !updates.automatic(update) {
+                    PluginUpdateButton(update: update, updates: updates, host: host).buttonStyle(.bordered)
+                }
+            }
+            if let status = updates.status[update.plugin.id] {
+                Text(verbatim: status).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+        } else if hasFeed {
+            Text("Updates unavailable. Check the plugin ID and feed URL.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct AutomaticPluginUpdatesToggle: View {
+    let updates: PluginUpdates
+    var body: some View {
+        Toggle("Automatically Update Plugins", isOn: Binding(
+            get: { updates.enabled }, set: { updates.setEnabled($0) }))
+    }
+}
+
 struct UpscalerPluginView: View {
     @Bindable var plugins: UpscalerPlugins
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @State private var addingURL = false
     @State private var removing: UpscalerPlugin?
-
-    private func updateButton(_ update: PluginUpdate) -> some View {
-        Button("Update Now") { plugins.checkForUpdate(update) }
-            .disabled(plugins.updating.contains(update.plugin.id) || plugins.busy)
-    }
 
     private func statusRow(_ item: UpscalerPlugin) -> some View {
         HStack(spacing: 16) {
@@ -95,9 +136,7 @@ struct UpscalerPluginView: View {
                 Spacer()
                 if plugins.busy { ProgressView().controlSize(.small) }
             }
-            Toggle("Automatically Update Plugins", isOn: Binding(
-                get: { plugins.automaticUpdates },
-                set: { plugins.setAutomaticUpdates($0) }))
+            AutomaticPluginUpdatesToggle(updates: plugins.updates)
             if let failure = plugins.failure {
                 Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -116,28 +155,12 @@ struct UpscalerPluginView: View {
                             Text(verbatim: item.displayModelID)
                                 .foregroundStyle(.secondary).textSelection(.enabled)
                             statusRow(item)
-                            if let update {
-                                HStack {
-                                    Toggle("Automatic updates", isOn: Binding(
-                                        get: { plugins.optedIn(update) },
-                                        set: { plugins.setAutomatic($0, for: update) }))
-                                        .disabled(!plugins.automaticUpdates)
-                                    if !plugins.automatic(update) {
-                                        updateButton(update).buttonStyle(.bordered)
-                                    }
-                                }
-                                if let status = plugins.updateStatus[item.id] {
-                                    Text(verbatim: status).font(.caption).fixedSize(horizontal: false, vertical: true)
-                                }
-                            } else if item.feedURL != nil {
-                                Text("Updates unavailable. Check the plugin ID and feed URL.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
+                            PluginUpdateControls(update: update, hasFeed: item.feedURL != nil, updates: plugins.updates, host: plugins)
                         }
                         Spacer()
                         Menu {
-                            if let update = PluginUpdate(item), plugins.automatic(update) {
-                                updateButton(update)
+                            if let update = PluginUpdate(item), plugins.updates.automatic(update) {
+                                PluginUpdateButton(update: update, updates: plugins.updates, host: plugins)
                                 Divider()
                             }
                             Button("Remove…", role: .destructive) { removing = item }

@@ -15,6 +15,35 @@ import build_app
 import release
 
 
+class FrameGeneratorTests(unittest.TestCase):
+    def bundle(self, folder, **changes):
+        identifier, = build_app.RELEASE_GENERATORS
+        contents = Path(folder) / "FSR3.mfxframegen/Contents"
+        (contents / "MacOS").mkdir(parents=True, exist_ok=True)
+        (contents / "Resources").mkdir(exist_ok=True)
+        info = dict(CFBundleIdentifier=identifier, CFBundleExecutable="Generator", CFBundlePackageType="BNDL",
+                    CFBundleVersion="1", SUFeedURL="https://example.org/feed.xml", SUPublicEDKey="key",
+                    SUVerifyUpdateBeforeExtraction=True, SUAllowsKeyRotationBeforeExtraction=False,
+                    SUAllowsPackageUpdates=False) | changes
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        (contents / "Resources/manifest.json").write_text(json.dumps(dict(type="frame-generator", id=identifier)))
+        subprocess.run(["lipo", "/usr/bin/true", "-thin", "arm64e", "-output", contents / "MacOS/Generator"], check=True)
+        subprocess.run(["codesign", "-fs", "-", contents.parent], check=True, capture_output=True)
+        return contents.parent
+
+    def test_release_generators(self):
+        with tempfile.TemporaryDirectory() as folder:
+            good = self.bundle(folder)
+            build_app.check_generators([good], release=True)
+            for bundles in ([], [good, good]):
+                with self.assertRaises(ValueError):
+                    build_app.check_generators(bundles, release=True)
+            for change in (dict(CFBundleIdentifier="org.other"), dict(SUFeedURL="http://example.org/feed.xml"),
+                           dict(SUAllowsPackageUpdates=True)):
+                with self.assertRaises(ValueError):
+                    build_app.check_generators([self.bundle(folder, **change)], release=True)
+
+
 class ProviderIDTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

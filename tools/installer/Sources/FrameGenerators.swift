@@ -41,11 +41,21 @@ final class FrameGenerators {
     private(set) var selectionFailure: String?
     private(set) var importFailure: String?
     var pending: Import?
+    let updates: PluginUpdates
+
+    /// Generators that ship with the app.
+    private var bundled: [FrameGeneratorPlugin] = []
+    var hasMissingDefaults: Bool {
+        bundled.contains { item in !installed.contains { $0.manifest.id == item.manifest.id } }
+    }
 
     private let store: URL
     private let settings: URL
+    /// Which bundled build was offered last, by plugin ID.
+    private var offers: URL { store.appendingPathComponent("bundled.json") }
 
-    init(root: URL = Payload.installRoot) {
+    init(root: URL = Payload.installRoot, updates: PluginUpdates = .shared) {
+        self.updates = updates
         store = root.appendingPathComponent("FrameGenerators")
         settings = root.appendingPathComponent("dist/crossover/fg-settings.conf")
     }
@@ -59,6 +69,47 @@ final class FrameGenerators {
         let saved = FrameMode(rawValue: String(value ?? "")) ?? .metalfx
         needsANR = anr == nil && saved != .metalfx
         mode = anr == nil ? .metalfx : saved
+        updates.reconcile(self)
+    }
+
+    /// Install the generators in the app on first launch and update them with the app. Follows the
+    /// rules for bundled upscalers: a removed plugin stays removed until the user restores it, and
+    /// a build installed by the user or from its feed is left alone.
+    func prepareDefaults(from folder: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/FrameGenerators"),
+                         restore: Bool = false) {
+        perform {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            bundled = try files.filter { $0.pathExtension == FrameGeneratorPlugin.pathExtension }.map(FrameGeneratorPlugin.open)
+            guard !bundled.isEmpty else { return }
+            updates.trust(bundled.compactMap(PluginUpdate.init))
+            refresh()
+            var offered = offeredBuilds()
+            let before = offered
+            defer { if offered != before { try? saveOffers(offered) } }
+            for item in bundled {
+                let key = item.manifest.id
+                if let active = installed.first(where: { $0.manifest.id == key }) {
+                    guard active.id == offered[key], active.id != item.id,
+                          let old = PluginUpdate.Build(active.feed?.build), let new = PluginUpdate.Build(item.feed?.build),
+                          new > old else { continue }
+                } else if offered[key] != nil && !restore { continue }
+                try replace(with: item)
+                offered[key] = item.id
+            }
+        }
+    }
+
+    func restoreDefaults() {
+        guard !importing else { return }
+        prepareDefaults(restore: true)
+    }
+
+    private func offeredBuilds() -> [String: String] {
+        (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: offers))) ?? [:]
+    }
+
+    private func saveOffers(_ value: [String: String]) throws {
+        try JSONEncoder().encode(value).write(to: offers, options: .atomic)
     }
 
     func clearFailures() {
@@ -98,13 +149,15 @@ final class FrameGenerators {
 
     /// One build per plugin ID. A game using the old build moves to the new one.
     func install(_ item: Import) {
-        perform {
-            try item.plugin.install(in: store)
-            refresh()
-            let old = installed.filter { $0.manifest.id == item.plugin.manifest.id && $0.id != item.plugin.id }
-            if old.contains(where: { $0.id == selected?.id }) { try write(item.plugin.selector) }
-            for build in old { try FileManager.default.removeItem(at: build.url) }
-        }
+        perform { try replace(with: item.plugin) }
+    }
+
+    private func replace(with plugin: FrameGeneratorPlugin) throws {
+        try plugin.install(in: store)
+        refresh()
+        let old = installed.filter { $0.manifest.id == plugin.manifest.id && $0.id != plugin.id }
+        if old.contains(where: { $0.id == selected?.id }) { try write(plugin.selector) }
+        for build in old { try FileManager.default.removeItem(at: build.url) }
     }
 
     /// Turn a generator off before deleting it.
@@ -116,7 +169,14 @@ final class FrameGenerators {
                 try ANRPlugin.remove(in: store)
             } else {
                 if selected?.id == item.id { try write(FrameMode.metalfx.rawValue) }
+                // Remember the removal even if the user installed this plugin before the app included it.
+                var offered = offeredBuilds()
+                if offered[item.manifest.id] == nil, let copy = bundled.first(where: { $0.manifest.id == item.manifest.id }) {
+                    offered[item.manifest.id] = copy.id
+                    try saveOffers(offered)
+                }
                 try FileManager.default.removeItem(at: item.url)
+                updates.forget(item.manifest.id)
             }
         }
     }
@@ -155,5 +215,37 @@ final class FrameGenerators {
         try await Task.detached(priority: .userInitiated) { [store] in
             try ANRPlugin.update(in: store)
         }.value
+    }
+}
+
+extension PluginUpdate {
+    init?(_ plugin: FrameGeneratorPlugin) { self.init(plugin.updatable) }
+}
+
+private extension FrameGeneratorPlugin {
+    var updatable: PluginUpdate.Plugin {
+        .init(id: manifest.id, sha256: id, role: manifest.type, pathExtension: Self.pathExtension,
+              version: feed?.build, path: url.path, feedURL: feed?.url, publicKey: feed?.publicKey, team: feed?.team,
+              adHoc: feed?.adHoc == true, experimental: manifest.experimental == true, issue: nil)
+    }
+}
+
+extension FrameGenerators: PluginUpdateHost {
+    var updatable: [PluginUpdate] { installed.compactMap(PluginUpdate.init) }
+    var acceptsUpdates: Bool { !importing && pending == nil }
+    var updatedMessage: String { String(localized: "Updated. Running games switch to the new version.") }
+    var updateInspector: PluginUpdate.Inspector { { try FrameGeneratorPlugin.open($0).updatable } }
+
+    func activate(_ candidate: PluginUpdate.Plugin, at bundle: URL, for update: PluginUpdate,
+                  isCurrent: () -> Bool) async throws {
+        while importing { try await Task.sleep(for: .milliseconds(100)) }
+        guard pending == nil, isCurrent(), installed.contains(where: { $0.id == update.plugin.sha256 }),
+              let plugin = try? FrameGeneratorPlugin.open(bundle), plugin.id == candidate.sha256
+        else { throw PluginUpdate.Failure.changed }
+        do { try replace(with: plugin) } catch {
+            refresh()
+            throw PluginUpdate.Failure.changed
+        }
+        refresh()
     }
 }

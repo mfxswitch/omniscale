@@ -13,6 +13,7 @@ enum ManagerTest {
         }
         if CommandLine.arguments[1] == "--release" { return try await exerciseRelease(CommandLine.arguments) }
         if CommandLine.arguments[1] == "--discover" { return try await exerciseDiscovery(CommandLine.arguments) }
+        if CommandLine.arguments[1] == "--generator-updates" { return try await exerciseGeneratorUpdates(CommandLine.arguments) }
         if CommandLine.arguments[1] == "--updates" { return try await exerciseUpdates(CommandLine.arguments) }
         let customID = "org.example.custom"
         func fixture(_ id: String, experimental: Bool = false) throws -> UpscalerPlugin {

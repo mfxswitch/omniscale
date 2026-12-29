@@ -61,8 +61,8 @@ struct OmniScaleApp: App {
                     ))
                 }
                 Toggle("Automatically Update Plugins", isOn: Binding(
-                    get: { plugin.library.upscalers.automaticUpdates },
-                    set: { plugin.library.upscalers.setAutomaticUpdates($0) }
+                    get: { PluginUpdates.shared.enabled },
+                    set: { PluginUpdates.shared.setEnabled($0) }
                 ))
             }
             CommandMenu("Plugins") {
@@ -540,6 +540,7 @@ final class MFXSwitchController {
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
         refresh()
+        generators.prepareDefaults()
         updateANR()
         #if !MFXSWITCH_TEST_EMPTY_WEIGHTS
         if FileManager.default.isWritableFile(atPath: provider.directory.appendingPathComponent("weights/sha256").path) {

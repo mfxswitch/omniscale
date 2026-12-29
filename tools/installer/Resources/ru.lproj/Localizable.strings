@@ -294,6 +294,7 @@
 "Update Now" = "Обновить сейчас";
 "Checking for updates…" = "Проверка обновлений…";
 "Up to date" = "Установлена последняя версия";
+"Updated. Running games switch to the new version." = "Обновлено. Запущенные игры перейдут на новую версию.";
 "Updated. Restart games to use the new version." = "Обновлено. Перезапустите игры, чтобы использовать новую версию.";
 "Update requires additional weights. Current version kept." = "Для обновления нужны дополнительные веса. Сохранена текущая версия.";
 "Update is incompatible with this Mac." = "Обновление несовместимо с этим Mac.";

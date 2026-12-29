@@ -379,6 +379,38 @@ def bundle_plugins(contents: Path, directory: Path, *, release: bool):
     (destination / "active.json").write_text(json.dumps({"version": 1, "plugins": rows}, indent=2) + "\n")
 
 
+RELEASE_GENERATORS = {"io.github.mfxswitch.fsr3-mfxframegen"}
+
+
+def check_generators(bundles, *, release: bool):
+    """Check bundled frame generators. The manager validates them again before installing."""
+    found = set()
+    for source in bundles:
+        run(["codesign", "--verify", "--strict", "--all-architectures", source])
+        manifest = json.loads((source / "Contents/Resources/manifest.json").read_text())
+        info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
+        identifier = manifest["id"]
+        if manifest["type"] != "frame-generator" or info["CFBundleIdentifier"] != identifier or identifier in found:
+            raise ValueError(f"Unexpected or duplicate frame generator ID in {source}")
+        if release and (not info.get("SUFeedURL", "").startswith("https://") or not info.get("SUPublicEDKey") or
+                        info.get("SUVerifyUpdateBeforeExtraction") is not True or
+                        info.get("SUAllowsKeyRotationBeforeExtraction") is not False or
+                        info.get("SUAllowsPackageUpdates") is not False):
+            raise ValueError(f"Expected a Sparkle-enabled frame generator at {source}")
+        found.add(identifier)
+    if release and found != RELEASE_GENERATORS:
+        raise ValueError(f"Expected the frame generators {sorted(RELEASE_GENERATORS)}, found {sorted(found)}")
+
+
+def bundle_generators(contents: Path, directory: Path, *, release: bool):
+    bundles = sorted(directory.glob("*.mfxframegen"))
+    check_generators(bundles, release=release)
+    destination = contents / "Resources/FrameGenerators"
+    destination.mkdir()
+    for source in bundles:
+        shutil.copytree(source, destination / source.name, symlinks=True)
+
+
 def app_plist(version, manifest, release):
     info = plistlib.loads(info_plist(version, manifest["name"]).encode())
     if release and "-beta." not in version and manifest["id"] == repository_id(build_sparkle.APP_REPO):
@@ -386,7 +418,8 @@ def app_plist(version, manifest, release):
     return info
 
 
-def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugins: Path | None = None) -> Path:
+def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugins: Path | None = None,
+              generators: Path | None = None) -> Path:
     if rev != "HEAD" and subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != rev:
         raise ValueError("Check out the requested revision before building the manager")
     manifest = mfxswitch_manifest(version, release=release)
@@ -421,6 +454,10 @@ def build_app(version: str, rev: str, out: Path, *, release: bool = False, plugi
         raise ValueError("Release plugins are required")
     if plugins is not None:
         bundle_plugins(app / "Contents", plugins, release=release)
+    if release and generators is None:
+        raise ValueError("Release frame generators are required")
+    if generators is not None:
+        bundle_generators(app / "Contents", generators, release=release)
     package_anr(resources)
     # Ad-hoc signature: required to run on Apple Silicon. Not notarized.
     run(["codesign", "--force", "--sign", "-", "--timestamp=none", app])
@@ -486,13 +523,16 @@ def main():
     p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", default=str(ROOT / "dist" / "local"))
     p.add_argument("--plugins", type=Path, help="Directory of .mfxplugin bundles to include")
+    p.add_argument("--generators", type=Path, help="Directory of .mfxframegen bundles to include")
     p.add_argument("--pkg", action="store_true", help="also build OmniScale-Installer-<version>-Local.pkg")
     args = p.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     staged = ROOT / "build/ReleasePlugins"
     plugins = args.plugins or (staged if staged.is_dir() else None)
-    app = build_app(args.version, args.rev, out, plugins=plugins)
+    staged = ROOT / "build/ReleaseFrameGenerators"
+    generators = args.generators or (staged if staged.is_dir() else None)
+    app = build_app(args.version, args.rev, out, plugins=plugins, generators=generators)
     print(app)
     if args.pkg:
         build_pkg(app, args.version, out)

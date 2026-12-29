@@ -76,6 +76,7 @@ def check_payload(app, crossover, version):
             raise ValueError(f"Plugin weight requirements do not match FSR 4 initializer metadata at {path}")
         if any(info[key] != value for key, value in row.items()):
             raise ValueError(f"Incorrect bundled plugin at {path}")
+    installer.check_generators(sorted((resources / "FrameGenerators").iterdir()), release=True)
     for obsolete in (frameworks / "libMFXSwitch.dylib", resources / "NativeRuntime",
                      provider / "include/mfxswitch.h", provider / "iOS/include/mfxswitch.h",
                      provider / "iOS/lib/libMFXSwitch.a", resources / "MFXSwitchANR"):
@@ -308,9 +309,13 @@ def stage_artifacts(version, stage, pkg, updates=()):
     return [*artifacts, sums]
 
 
-def release(version, out, plugins):
+def release(version, out, plugins, generators):
     if not any(plugins.glob("*.mfxplugin")):
         raise ValueError(f"Stage the release .mfxplugin bundles in {plugins} or pass --plugins")
+    try:
+        installer.check_generators(sorted(generators.glob("*.mfxframegen")), release=True)
+    except ValueError as error:
+        raise ValueError(f"{error}. Stage them in {generators} or pass --generators") from error
     expected = installer.provider_id(release=True)
     print("Release provider:", expected, flush=True)
     commit = revision()
@@ -325,7 +330,7 @@ def release(version, out, plugins):
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         stage = Path(tmp)
-        app = installer.build_app(version, commit, stage, release=True, plugins=plugins)
+        app = installer.build_app(version, commit, stage, release=True, plugins=plugins, generators=generators)
         pkg = installer.build_pkg(app, version, stage)
         extracted = stage / "extracted" / app.name
         check_pkg(pkg, expected, extracted)
@@ -352,6 +357,7 @@ if __name__ == "__main__":
     parser.add_argument("version", help="Release version such as v5.0 or v5.0-beta.1")
     parser.add_argument("--out", type=Path, default=ROOT / "dist/release")
     parser.add_argument("--plugins", type=Path, default=ROOT / "build/ReleasePlugins")
+    parser.add_argument("--generators", type=Path, default=ROOT / "build/ReleaseFrameGenerators")
     parser.add_argument("--check-repo", metavar="OWNER/REPO",
                         help="verify the existing package against the intended GitHub destination")
     args = parser.parse_args()
@@ -364,6 +370,6 @@ if __name__ == "__main__":
             check_pkg(pkg, expected)
             print(f"{pkg}: verified {expected}")
         else:
-            release(args.version, args.out.resolve(), args.plugins.resolve())
+            release(args.version, args.out.resolve(), args.plugins.resolve(), args.generators.resolve())
     except (ValueError, KeyError, zipfile.BadZipFile) as error:
         parser.error(str(error))

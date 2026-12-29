@@ -4,22 +4,30 @@ import Security
 
 /// Local per-user engine plugins. Inspect the manifest and signature without
 /// loading executable code in the manager. The approved bundle hash is the selector.
-struct FrameGeneratorPlugin: Identifiable {
-    struct Manifest: Decodable {
+struct FrameGeneratorPlugin: Identifiable, Sendable {
+    struct Manifest: Decodable, Sendable {
         let type, id, name, version: String
         let schemaVersion, abi, multiplier: Int
         let experimental: Bool?
         /// ANR keeps its release name, FG-V.B20.
         var displayVersion: String { version.first?.isNumber == true ? "v" + version : version }
     }
+    /// Optional Sparkle settings from Contents/Info.plist.
+    struct Feed: Sendable {
+        let build, url, publicKey: String
+        let team: String?
+        let adHoc: Bool
+    }
     let id: String
     let manifest: Manifest
     let url: URL
+    let feed: Feed?
     var selector: String { "plugin:" + id }
     static var store: URL { Payload.installRoot.appendingPathComponent("FrameGenerators") }
     /// Upscaler plugins use .mfxplugin.
     static let pathExtension = "mfxframegen"
     static let binary = "Contents/MacOS/Generator"
+    static let info = "Contents/Info.plist"
     static let metadata = "Contents/Resources/manifest.json"
     /// OmniScale assembles this one from the user's ANR import. See ANRPlugin.
     var isANR: Bool { manifest.id == ANRPlugin.identifier }
@@ -71,7 +79,25 @@ struct FrameGeneratorPlugin: Identifiable {
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), nil) == errSecSuccess
         else { throw invalid }
         let listing = try files(in: url).map { $0.path + "\0" + $0.hash + "\n" }.joined()
-        return Self(id: hex(SHA256.hash(data: Data(listing.utf8))), manifest: manifest, url: url)
+        let info = (try? file(info, limit: 65536)).flatMap { try? Data(contentsOf: $0) }
+        return Self(id: hex(SHA256.hash(data: Data(listing.utf8))), manifest: manifest, url: url,
+                    feed: info.flatMap { feed($0, id: manifest.id, code: code) })
+    }
+
+    /// Require the same settings as upscaler plugins. Without them the plugin works but does not update.
+    private static func feed(_ data: Data, id: String, code: SecStaticCode) -> Feed? {
+        guard let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              info["CFBundleIdentifier"] as? String == id, let build = info["CFBundleVersion"] as? String,
+              info["SUVerifyUpdateBeforeExtraction"] as? Bool == true,
+              info["SUAllowsKeyRotationBeforeExtraction"] as? Bool == false,
+              info["SUAllowsPackageUpdates"] as? Bool == false,
+              let url = info["SUFeedURL"] as? String, let key = info["SUPublicEDKey"] as? String else { return nil }
+        var details: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &details) == errSecSuccess,
+              let signing = details as? [String: Any], let flags = signing[kSecCodeInfoFlags as String] as? UInt32
+        else { return nil }
+        return Feed(build: build, url: url, publicKey: key, team: signing[kSecCodeInfoTeamIdentifier as String] as? String,
+                    adHoc: SecCodeSignatureFlags(rawValue: flags).contains(.adhoc))
     }
 
     /// Check a bundle the user chose. Installed copies are named by digest only.

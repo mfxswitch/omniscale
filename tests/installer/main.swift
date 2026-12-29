@@ -1441,6 +1441,58 @@ do {
     check(generators.installed.isEmpty && generators.selected == nil && saved().contains("mode=metalfx\n"),
           "removing the selected generator restores the default")
 
+    // Generators that ship with the app.
+    let media = scratch.appendingPathComponent("bundled generators")
+    func ship(_ build: Int) throws {
+        try? fm.removeItem(at: media)
+        try fm.createDirectory(at: media, withIntermediateDirectories: true)
+        let url = media.appendingPathComponent("Shipped.mfxframegen")
+        try fm.moveItem(at: try bundle("io.github.example.shipped", "v\(build)"), to: url)
+        try FileManager.default.removeItem(at: url.appendingPathComponent("Contents/MacOS/Generator"))
+        try fm.copyItem(at: scratch.appendingPathComponent("stub"), to: url.appendingPathComponent("Contents/MacOS/Generator"))
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "io.github.example.shipped", "CFBundleVersion": "\(build)", "CFBundlePackageType": "BNDL",
+            "CFBundleExecutable": "Generator", "SUFeedURL": "https://github.com/example/shipped/releases/latest/download/a.mfxframegen.xml",
+            "SUPublicEDKey": Data(count: 32).base64EncodedString(), "SUVerifyUpdateBeforeExtraction": true,
+            "SUAllowsKeyRotationBeforeExtraction": false, "SUAllowsPackageUpdates": false]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: url.appendingPathComponent("Contents/Info.plist"))
+        check(runCommand("/usr/bin/codesign", ["-fs", "-", url.path]).ok, "sign the shipped generator")
+    }
+    func versions() -> [String] { generators.installed.map(\.manifest.version) }
+    check(runCommand("/usr/bin/xcrun", ["clang", "-dynamiclib", "-o", scratch.appendingPathComponent("stub").path,
+                                        "-x", "c", "/dev/null"]).ok, "build a stub")
+    let elsewhere = FrameGenerators(root: scratch.appendingPathComponent("no generators"))
+    elsewhere.prepareDefaults(from: scratch.appendingPathComponent("missing"))
+    check(elsewhere.failure == nil && !elsewhere.hasMissingDefaults, "an app without generators is fine")
+    try ship(1)
+    generators.prepareDefaults(from: media)
+    check(versions() == ["v1"] && generators.failure == nil && generators.selected == nil, "install a shipped generator without selecting it")
+    let update = try unwrap(PluginUpdate(try unwrap(generators.installed.first)))
+    check(update.build == PluginUpdate.Build("1") && generators.updates.optedIn(update), "a shipped generator can update itself")
+    generators.select(.metalfx, plugin: generators.installed[0])
+    try ship(2)
+    generators.prepareDefaults(from: media)
+    check(versions() == ["v2"] && generators.selected?.manifest.version == "v2", "an app update replaces its own generator")
+    try ship(1)
+    generators.prepareDefaults(from: media)
+    check(versions() == ["v2"], "never go back to an older build")
+    generators.remove(generators.installed[0])
+    generators.prepareDefaults(from: media)
+    check(versions().isEmpty && generators.hasMissingDefaults, "a removed generator stays removed")
+    generators.prepareDefaults(from: media, restore: true)
+    check(versions() == ["v1"] && !generators.hasMissingDefaults, "restore a removed generator")
+    try ship(3)
+    generators.inspect(media.appendingPathComponent("Shipped.mfxframegen"))
+    generators.install(try unwrap(generators.pending))
+    generators.pending = nil
+    try ship(4)
+    generators.prepareDefaults(from: media)
+    check(versions() == ["v3"], "keep a build the user installed")
+    generators.remove(generators.installed[0])
+    try fm.removeItem(at: root.appendingPathComponent("FrameGenerators/bundled.json"))
+    generators.prepareDefaults(from: scratch.appendingPathComponent("missing"))
+
     generators.importANR(from: scratch.appendingPathComponent("missing"))
     check(generators.importing, "import in the background")
     wait(10) { !generators.importing }

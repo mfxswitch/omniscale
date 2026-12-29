@@ -15,7 +15,25 @@ Select a generator under **Frame Generation** in the main window, or choose **Us
 Keep frame generation enabled inside the game. Running games switch once the new plugin is ready.
 
 The manager checks the signature for integrity, including ad hoc signatures. It does not authenticate a publisher.
-Installation is per user. ZIP files, update feeds and automatic updates are not supported for generators yet.
+Installation is per user. ZIP files and installation from a URL are not supported for generators yet.
+
+## Updates
+
+A generator with the optional [update settings](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_FRAME_GENERATORS.md#publish-updates)
+in its `Info.plist` can update from its own appcast. Turn on **Automatic updates** for the plugin, or choose
+**Update Now**. **Automatically Update Plugins** is shared with upscalers. The archive must be signed with the
+installed plugin's key and come from the publisher its ID names. An updated generator stays selected, and
+running games switch to the new version.
+
+## Bundled generators
+
+The app can include generators in `Contents/Resources/FrameGenerators`. OmniScale installs them on first launch
+without selecting them, and they update from their own feeds like any other plugin. An app update replaces a
+bundled generator only if the installed copy is the one the app put there and the new build is higher. Builds
+installed by the user or from the feed are kept. A removed generator stays removed until the user chooses
+**Restore Bundled Plugins**. `FrameGenerators/bundled.json` records what was offered.
+
+Pass `--generators DIR` to `build_app.py`, or stage the bundles in `build/ReleaseFrameGenerators`.
 
 ## Storage and loading
 
@@ -30,7 +48,7 @@ frames. If the build is missing, damaged or incompatible, or `prepare` returns f
 
 ## Test
 
-`make test-frame-generator FG_PLUGIN=/path/to/FSR31.mfxframegen` switches between stub plugins in the middle of a
+`make test-frame-generator FG_PLUGIN=/path/to/FSR3.mfxframegen` switches between stub plugins in the middle of a
 stream, then runs an isolated install and GPU test of the reference implementation. It checks both depth
 conventions, history reset, fallback, quitting and a modified bundle.
 

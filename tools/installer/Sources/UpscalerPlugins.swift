@@ -176,8 +176,7 @@ final class UpscalerPlugins {
     private let tool: String
     private let provider: String
 
-    private(set) var updating: Set<String> = []
-    private(set) var updateStatus: [String: String] = [:]
+    let updates: PluginUpdates
     private var bundledPlugins: [UpscalerPlugin] = []
     var hasMissingDefaults: Bool {
         // Match the helper's restore rules. A replacement can occupy either identity.
@@ -185,49 +184,7 @@ final class UpscalerPlugins {
             !installed.contains { $0.id == bundled.id || $0.modelID == bundled.modelID }
         }
     }
-    private var defaultPublishers: Set<String> = []
     private var preparedDefaults = false
-    private var subscriptions: [String: String]
-    private let defaults: UserDefaults
-    private let updateRoot: URL
-    @ObservationIgnored private var drivers: [String: PluginUpdater] = [:]
-    private static let subscriptionsKey = "AutomaticPluginUpdates"
-
-    private static let globalKey = "AutomaticPluginUpdatesEnabled"
-    private(set) var automaticChoice: Bool?
-    var automaticUpdates: Bool { automaticChoice ?? false }
-
-    func setAutomaticUpdates(_ enabled: Bool) {
-        defaults.set(enabled, forKey: Self.globalKey)
-        let changed = enabled != automaticUpdates
-        automaticChoice = enabled
-        guard changed else { return }
-        for (id, driver) in drivers where optedIn(driver.update) {
-            if enabled || driver.manual {
-                driver.setScheduling(enabled)
-            } else {
-                stopDriver(id)
-                updateStatus[id] = nil
-            }
-        }
-        if enabled { reconcileUpdates() }
-    }
-
-    func automatic(_ update: PluginUpdate) -> Bool {
-        automaticUpdates && optedIn(update)
-    }
-
-    func optedIn(_ update: PluginUpdate) -> Bool {
-        if let choice = subscriptions[update.plugin.id] { return choice == update.preference }
-        return defaultPublishers.contains(update.preference)
-    }
-
-    func setAutomatic(_ enabled: Bool, for update: PluginUpdate) {
-        subscriptions[update.plugin.id] = enabled ? update.preference : "off"
-        defaults.set(subscriptions, forKey: Self.subscriptionsKey)
-        stopDriver(update.plugin.id)
-        if automatic(update) { startDriver(update, check: true) }
-    }
 
     func restoreDefaults() {
         guard !busy else { return }
@@ -245,120 +202,8 @@ final class UpscalerPlugins {
         }.value
     }
 
-    private func stopDriver(_ id: String) {
-        drivers.removeValue(forKey: id)?.stop()
-        updating.remove(id)
-    }
-
-    private func reconcileUpdates() {
-        let updates = installed.compactMap(PluginUpdate.init)
-        for (id, driver) in drivers where !updates.contains(where: {
-            $0.plugin.sha256 == driver.update.plugin.sha256 && $0.preference == driver.update.preference
-        }) { stopDriver(id) }
-        for update in updates where drivers[update.plugin.id] == nil {
-            let driver = PluginUpdater(update, root: updateRoot)
-            if automatic(update) || FileManager.default.fileExists(atPath: driver.receipt.path) {
-                startDriver(update, check: false)
-            }
-        }
-    }
-
-    func checkForUpdate(_ update: PluginUpdate) {
-        let id = update.plugin.id
-        guard !busy, pending == nil, !updating.contains(id) else { return }
-        if let driver = drivers[id] { driver.checkNow() }
-        else { startDriver(update, check: true) }
-    }
-
-    private func startDriver(_ update: PluginUpdate, check: Bool) {
-        let id = update.plugin.id
-        let driver = PluginUpdater(update, root: updateRoot)
-        driver.setScheduling(automatic(update))
-        drivers[id] = driver
-        updating.insert(id)
-        driver.notify = { [weak self, weak driver] event in
-            guard let self, let driver, self.drivers[id] === driver else { return }
-            self.updating.remove(id)
-            switch event {
-            case .ready:
-                if !self.automatic(update) { self.stopDriver(id) }
-            case .checking:
-                self.updating.insert(id)
-                self.updateStatus[id] = String(localized: "Checking for updates…")
-            case .current: self.updateStatus[id] = String(localized: "Up to date")
-            case .failed: self.updateStatus[id] = String(localized: "Couldn’t download the update or read the feed.")
-            case .rejected: self.updateStatus[id] = String(localized: "Update verification failed. Current version kept.")
-            case .installed(let version):
-                self.updating.insert(id)
-                self.activate(driver, version: version)
-            }
-        }
-        Task {
-            do {
-                guard drivers[id] === driver else { return }
-                try await driver.start(tool: tool, check: check)
-            } catch {
-                guard drivers[id] === driver else { return }
-                driver.notify?(.rejected)
-                stopDriver(id)
-            }
-        }
-    }
-
-    private func activate(_ driver: PluginUpdater, version: String) {
-        let update = driver.update, bundle = driver.bundle
-        let item = update.plugin
-        Task {
-            defer {
-                if drivers[item.id] === driver {
-                    stopDriver(item.id)
-                    if automatic(update) { startDriver(update, check: false) }
-                }
-            }
-            do {
-                let candidate = try await Task.detached(priority: .utility) { [tool] in
-                    let candidate = try update.inspect(bundle, tool: tool)
-                    try update.validate(candidate, version: version)
-                    return candidate
-                }.value
-                // Network requests never hold the manager's write lock. Serialize
-                // publication with imports, refreshes and other completed downloads.
-                while busy { try await Task.sleep(for: .milliseconds(100)) }
-                guard pending == nil, installed.contains(where: { $0.sha256 == item.sha256 && $0.id == item.id }),
-                      drivers[item.id] === driver else { throw PluginUpdate.Failure.changed }
-                busy = true
-                writing = true
-                defer { busy = false; writing = false }
-                let result = await Task.detached { [tool, provider] in
-                    runCommand(tool, ["update", provider, bundle.path, candidate.sha256, item.sha256])
-                }.value
-                guard result.ok else { throw PluginUpdate.Failure.changed }
-                try? FileManager.default.removeItem(at: driver.directory)
-                await reload()
-                updateStatus[item.id] = String(localized: "Updated. Restart games to use the new version.")
-            } catch PluginUpdate.Failure.weights {
-                updateStatus[item.id] = String(localized: "Update requires additional weights. Current version kept.")
-            } catch PluginUpdate.Failure.incompatible {
-                updateStatus[item.id] = String(localized: "Update is incompatible with this Mac.")
-            } catch PluginUpdate.Failure.changed {
-                updateStatus[item.id] = String(localized: "Couldn’t install the update. Refresh and try again.")
-            } catch PluginUpdate.Failure.identity {
-                updateStatus[item.id] = String(localized: "Update verification failed. Current version kept.")
-            } catch {
-                updateStatus[item.id] = String(localized: "Couldn’t download the update or read the feed.")
-            }
-        }
-    }
-
-    init(contents: URL = Bundle.main.bundleURL.appendingPathComponent("Contents"),
-         defaults: UserDefaults = .standard, updateRoot: URL? = nil) {
-        self.defaults = defaults
-        automaticChoice = defaults.object(forKey: Self.globalKey) as? Bool
-        self.updateRoot = updateRoot ?? URL.applicationSupportDirectory
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "OmniScale")
-            .appendingPathComponent("PluginUpdates")
-            .appendingPathComponent(Bundle.main.bundleURL.lastPathComponent)
-        subscriptions = defaults.dictionary(forKey: Self.subscriptionsKey) as? [String: String] ?? [:]
+    init(contents: URL = Bundle.main.bundleURL.appendingPathComponent("Contents"), updates: PluginUpdates = .shared) {
+        self.updates = updates
         tool = contents.appendingPathComponent("Helpers/UpscalerTool").path
         provider = contents.appendingPathComponent("Resources/MFXSwitch").path
     }
@@ -475,12 +320,7 @@ final class UpscalerPlugins {
             withExtendedLifetime(extraction) {}
             writing = false
             if succeeded && arguments.first == "remove" {
-                stopDriver(arguments[2])
-                if subscriptions[arguments[2]] != "off" {
-                    subscriptions.removeValue(forKey: arguments[2])
-                    defaults.set(subscriptions, forKey: Self.subscriptionsKey)
-                }
-                updateStatus[arguments[2]] = nil
+                updates.forget(arguments[2])
             }
             let operationError = failure
             // An archive may add some weights before hitting a conflict.
@@ -570,7 +410,7 @@ final class UpscalerPlugins {
             if let data = await call([restore ? "restore" : "seed", provider]),
                let seeds = try? JSONDecoder().decode([UpscalerPlugin].self, from: data) {
                 bundledPlugins = seeds
-                defaultPublishers = Set(seeds.compactMap { PluginUpdate($0)?.preference })
+                updates.trust(seeds.compactMap(PluginUpdate.init))
                 preparedDefaults = true
             } else {
                 // A read-only account can still use an existing installation.
@@ -587,7 +427,7 @@ final class UpscalerPlugins {
             let inventory = try JSONDecoder().decode(Inventory.self, from: data)
             failure = setupFailure
             installed = inventory.plugins
-            reconcileUpdates()
+            updates.reconcile(self)
             hasInventory = true
             sets = Dictionary(grouping: inventory.weights, by: \.modelID).map { model, files in
                 let users = installed.filter { plugin in
@@ -646,5 +486,49 @@ final class UpscalerPlugins {
             failure = String(localized: "Couldn’t complete the plugin operation.")
         }
         return nil
+    }
+}
+
+extension PluginUpdate {
+    init?(_ plugin: UpscalerPlugin) { self.init(plugin.updatable) }
+}
+
+private extension UpscalerPlugin {
+    var updatable: PluginUpdate.Plugin {
+        .init(id: id, sha256: sha256, role: modelID, pathExtension: "mfxplugin", version: version, path: path,
+              feedURL: feedURL, publicKey: publicKey, team: team, adHoc: adHoc == true,
+              experimental: experimental == true, issue: issue)
+    }
+}
+
+extension UpscalerPlugins: PluginUpdateHost {
+    var updatable: [PluginUpdate] { installed.compactMap(PluginUpdate.init) }
+    var acceptsUpdates: Bool { !busy && pending == nil }
+    var updatedMessage: String { String(localized: "Updated. Restart games to use the new version.") }
+    var updateInspector: PluginUpdate.Inspector {
+        { [tool] url in
+            let result = runCommand(tool, ["inspect", url.path])
+            guard result.ok, let item = try? JSONDecoder().decode(UpscalerPlugin.self, from: Data(result.output.utf8))
+            else { throw PluginUpdate.Failure.identity }
+            return item.updatable
+        }
+    }
+
+    func activate(_ candidate: PluginUpdate.Plugin, at bundle: URL, for update: PluginUpdate,
+                  isCurrent: () -> Bool) async throws {
+        // Network requests never hold the manager's write lock. Serialize
+        // publication with imports, refreshes and other completed downloads.
+        while busy { try await Task.sleep(for: .milliseconds(100)) }
+        let item = update.plugin
+        guard pending == nil, installed.contains(where: { $0.sha256 == item.sha256 && $0.id == item.id }),
+              isCurrent() else { throw PluginUpdate.Failure.changed }
+        busy = true
+        writing = true
+        defer { busy = false; writing = false }
+        let result = await Task.detached { [tool, provider] in
+            runCommand(tool, ["update", provider, bundle.path, candidate.sha256, item.sha256])
+        }.value
+        guard result.ok else { throw PluginUpdate.Failure.changed }
+        await reload()
     }
 }

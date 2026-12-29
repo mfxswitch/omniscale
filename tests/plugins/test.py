@@ -54,6 +54,21 @@ def check(tmp):
         subprocess.run(["codesign", "-fs", "-", bundle], check=True, capture_output=True)
         return bundle
 
+    def generator(identifier, version, folder, feed):
+        bundle = folder / "Example.mfxframegen"
+        contents = bundle / "Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Resources").mkdir()
+        (contents / "Resources/manifest.json").write_text(json.dumps(dict(schemaVersion=1, type="frame-generator",
+            abi=1, id=identifier, name="Example", version=version, multiplier=2, experimental=True)))
+        (contents / "Info.plist").write_bytes(plistlib.dumps(dict(CFBundleIdentifier=identifier, CFBundleName="Example",
+            CFBundlePackageType="BNDL", CFBundleVersion=version, CFBundleExecutable="Generator", **feed)))
+        subprocess.run(["clang++", "-std=c++17", "-dynamiclib", "-arch", "arm64", "-arch", "x86_64",
+                        f'-DSTUB_NAME="{identifier}"', ROOT / "tests/provider/stub_generator.cpp",
+                        "-o", contents / "MacOS/Generator"], check=True)
+        subprocess.run(["codesign", "-fs", "-", bundle], check=True, capture_output=True)
+        return bundle
+
     def tool(*args, error=None):
         p = subprocess.run([tmp / "manager", *args], capture_output=True, text=True)
         assert "executed " not in p.stderr, "Manager ran plugin code"
@@ -180,6 +195,8 @@ def check(tmp):
                     "tools/installer/Sources/Shell.swift", "tools/installer/Sources/NativeLaunch.swift",
                     "tools/installer/Sources/UpscalerPlugins.swift", "tools/installer/Sources/PluginUpdates.swift", "tools/installer/Sources/PluginDiscovery.swift",
                     "tools/installer/Sources/PluginOrigin.swift",
+                    *(f"tools/installer/Sources/{name}.swift" for name in
+                      ("FrameGenerators", "FrameGeneratorPlugin", "ANRPlugin", "ANRRuntime", "Payload")),
                     "tests/plugins/Manager.swift", "tests/plugins/Updates.swift", "tests/plugins/Discovery.swift",
                     "-o", binary], cwd=ROOT, check=True,
                    env=dict(os.environ, CLANG_MODULE_CACHE_PATH=str(ROOT / "build/swift-module-cache")))
@@ -220,10 +237,10 @@ def check(tmp):
     subprocess.run(["zip", "-qr", archive, new_update.name], cwd=tmp, check=True)
     signature = subprocess.check_output([tmp / "sign_update", "--ed-key-file", "-", archive],
                                         input=private + "\n", text=True).strip()
-    def serve(sig, origin=base):
+    def serve(sig, origin=base, name="new.zip"):
         (web / "feed.xml").write_text(f"""<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
         <channel><title>Plugin</title><item><title>2.10</title><sparkle:version>2.10</sparkle:version>
-        <enclosure url="{origin}/new.zip" {sig} type="application/octet-stream"/></item></channel></rss>""")
+        <enclosure url="{origin}/{name}" {sig} type="application/octet-stream"/></item></channel></rss>""")
     # Untrusted network archives must stay inside private staging.
     for i, path in enumerate(["../escaped", "a.mfxplugin/Contents/../../escaped", "/absolute", "other.txt"]):
         bad = tmp / f"unsafe-{i}.zip"
@@ -250,6 +267,19 @@ def check(tmp):
                 assert tool("list", provider)[0]["sha256"] == new["sha256"]
                 tool("remove", provider, new["id"], new["sha256"])
                 tool("restore", provider)
+        # The same updater installs frame generators.
+        generator_id = "org.example.generator" + uuid.uuid4().hex
+        media = tmp / "generators"
+        shipped, newer = (generator(generator_id, version, folder, feed) for version, folder in
+                          (("2.9", media), ("2.10", tmp / "newer")))
+        archive = web / "generator.zip"
+        subprocess.run(["zip", "-qr", archive, newer.name], cwd=newer.parent, check=True)
+        signature = subprocess.check_output([tmp / "sign_update", "--ed-key-file", "-", archive],
+                                            input=private + "\n", text=True).strip()
+        for mode in ("invalid", "origin", "manual", "scheduled"):
+            serve(signature.replace('edSignature="', 'edSignature="AA') if mode == "invalid" else signature,
+                  "https://fork.invalid" if mode == "origin" else base, archive.name)
+            subprocess.run([binary, "--generator-updates", media, mode, tmp], check=True, timeout=40)
     finally:
         server.shutdown()
         server.server_close()

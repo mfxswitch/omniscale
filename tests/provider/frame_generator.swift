@@ -22,6 +22,13 @@ enum Payload {
         defer { try? FileManager.default.removeItem(at: variant) }
         try FileManager.default.copyItem(at: source, to: variant)
         try Data("model".utf8).write(to: variant.appendingPathComponent("Contents/Resources/model.bin"))
+        if FileManager.default.fileExists(atPath: variant.appendingPathComponent(FrameGeneratorPlugin.info).path) {
+            // Bundles with an Info.plist seal their resources.
+            precondition((try? FrameGeneratorPlugin.inspect(variant)) == nil)
+            let sign = try Process.run(URL(fileURLWithPath: "/usr/bin/codesign"), arguments: ["-fs", "-", variant.path])
+            sign.waitUntilExit()
+            precondition(sign.terminationStatus == 0)
+        }
         let changed = try FrameGeneratorPlugin.inspect(variant)
         precondition(changed.id != item.id)
         try changed.install()

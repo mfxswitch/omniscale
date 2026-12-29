@@ -96,7 +96,7 @@ struct ContentView: View {
                     }
                 }
                 if appUpdates.shouldOffer {
-                    AutomaticUpdatesNotice(updates: appUpdates, plugins: library.upscalers)
+                    AutomaticUpdatesNotice(updates: appUpdates)
                 }
                 librarySection
             }
@@ -1132,7 +1132,6 @@ private struct UpscalerPicker: View {
 
 private struct AutomaticUpdatesNotice: View {
     let updates: AppUpdates
-    let plugins: UpscalerPlugins
     @State private var confirming = false
     @State private var includePlugins = true
 
@@ -1142,7 +1141,7 @@ private struct AutomaticUpdatesNotice: View {
             Spacer()
             Button("No") { updates.setAutomatic(false) }
             Button("Yes") {
-                includePlugins = plugins.automaticChoice ?? true
+                includePlugins = PluginUpdates.shared.automaticChoice ?? true
                 confirming = true
             }
         }
@@ -1159,7 +1158,7 @@ private struct AutomaticUpdatesNotice: View {
                     Button("Cancel") { confirming = false }.keyboardShortcut(.cancelAction)
                     Button("Enable") {
                         confirming = false
-                        plugins.setAutomaticUpdates(includePlugins)
+                        PluginUpdates.shared.setEnabled(includePlugins)
                         updates.setAutomatic(true)
                     }
                     .keyboardShortcut(.defaultAction)

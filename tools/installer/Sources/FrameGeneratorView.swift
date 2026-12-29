@@ -14,6 +14,7 @@ struct FrameGeneratorView: View {
                 Spacer()
                 if generators.importing { ProgressView().controlSize(.small) }
             }
+            AutomaticPluginUpdatesToggle(updates: generators.updates)
             if let failure = generators.failure {
                 Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -23,6 +24,9 @@ struct FrameGeneratorView: View {
             }
             HStack {
                 Button("Install from File…") { choose() }
+                if generators.hasMissingDefaults {
+                    Button("Restore Bundled Plugins") { generators.restoreDefaults() }
+                }
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     generators.clearFailures()
                     generators.refresh()
@@ -74,21 +78,27 @@ struct FrameGeneratorView: View {
     }
 
     private func row(_ item: FrameGeneratorPlugin) -> some View {
-        HStack(alignment: .top) {
+        let update = PluginUpdate(item)
+        return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(verbatim: item.manifest.name).font(.headline)
                     if item.manifest.experimental == true { ExperimentalBadge() }
                 }
-                pluginIdentifierText(item.manifest.id, detail: item.manifest.displayVersion)
+                pluginIdentifierText(item.manifest.id, detail: item.manifest.displayVersion, host: update?.feed.host)
                     .foregroundStyle(.secondary).textSelection(.enabled)
-                    .help(item.manifest.id + "\nSHA-256 " + item.id)
+                    .help([item.manifest.id, "SHA-256 " + item.id, update?.feed.absoluteString].compactMap { $0 }.joined(separator: "\n"))
                 Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                PluginUpdateControls(update: update, hasFeed: item.feed != nil, updates: generators.updates, host: generators)
             }
             Spacer()
             Menu {
                 if item.isANR {
                     Button("Import ANR…") { settingUpANR = true }
+                    Divider()
+                }
+                if let update, generators.updates.automatic(update) {
+                    PluginUpdateButton(update: update, updates: generators.updates, host: generators)
                     Divider()
                 }
                 Button("Remove…", role: .destructive) { removing = item }

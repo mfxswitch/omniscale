@@ -32,7 +32,7 @@ static runtime takes priority and controls provider loading itself.
 Without a compatible provider the launcher leaves rendering to system MetalFX.
 OmniScale packages a [provider](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PROVIDER.md) and its model data.
 
-Run `python3 tools/installer/build_app.py v5.3 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists.
+Run `python3 tools/installer/build_app.py v5.3 --out build/launcher --plugins build/ReleasePlugins` in a prepared checkout. Without `--plugins`, the build includes plugins from `build/ReleasePlugins` if that directory exists. Frame generators work the same way with `--generators` and `build/ReleaseFrameGenerators`.
 
 Local builds use `org.fsr4mac.installer.local` for app preferences and
 `fsr4-native-macos-local` under Application Support and Caches for provider
@@ -106,6 +106,8 @@ the macOS and iPhoneOS SDKs, and the Homebrew dependencies listed under
 once per checkout. Keep generated data under the ignored `build/` folder.
 
 Stage the four [FSR plugins](https://github.com/pikandchute/fsr4-mfxplugin) with the same Sparkle feed URLs, keys and versions as the published release. The staging tool verifies the signatures of all four bundles. Use an empty output directory. Keep DLLs, private weights and signing keys outside the staging area. No active plugins are copied from the manager registry.
+
+Copy the published [FSR 3 frame generator](https://github.com/mfxswitch/fsr3-mfxframegen) release bundle into `build/ReleaseFrameGenerators`. The release build requires exactly this generator, with its update settings.
 
 ```sh
 python3 tools/fsr412/import_model.py --dll /path/to/amdvkffx64.dll --with-shaders
