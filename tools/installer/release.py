@@ -264,7 +264,11 @@ def app_update(version, stage, app, provider):
         raise ValueError("The OmniScale Keychain signing key does not match SUPublicEDKey")
     archive = stage / update_name(version)
     feed = stage / "appcast.xml"
-    run("ditto", "-c", "-k", "--keepParent", app, archive)
+    # Extended attributes would become ._ files, which break the signature in unzip.
+    run("ditto", "-c", "-k", "--keepParent", "--norsrc", app, archive)
+    with zipfile.ZipFile(archive) as contents:
+        if any(Path(name).name.startswith("._") for name in contents.namelist()):
+            raise ValueError("Unexpected AppleDouble files in the update archive")
     with tempfile.TemporaryDirectory(dir=stage) as tmp:
         run("ditto", "-xk", archive, tmp)
         run("codesign", "--verify", "--deep", "--strict", Path(tmp) / app.name)
