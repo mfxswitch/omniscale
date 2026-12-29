@@ -1208,7 +1208,7 @@ do {
     try fm.removeItem(at: fsr.provider)
     try fm.createSymbolicLink(at: fsr.provider, withDestinationURL: anr)
     try fsr.registerOnInstall()
-    let marker = fsr.anrDirectory.deletingLastPathComponent().appendingPathComponent("FrameGenerators/anr/Contents/Resources/runtime/manifest.json")
+    let marker = support.appendingPathComponent(ProviderChannels.root + "/FrameGenerators/anr/Contents/Resources/runtime/manifest.json")
     for available in [true, false] {
         if available { write("{}", marker) } else { try fm.removeItem(at: marker) }
         try fsr.registerOnInstall()
@@ -1389,6 +1389,87 @@ for chip in ["Apple M1 Max", "Apple M3 Pro", "Apple M4 Max", "Apple M5", "Mac"] 
 }
 for chip in ["Apple M5 Pro", "Apple M5 Max", "Apple M5 Ultra", "Apple M10 Max"] {
     check(Chip.benchmarkHeights(for: chip) == [1080, 1440, 2160], chip)
+}
+
+// Frame generator manager: install, replace, remove and keep the selection valid.
+do {
+    let fm = FileManager.default
+    func unwrap<T>(_ value: T?) throws -> T {
+        guard let value else { throw CocoaError(.featureUnsupported) }
+        return value
+    }
+    let root = scratch.appendingPathComponent("frame generators")
+    let settings = root.appendingPathComponent("dist/crossover/fg-settings.conf")
+    func bundle(_ id: String, _ version: String, _ ext: String = "mfxframegen") throws -> URL {
+        let url = scratch.appendingPathComponent("\(id)-\(version).\(ext)")
+        for path in ["Contents/MacOS", "Contents/Resources"] {
+            try fm.createDirectory(at: url.appendingPathComponent(path), withIntermediateDirectories: true)
+        }
+        try fm.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: url.appendingPathComponent("Contents/MacOS/Generator"))
+        try Data(#"{"schemaVersion":1,"type":"frame-generator","abi":1,"id":"\#(id)","name":"\#(id)","version":"\#(version)","multiplier":2}"#.utf8)
+            .write(to: url.appendingPathComponent("Contents/Resources/manifest.json"))
+        return url
+    }
+    func saved() -> String { (try? String(contentsOf: settings, encoding: .utf8)) ?? "" }
+    let generators = FrameGenerators(root: root)
+    generators.inspect(try bundle("org.a", "1"))
+    check(generators.pending?.replacing.isEmpty == true && generators.installed.isEmpty, "ask before installing a generator")
+    generators.install(try unwrap(generators.pending))
+    generators.pending = nil
+    generators.inspect(try bundle("org.b", "1"))
+    generators.install(try unwrap(generators.pending))
+    generators.pending = nil
+    check(generators.installed.map(\.manifest.id) == ["org.a", "org.b"] && generators.failure == nil, "install generators")
+    generators.inspect(scratch.appendingPathComponent("org.a-1.mfxframegen"))
+    check(generators.pending == nil && generators.failure != nil, "reject an installed build")
+    generators.inspect(try bundle("org.c", "1", "mfxplugin"))
+    check(generators.pending == nil && generators.failure?.contains("Manage Upscalers") == true, "point upscalers at their manager")
+    generators.inspect(try bundle(ANRPlugin.identifier, "1"))
+    check(generators.pending == nil && generators.failure != nil, "ANR comes only from an import")
+
+    generators.select(.metalfx, plugin: generators.installed[0])
+    generators.inspect(try bundle("org.a", "2"))
+    check(generators.pending?.replacing.map(\.manifest.version) == ["1"], "warn before replacing a generator")
+    let next = try unwrap(generators.pending)
+    generators.install(next)
+    generators.pending = nil
+    check(generators.installed.map(\.manifest.version) == ["2", "1"] && generators.selected?.id == next.id &&
+          saved().contains(next.plugin.selector), "a replacement stays selected")
+    generators.remove(generators.installed[1])
+    check(generators.selected?.id == next.id, "removing another generator keeps the selection")
+    generators.remove(generators.installed[0])
+    check(generators.installed.isEmpty && generators.selected == nil && saved().contains("mode=metalfx\n"),
+          "removing the selected generator restores the default")
+
+    generators.importANR(from: scratch.appendingPathComponent("missing"))
+    check(generators.importing, "import in the background")
+    wait(10) { !generators.importing }
+    check(!generators.importing && generators.importFailure != nil && generators.anr == nil, "report a failed ANR import")
+
+    // v5.3 saved the same mode but kept its import elsewhere.
+    generators.select(.anr3x)
+    check(generators.needsANR && generators.mode == .metalfx && saved().contains("mode=anr3x\n"), "ask for ANR again after v5.3")
+    generators.select(.metalfx)
+    check(!generators.needsANR, "choosing the default dismisses the ANR notice")
+    generators.select(.anr3x)
+
+    let store = root.appendingPathComponent("FrameGenerators")
+    for version in ["1", "2"] {
+        try fm.createDirectory(at: store, withIntermediateDirectories: true)
+        let build = try FrameGeneratorPlugin.inspect(try bundle(ANRPlugin.identifier, "anr" + version))
+        try build.install(in: store)
+        try? fm.removeItem(at: store.appendingPathComponent("anr"))
+        try fm.createSymbolicLink(atPath: store.appendingPathComponent("anr").path, withDestinationPath: build.id)
+    }
+    generators.refresh()
+    check(generators.anr?.manifest.version == "anr2" && generators.installed.isEmpty, "list the current ANR build apart")
+    check(generators.mode == .anr3x && !generators.needsANR, "importing ANR restores the saved mode")
+    generators.select(.anr)
+    check(generators.mode == .anr, "select ANR")
+    generators.remove(try unwrap(generators.anr))
+    let left = try fm.contentsOfDirectory(atPath: store.path)
+    check(generators.anr == nil && generators.mode == .metalfx && saved().contains("mode=metalfx\n") && left.isEmpty,
+          "removing ANR deletes every build and restores the default")
 }
 
 if failures > 0 {

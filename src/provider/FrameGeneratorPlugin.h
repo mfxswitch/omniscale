@@ -65,6 +65,10 @@ inline std::string anr_key(const std::string &link) {
     return valid_key(key) ? key : std::string{};
 }
 
+inline bool prepares(const MFXSwitchFrameGenerator *api) {
+    return api->structSize >= MFXSWITCH_FIELD_END(MFXSwitchFrameGenerator, prepare) && api->prepare;
+}
+
 struct Generator {
     const MFXSwitchFrameGenerator *api = nullptr;
     OmniScaleANRSelect select = nullptr; // only for the build OmniScale assembled
@@ -83,7 +87,7 @@ inline Generator load_generator(NSString *root, const std::string &key, bool anr
     if (!image) return {};
     auto entry = (MFXSwitchFrameGeneratorEntry)dlsym(image, "mfxswitch_get_frame_generator");
     auto api = entry ? entry(MFXSWITCH_FRAME_GENERATOR_ABI) : nullptr;
-    if (!api || api->structSize < sizeof(*api) || api->abiVersion != MFXSWITCH_FRAME_GENERATOR_ABI ||
+    if (!api || api->structSize < MFXSWITCH_FIELD_END(MFXSwitchFrameGenerator, releaseState) || api->abiVersion != MFXSWITCH_FRAME_GENERATOR_ABI ||
         !api->identifier || !*api->identifier || !api->encode || !api->releaseState) {
         dlclose(image);
         return {};

@@ -8,11 +8,15 @@ enum Payload {
 @main struct TestInstall {
     static func main() throws {
         let source = URL(fileURLWithPath: CommandLine.arguments[1])
-        let item = try FrameGeneratorPlugin.inspect(source)
+        let item = try FrameGeneratorPlugin.open(source)
         try item.install()
         try item.install()
         let installed = FrameGeneratorPlugin.inventory()
         precondition(installed.count == 1 && installed[0].id == item.id)
+        let upscaler = source.deletingPathExtension().appendingPathExtension("mfxplugin")
+        try FileManager.default.copyItem(at: source, to: upscaler)
+        defer { try? FileManager.default.removeItem(at: upscaler) }
+        precondition((try? FrameGeneratorPlugin.inspect(upscaler)) != nil && (try? FrameGeneratorPlugin.open(upscaler)) == nil)
         // Resources are part of the identity and are installed too.
         let variant = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: variant) }

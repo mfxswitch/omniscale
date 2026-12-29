@@ -180,6 +180,7 @@ struct LiveState {
     std::mutex mutex;
     std::map<Key, std::shared_ptr<View>> views;
     std::vector<std::shared_ptr<View>> retired;
+    std::shared_ptr<View> prepared; // ready for a stream that has not started
     std::map<Key, Failure> failures;
     std::deque<PendingExtra> pendingExtras;
     std::map<uint64_t, std::pair<std::weak_ptr<View>, unsigned>> inFlightExtraTickets;
@@ -607,6 +608,12 @@ std::shared_ptr<View> create(const Fsr4AnrFrame &f, MTLPixelFormat outputFmt,
     return v;
 }
 
+bool matches(const View &v, const std::string &directory, uint32_t width, uint32_t height,
+             int encoding, MTLPixelFormat format) {
+    return v.directory == directory && v.width == width && v.height == height && v.encoding == encoding
+        && v.outputFormat == format && !v.failed;
+}
+
 void harvest_cuts(View &v) {
     for (auto &slot : v.slots) {
         if (!slot.cutPending || __atomic_load_n((uint32_t *)slot.completion.contents, __ATOMIC_ACQUIRE) != 1) continue;
@@ -870,6 +877,41 @@ void update_slot_residency(FrameSlot &slot, id<MTLTexture> c, id<MTLTexture> d, 
 
 } // namespace
 
+int fsr4_anr_prepare(void *device, uint32_t width, uint32_t height, uint32_t outputFormat, int colorEncoding) {
+    @autoreleasepool {
+        auto &state = live_state();
+        const auto format = MTLPixelFormat(outputFormat);
+        Fsr4AnrFrame f = {};
+        f.device = device;
+        f.rw = f.uw = width;
+        f.rh = f.uh = height;
+        f.colorEncoding = colorEncoding;
+        std::string directory;
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            directory = runtime_path(width, height);
+            if (directory.empty()) return 0;
+            const auto &ready = state.prepared;
+            if (ready && ready->device == (__bridge id)device
+                && matches(*ready, directory, width, height, colorEncoding, format)) return 1;
+        }
+        // Compiling can take seconds. Another stream may encode meanwhile.
+        std::shared_ptr<View> view;
+        std::string error;
+        try {
+            @try { view = create(f, format, directory, error); }
+            @catch (NSException *exception) { error = exception.reason.UTF8String ?: "exception"; }
+        } catch (const std::exception &exception) { error = exception.what(); }
+        if (!view) {
+            NSLog(@"ANR: cannot prepare %ux%u: %s", width, height, error.c_str());
+            return 0;
+        }
+        std::lock_guard<std::mutex> lock(state.mutex);
+        state.prepared = std::move(view);
+        return 1;
+    }
+}
+
 int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
     @autoreleasepool {
         auto &state = live_state();
@@ -978,15 +1020,16 @@ int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame) {
 
         auto &view = views[ownerKey];
         if (view && view->gpu_failed()) return reject("ANR: GPU failure; restart game");
-        if (view && (view->directory != directory || view->width != f.uw || view->height != f.uh
-                     || view->encoding != f.colorEncoding
-                     || view->outputFormat != output.pixelFormat || view->failed)) {
+        if (view && !matches(*view, directory, f.uw, f.uh, f.colorEncoding, output.pixelFormat)) {
             if (!view->finished()) retired.push_back(view);
             else harvest_cuts(*view);
             view.reset();
         }
 
         std::string error;
+        if (!view && state.prepared && state.prepared->device == device
+            && matches(*state.prepared, directory, f.uw, f.uh, f.colorEncoding, output.pixelFormat))
+            view = std::move(state.prepared);
         if (!view) {
             try {
                 @try { view = create(f, output.pixelFormat, directory, error); }
@@ -1393,6 +1436,7 @@ extern "C" void fsr4_anr_mode_changed(int mode) {
         }
         state.views.clear();
         state.failures.clear();
+        if (!wantAnr) state.prepared.reset();
     }
     collect();
     snprintf(status.reason, sizeof status.reason, "%s",

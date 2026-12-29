@@ -1,8 +1,8 @@
 # Capture upscaler inputs
 
-Keep OmniScale open and start a game with temporal upscaling enabled. While the game is rendering, press **Control–Option–Command–C**. Press it again to stop early. You can also use **Upscalers → Capture Upscaler Inputs** when one game is rendering.
+Keep OmniScale open and start a game with temporal upscaling enabled. While the game is rendering, press **Control–Option–Command–C**. Press it again to stop early. You can also use **Plugins → Capture Upscaler Inputs** when one game is rendering.
 
-Open **Upscalers → Show Captures in Finder** to find the recordings in `~/Movies/OmniScale`. Each file holds up to 150 complete frames or 2,000,000,000 bytes including metadata, whichever comes first. At high resolutions the size limit can be reached in a fraction of a second. Captures include the game's rendered scene. Check what you record before sharing.
+Open **Plugins → Show Captures in Finder** to find the recordings in `~/Movies/OmniScale`. Each file holds up to 150 complete frames or 2,000,000,000 bytes including metadata, whichever comes first. At high resolutions the size limit can be reached in a fraction of a second. Captures include the game's rendered scene. Check what you record before sharing.
 
 OmniScale records the first temporal scaler to encode after the request and follows that instance. Recording ends after three seconds of inactivity. If GPU readback or storage falls behind, OmniScale saves the complete prefix instead of skipping frames. Capture adds GPU and disk work, so measure performance with recording off.
 

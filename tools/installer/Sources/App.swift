@@ -65,11 +65,12 @@ struct OmniScaleApp: App {
                     set: { plugin.library.upscalers.setAutomaticUpdates($0) }
                 ))
             }
-            CommandMenu("Upscalers") {
-                Button("Manage Plugins…") {
+            CommandMenu("Plugins") {
+                Button("Manage Upscalers…") {
                     delegate.openLauncher?(id: "main")
                     plugin.library.upscalers.showing = true
                 }
+                Button("Manage Frame Generators…") { delegate.openLauncher?(id: "framegen") }
                 Button("Manage Weights…") { delegate.openLauncher?(id: "weights") }
                 Divider()
                 Button("Benchmark Upscalers…") { delegate.openLauncher?(id: "benchmark") }
@@ -136,6 +137,12 @@ struct OmniScaleApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .windowResizability(.contentSize)
+        Window("Frame Generators", id: "framegen") {
+            FrameGeneratorView(generators: overrides.generators)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 600, height: 450)
         Window("Weight Manager", id: "weights") {
             WeightManager(plugins: plugin.library.upscalers)
         }
@@ -340,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) { activity.capture.shutdown() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard hasPendingChanges() || overrides.importingANR else { return .terminateNow }
+        guard hasPendingChanges() || overrides.generators.importing else { return .terminateNow }
         // Keep the normal event loop running so main-actor completion handlers
         // can finish even while the sheet is open.
         if !quitPending {
@@ -352,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func finishQuitWhenIdle() {
         let pending = withObservationTracking {
-            hasPendingChanges() || overrides.importingANR
+            hasPendingChanges() || overrides.generators.importing
         } onChange: { [weak self] in
             Task { @MainActor in self?.finishQuitWhenIdle() }
         }
@@ -501,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 @Observable
 final class MFXSwitchController {
-    var importingANR = false
+    let generators = FrameGenerators()
     let provider = MFXSwitch(support: .applicationSupportDirectory,
         runtime: MFXSwitch.bundledRuntime(in: Bundle.main.bundleURL))
     private(set) var registration = MFXSwitch.Entry.missing
@@ -533,7 +540,7 @@ final class MFXSwitchController {
         started = true
         if CommandLine.arguments.contains("--snapshot") { refresh(); return }
         refresh()
-        syncANR()
+        updateANR()
         #if !MFXSWITCH_TEST_EMPTY_WEIGHTS
         if FileManager.default.isWritableFile(atPath: provider.directory.appendingPathComponent("weights/sha256").path) {
             perform { try provider.installSharedWeights() }
@@ -541,17 +548,12 @@ final class MFXSwitchController {
         #endif
     }
 
-    /// Carry an import from an earlier version, or one built with an older
-    /// OmniScale, into a plugin with the current code.
-    private func syncANR() {
-        let runtime = provider.anrDirectory.appendingPathComponent("current")
-        guard !importingANR, FileManager.default.fileExists(atPath: runtime.path) else { return }
-        importingANR = true
+    /// An app update can bring new ANR code. The user's converted model is reused.
+    private func updateANR() {
+        guard provider.hasANR else { return }
         Task {
-            do {
-                try await Task.detached(priority: .userInitiated) { try ANRPlugin.assemble(from: runtime) }.value
-            } catch { failure = error.localizedDescription }
-            importingANR = false
+            do { try await generators.updateANR() }
+            catch { failure = error.localizedDescription }
         }
     }
 

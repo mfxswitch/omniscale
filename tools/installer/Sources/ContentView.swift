@@ -154,7 +154,7 @@ struct ContentView: View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 20) {
                 modePicker
-                FrameGenerationPicker(overrides: overrides, busy: model.busy || plugin.busy)
+                FrameGenerationPicker(generators: overrides.generators, busy: model.busy || plugin.busy)
             }
             GameActivityStatus(activity: activity)
         }
@@ -932,13 +932,13 @@ struct SelectorHeading: View {
 
 struct SelectorValue: View {
     let title: Text
-    let detail: Text
+    let detail: Text?
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(.body.weight(.medium))
-                detail.font(.caption).foregroundStyle(.secondary)
+                detail?.font(.caption).foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 4)

@@ -63,6 +63,9 @@ typedef struct Fsr4AnrStatus {
 // 1 generated and consumed, 2 history primed (run original without invalidating),
 // 0 rejected (run original and invalidate ANR history).
 int fsr4_anr_encode_frame(const Fsr4AnrFrame *frame);
+// Compile and allocate for an output size on any thread. The next matching
+// stream adopts the result. Returns 0 if ANR cannot run with this setup.
+int fsr4_anr_prepare(void *device,uint32_t width,uint32_t height,uint32_t outputFormat,int colorEncoding);
 void fsr4_anr_invalidate_owner(void *device,void *owner);
 void fsr4_anr_release_owner(void *device,void *owner);
 void fsr4_anr_get_status(Fsr4AnrStatus *out);

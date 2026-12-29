@@ -10,11 +10,16 @@ sdk=build/MFXSwitchRuntime
 clang++ -std=c++17 -fobjc-arc -O2 -I"$sdk/include" tests/provider/interpolation.mm \
     "$sdk/lib/libMFXSwitchRuntime.a" -framework Foundation -framework MetalFX -framework Metal \
     -framework Security -framework QuartzCore -o "$out/interpolation"
+make anr-plugin
+xcrun swiftc -swift-version 6 tools/installer/Sources/{ANRRuntime,ANRPlugin,FrameGeneratorPlugin}.swift \
+    tests/provider/anr_plugin.swift -o "$out/assemble"
 for mode in classic metal4; do
     home=$(mktemp -d "$out/framegen.XXXXXX")
     support="$home/Library/Application Support/fsr4-native-macos"
-    mkdir -p "$support/ANR" "$support/dist/crossover"
+    mkdir -p "$support/dist/crossover"
+    key=$("$out/assemble" "$anr" build/ANRPlugin "$support/FrameGenerators")
+    unlink "$support/FrameGenerators/anr"
     printf 'mode=anr\n' > "$support/dist/crossover/fg-settings.conf"
     env -i HOME="$home" CFFIXED_USER_HOME="$home" "$out/interpolation" "$provider" \
-        "$provider/lib/libMFXSwitchProvider.dylib" "$mode" "$anr" "$(plutil -extract model.id raw "$out/Full.mfxplugin/Contents/Resources/manifest.json")"
+        "$provider/lib/libMFXSwitchProvider.dylib" "$mode" "$key" "$(plutil -extract model.id raw "$out/Full.mfxplugin/Contents/Resources/manifest.json")"
 done

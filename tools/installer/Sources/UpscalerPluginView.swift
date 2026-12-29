@@ -10,28 +10,33 @@ private let githubMark: Image? = {
     return Image(nsImage: image).renderingMode(.template)
 }()
 
+@MainActor
+func pluginIdentifierText(_ id: String, detail: String? = nil, host: String? = nil, feedURL: String? = nil) -> Text {
+    let prefix: String
+    let icon: Text?
+    if id.hasPrefix("local.") {
+        prefix = "local."
+        icon = Text(Image(systemName: "folder"))
+    } else if id.hasPrefix("io.github.") {
+        prefix = "io.github."
+        icon = githubMark.map { Text($0).baselineOffset(-2) }
+    } else {
+        prefix = ""
+        let source = host ?? feedURL.flatMap { URL(string: $0)?.host }
+        icon = source.flatMap { $0.lowercased() == "github.com" ? nil : Text(Image(systemName: "globe")) }
+    }
+    let origin = icon != nil && host?.lowercased() == "github.com" ? nil : host
+    let suffix = [detail, origin].compactMap { $0 }.map { " · " + $0 }.joined()
+    let full = Text(verbatim: id + suffix)
+    guard let icon else { return full }
+    let label: LocalizedStringKey = "\(icon) \(Text(verbatim: String(id.dropFirst(prefix.count)) + suffix))"
+    return Text(label).accessibilityLabel(full)
+}
+
 extension UpscalerPlugin {
     @MainActor
     func identifierText(detail: String? = nil, host: String? = nil) -> Text {
-        let prefix: String
-        let icon: Text?
-        if id.hasPrefix("local.") {
-            prefix = "local."
-            icon = Text(Image(systemName: "folder"))
-        } else if id.hasPrefix("io.github.") {
-            prefix = "io.github."
-            icon = githubMark.map { Text($0).baselineOffset(-2) }
-        } else {
-            prefix = ""
-            let source = host ?? feedURL.flatMap { URL(string: $0)?.host }
-            icon = source.flatMap { $0.lowercased() == "github.com" ? nil : Text(Image(systemName: "globe")) }
-        }
-        let origin = icon != nil && host?.lowercased() == "github.com" ? nil : host
-        let suffix = [detail, origin].compactMap { $0 }.map { " · " + $0 }.joined()
-        let full = Text(verbatim: id + suffix)
-        guard let icon else { return full }
-        let label: LocalizedStringKey = "\(icon) \(Text(verbatim: String(id.dropFirst(prefix.count)) + suffix))"
-        return Text(label).accessibilityLabel(full)
+        pluginIdentifierText(id, detail: detail, host: host, feedURL: feedURL)
     }
 }
 

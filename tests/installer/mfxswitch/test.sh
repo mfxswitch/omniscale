@@ -13,7 +13,7 @@ ditto "$app" "$home/$(basename "$app")"
 app="$home/$(basename "$app")"
 cp "$home/libMFXSwitchRuntime.dylib" "$app/Contents/Frameworks/"
 codesign -fs - "$app"
-xcrun swiftc $channel_flag -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity}.swift \
+xcrun swiftc $channel_flag -swift-version 6 tools/installer/Sources/{NativeLaunch,MFXSwitch,HookActivity,ANRRuntime,ANRPlugin,FrameGeneratorPlugin}.swift \
     tests/installer/mfxswitch/main.swift -o "$home/check"
 for route in plugin builtin native; do
     env -i HOME="$home" CFFIXED_USER_HOME="$home" TEST_STEAM_ROUTE="$route" "$home/check" "$home" \

@@ -32,8 +32,9 @@ struct Job {
     ~Job() { close(fd); }
 };
 
-std::mutex gate;
-std::shared_ptr<Job> current;
+// Never destroyed. Queued work can still run while the process exits.
+auto &gate = *new std::mutex;
+auto &current = *new std::shared_ptr<Job>;
 std::atomic<bool> armed{false};
 dispatch_queue_t writer;
 dispatch_source_t watcher;

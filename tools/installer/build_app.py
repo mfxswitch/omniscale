@@ -93,6 +93,13 @@ def info_plist(version: str, name: str = APP_NAME) -> str:
     <key>UTTypeTagSpecification</key><dict>
       <key>public.filename-extension</key><array><string>mfxplugin</string></array>
     </dict>
+  </dict><dict>
+    <key>UTTypeIdentifier</key><string>org.mfxswitch.frame-generator-plugin</string>
+    <key>UTTypeDescription</key><string>MFXSwitch Frame Generator Plugin</string>
+    <key>UTTypeConformsTo</key><array><string>com.apple.bundle</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>mfxframegen</string></array>
+    </dict>
   </dict></array>
   <key>FSR4Runtime</key><dict>
     <key>SchemaVersion</key><integer>2</integer>

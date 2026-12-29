@@ -44,7 +44,7 @@ final class InputCapture {
         let key = EventHotKeyID(signature: 0x4f534341, id: 1)
         if handler == nil || RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(cmdKey | controlKey | optionKey),
                                                 key, target, 0, &hotKey) != noErr {
-            message = String(localized: "Capture shortcut unavailable. Use the Upscalers menu.")
+            message = String(localized: "Capture shortcut unavailable. Use the Plugins menu.")
         }
     }
 

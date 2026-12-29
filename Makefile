@@ -98,7 +98,7 @@ test-anr-startup:
 # Installer app (tools/installer): SwiftUI launcher with the shared Swift bottle installer.
 # Swift 6.4 can omit Observation macros from its default search paths.
 INSTALLER_MACROS := $(shell p="$$(xcode-select -p)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; if test -d "$$p"; then printf '%s' "-plugin-path \"$$p\""; fi)
-INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift,$(wildcard tools/installer/Sources/*.swift))
+INSTALLER_CORE := $(filter-out %/App.swift %/ContentView.swift %/UpscalerPluginView.swift %/WeightManager.swift %/BenchmarkView.swift %/NotProtonView.swift %/FrameGeneration.swift %/FrameGeneratorView.swift,$(wildcard tools/installer/Sources/*.swift))
 INSTALLER_VERSION ?= v5.3
 
 .PHONY: release
@@ -195,6 +195,8 @@ test-activity-timing:
 	build/tests/timing_gpu
 
 .PHONY: test-frame-generator
-FG_PLUGIN ?= ../fsr3-fg-mfxplugin/build/FSR31.mfxplugin
+# Accept a build from before frame generators had their own extension.
+FG_PLUGIN ?= $(firstword $(wildcard ../fsr3-fg-mfxplugin/build/FSR31.mfxframegen ../fsr3-fg-mfxplugin/build/FSR31.mfxplugin))
 test-frame-generator: mfxswitch-provider
+	bash tests/provider/switching.sh
 	bash tests/provider/frame_generator.sh "$(FG_PLUGIN)"

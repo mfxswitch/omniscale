@@ -14,7 +14,7 @@
 OmniScale includes the converter and uses the Mac’s built-in Metal compiler.
 You don’t need Xcode, Homebrew, Python or the add-on’s installer scripts.
 Only FG-V.B20 is supported. OmniScale checks the original packs, converts
-them locally and stores the runtime under Application Support. Keep the
+them locally and installs them as a frame generator plugin. Keep the
 generated model files and shaders local. A failed import leaves the
 previous runtime in place.
 

@@ -78,7 +78,6 @@ final class MFXSwitch {
     private var anrProvider: URL {
         runtime.deletingLastPathComponent().appendingPathComponent(runtime.lastPathComponent + "ANR")
     }
-    var anrDirectory: URL { support.appendingPathComponent(ProviderChannels.root + "/ANR") }
     // ANRPlugin.swift maintains this link to the build it assembled from the import.
     var hasANR: Bool {
         fm.isReadableFile(atPath: support.appendingPathComponent(ProviderChannels.root +

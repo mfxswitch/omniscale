@@ -5,6 +5,19 @@ static NSUInteger optionalExtent(id object, const char *name) {
     return ((NSUInteger(*)(id, SEL))objc_msgSend)(object, sel);
 }
 
+static bool byteColor(MTLPixelFormat fmt) {
+    return fmt == MTLPixelFormatBGRA8Unorm_sRGB || fmt == MTLPixelFormatRGBA8Unorm_sRGB
+        || fmt == MTLPixelFormatRGBA8Unorm || fmt == MTLPixelFormatBGRA8Unorm;
+}
+
+// 0 linear, 1 SDR, 2 PQ10, or -1 for an unsupported output format.
+static int colorEncoding(MTLPixelFormat format) {
+    if (format == MTLPixelFormatRGB10A2Unorm) return 2;
+    if (byteColor(format)) return 1;
+    return format == MTLPixelFormatRGBA16Float || format == MTLPixelFormatRGB9E5Float
+        || format == MTLPixelFormatRG11B10Float ? 0 : -1;
+}
+
 static int encodeInterpolation(id object, id command, bool distortion, bool reset) {
     id<MTLFXFrameInterpolatorBase> fg = object;
     if (distortion) {
@@ -61,9 +74,6 @@ static int encodeInterpolation(id object, id command, bool distortion, bool rese
     f.deltaTime = fg.deltaTime;
     f.reset = reset || fg.shouldResetHistory;
     f.depthReversed = fg.isDepthReversed;
-    auto byteColor = [&](MTLPixelFormat fmt) {
-        return srgbView(fmt) || fmt == MTLPixelFormatRGBA8Unorm || fmt == MTLPixelFormatBGRA8Unorm;
-    };
     MTLPixelFormat inputFormat = fg.colorTexture.pixelFormat;
     MTLPixelFormat format = fg.outputTexture.pixelFormat;
     // Only the precomposited adapter can determine a float hudless input's
@@ -74,11 +84,8 @@ static int encodeInterpolation(id object, id command, bool distortion, bool rese
         fsr4_anr_set_inactive("ANR: input/output color formats differ");
         return 0;
     }
-    if (format == MTLPixelFormatRGB10A2Unorm) f.colorEncoding = 2;
-    else if (byteColor(format)) f.colorEncoding = 1;
-    else if (format == MTLPixelFormatRGBA16Float || format == MTLPixelFormatRGB9E5Float
-             || format == MTLPixelFormatRG11B10Float) f.colorEncoding = 0;
-    else {
+    f.colorEncoding = colorEncoding(format);
+    if (f.colorEncoding < 0) {
         fsr4_anr_set_inactive("ANR: color format unsupported");
         return 0;
     }

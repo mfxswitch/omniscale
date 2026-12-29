@@ -8,12 +8,17 @@ struct FrameGeneratorPlugin: Identifiable {
     struct Manifest: Decodable {
         let type, id, name, version: String
         let schemaVersion, abi, multiplier: Int
+        let experimental: Bool?
+        /// ANR keeps its release name, FG-V.B20.
+        var displayVersion: String { version.first?.isNumber == true ? "v" + version : version }
     }
     let id: String
     let manifest: Manifest
     let url: URL
     var selector: String { "plugin:" + id }
     static var store: URL { Payload.installRoot.appendingPathComponent("FrameGenerators") }
+    /// Upscaler plugins use .mfxplugin.
+    static let pathExtension = "mfxframegen"
     static let binary = "Contents/MacOS/Generator"
     static let metadata = "Contents/Resources/manifest.json"
     /// OmniScale assembles this one from the user's ANR import. See ANRPlugin.
@@ -67,6 +72,12 @@ struct FrameGeneratorPlugin: Identifiable {
         else { throw invalid }
         let listing = try files(in: url).map { $0.path + "\0" + $0.hash + "\n" }.joined()
         return Self(id: hex(SHA256.hash(data: Data(listing.utf8))), manifest: manifest, url: url)
+    }
+
+    /// Check a bundle the user chose. Installed copies are named by digest only.
+    static func open(_ url: URL) throws -> Self {
+        guard url.pathExtension == pathExtension else { throw CocoaError(.fileReadUnsupportedScheme) }
+        return try inspect(url)
     }
 
     static func inventory(in root: URL = store) -> [Self] {

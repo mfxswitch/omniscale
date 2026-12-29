@@ -121,6 +121,7 @@
 "Frame Generation" = "Генерация кадров";
 "ANR 3× (Experimental)" = "ANR 3× (экспериментально)";
 "Set Up ANR…" = "Настроить ANR…";
+"Import ANR again to keep using it." = "Чтобы и дальше использовать ANR, импортируйте его снова.";
 "ANR Frame Generation" = "Генерация кадров ANR";
 "In the game’s graphics settings, enable **MetalFX Frame Generation** for Mac games or **DLSS Frame Generation** for Windows games." = "В настройках графики игры включите **MetalFX Frame Generation** для игр на Mac или **DLSS Frame Generation** для игр на Windows.";
 "Importing ANR…" = "Импорт ANR…";
@@ -193,8 +194,6 @@
 "Install Plugin…" = "Установить плагин…";
 "Install upscaler plugin?" = "Установить плагин масштабирования?";
 "Installed" = "Установлен";
-"Manage Plugins…" = "Управление плагинами…";
-"Upscalers" = "Масштабирование";
 "Integrations" = "Интеграции";
 "Missing or invalid weights" = "Веса отсутствуют или повреждены";
 "No upscaler plugins installed" = "Нет установленных плагинов масштабирования";
@@ -251,8 +250,6 @@
 "Compact model on a smaller grid" = "Компактная модель на уменьшенной сетке";
 "Temporal reconstruction" = "Временная реконструкция";
 "MetalFX frame interpolation" = "Интерполяция кадров MetalFX";
-"One generated frame" = "Один дополнительный кадр";
-"Two generated frames" = "Два дополнительных кадра";
 "No game detected" = "Игра не обнаружена";
 "Any game that is actively using %@ will appear here." = "Здесь появятся все игры, которые сейчас используют %@.";
 "Game detection help" = "Справка по обнаружению игр";
@@ -348,7 +345,6 @@
 
 "Bring a game using OmniScale to the front and try again." = "Переключитесь на игру, использующую OmniScale, и повторите попытку.";
 "Capture Upscaler Inputs  ⌃⌥⌘C" = "Записать входные данные масштабирования  ⌃⌥⌘C";
-"Capture shortcut unavailable. Use the Upscalers menu." = "Сочетание клавиш для записи недоступно. Используйте меню масштабирования.";
 "Capture stopped early · %u frames saved" = "Запись прервана · Сохранено кадров: %u";
 "Captured %u frames" = "Записано кадров: %u";
 "Capturing upscaler inputs · %u frames" = "Запись входных данных · Кадров: %u";
@@ -362,10 +358,23 @@
 "Needed file" = "Необходимый файл";
 "Known compatible files" = "Известные совместимые файлы";
 
-"Choose a frame generator (.mfxplugin)" = "Выберите генератор кадров (.mfxplugin)";
-"Experimental plugin" = "Экспериментальный плагин";
+"Choose a frame generator (.mfxframegen)" = "Выберите генератор кадров (.mfxframegen)";
+"Plugins" = "Плагины";
+"Manage Upscalers…" = "Управление апскейлерами…";
+"Manage Frame Generators…" = "Управление генераторами кадров…";
+"Frame Generators" = "Генераторы кадров";
+"Frame Generator Plugins" = "Плагины генерации кадров";
+"Capture shortcut unavailable. Use the Plugins menu." = "Сочетание клавиш для записи недоступно. Используйте меню «Плагины».";
+"This is an upscaler plugin. Install it under Plugins → Manage Upscalers…." = "Это плагин апскейлера. Установите его в разделе «Плагины → Управление апскейлерами…».";
+"This frame generator is damaged or incompatible." = "Генератор кадров повреждён или несовместим.";
+"This version is already installed." = "Эта версия уже установлена.";
+"OmniScale builds the ANR plugin itself. Choose Set Up ANR… and import the ANR release." = "OmniScale сам собирает плагин ANR. Нажмите «Настроить ANR…» и импортируйте релиз ANR.";
+"Install frame generator?" = "Установить генератор кадров?";
+"Replace frame generator?" = "Заменить генератор кадров?";
+"Remove frame generator?" = "Удалить генератор кадров?";
+"This will replace %@ %@ with %@ %@.\n\n%@\n\nThis plugin runs native code inside games. Its publisher has not been verified. Only install plugins you trust." = "%@ %@ будет заменён на %@ %@.\n\n%@\n\nПлагин выполняет нативный код в играх. Издатель не проверен. Устанавливайте только плагины, которым доверяете.";
+"%@ %@\n%@\n\nThis plugin runs native code inside games. Its publisher has not been verified. Only install plugins you trust." = "%@ %@\n%@\n\nПлагин выполняет нативный код в играх. Издатель не проверен. Устанавливайте только плагины, которым доверяете.";
+"This also deletes the converted ANR model. To use ANR again, import the ANR release." = "Преобразованная модель ANR также будет удалена. Чтобы снова использовать ANR, импортируйте релиз ANR.";
+"Games using %@ will switch to the system default." = "Игры, использующие %@, перейдут на системный вариант.";
+"Requires the ANR release, which you download separately." = "Требуется релиз ANR, который скачивается отдельно.";
 "Frame generator plugin" = "Плагин генерации кадров";
-"Install Frame Generator…" = "Установить генератор кадров…";
-"Install this frame generator?" = "Установить этот генератор кадров?";
-"Remove plugin" = "Удалить плагин";
-"This plugin runs native code inside games. Its publisher has not been verified. Only install plugins you trust." = "Плагин выполняет нативный код в играх. Издатель не проверен. Устанавливайте только плагины, которым доверяете.";

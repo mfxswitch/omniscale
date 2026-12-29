@@ -7,7 +7,7 @@ OmniScale accepts plugin manifest schemas 1 and 2. Both use plugin ABI 1. Existi
 ## Get started
 
 1. Run the package installer and open OmniScale from Applications. Choose **Make Default** if prompted and you want games to use this provider.
-2. Open **Upscalers → Manage Plugins…**. On first launch OmniScale installs the four included FSR 4 plugins into the shared plugin store. This works offline. To add another, choose **Install Plugin… → Install from File…** for a local `.mfxplugin` bundle or a ZIP such as `Example.mfxplugin.zip`. The ZIP must contain a single `.mfxplugin` bundle at the top level. For a repository or appcast, choose **Install from URL…**.
+2. Open **Plugins → Manage Upscalers…**. On first launch OmniScale installs the four included FSR 4 plugins into the shared plugin store. This works offline. To add another, choose **Install Plugin… → Install from File…** for a local `.mfxplugin` bundle or a ZIP such as `Example.mfxplugin.zip`. The ZIP must contain a single `.mfxplugin` bundle at the top level. For a repository or appcast, choose **Install from URL…**.
 3. Click **Missing weights** to open the [weight manager](#manage-weights) for the relevant files.
 4. [Launch a game](PLAY.md) and check the activity row. Switch models in the picker while playing. An explicit selection made by the game takes precedence over the manager.
 
@@ -27,7 +27,7 @@ Review each plugin’s ID and signing identity before installing. For URL import
 
 ## Update plugins
 
-In **Upscalers → Manage Plugins…**, plugins with a [Sparkle update feed](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) have two update controls.
+In **Plugins → Manage Upscalers…**, plugins with a [Sparkle update feed](https://github.com/mfxswitch/mfxswitch/blob/main/docs/MFXSWITCH_PLUGINS.md#optional-sparkle-update-feeds) have two update controls.
 
 - **Update Now** checks for and installs the newest compatible signed build.
 - Enable **Automatically Update Plugins** in the OmniScale menu or the plugin manager to check for updates about once a day while OmniScale is running. The global switch starts off. The four included FSR 4 plugins are preselected. For other plugins, turn on **Automatic updates** individually. Turning off the global switch preserves those choices. The preference is per Mac account. An installed update applies to all accounts using this provider.
@@ -40,7 +40,7 @@ Restart games to use the update. Removing an included plugin keeps it disabled a
 
 ## Benchmark upscalers
 
-Choose **Upscalers → Benchmark Upscalers…** and click **Run Benchmark**. Every run includes the system MetalFX default and the available FSR 4 Full, Lite, and reduced-grid variants. Your selected upscaler is included if it isn’t already on the list. Changing the selection during a run affects the next run. Close games and other GPU-heavy apps before comparing runs.
+Choose **Plugins → Benchmark Upscalers…** and click **Run Benchmark**. Every run includes the system MetalFX default and the available FSR 4 Full, Lite, and reduced-grid variants. Your selected upscaler is included if it isn’t already on the list. Changing the selection during a run affects the next run. Close games and other GPU-heavy apps before comparing runs.
 
 | Mac | Output resolutions |
 | --- | --- |
@@ -56,7 +56,7 @@ Use the slider to set the system MetalFX baseline to **30, 40 or 60 FPS**. The b
 
 ## Manage weights
 
-Choose **Upscalers → Manage Weights…**. A missing-weight notice above the game list opens the relevant set. Missing files required only by experimental models appear in the Weight Manager without a main-window notice. The manager groups weights by model and shows which plugins use them. Full and Full RG share one set, as do Lite and Lite RG.
+Choose **Plugins → Manage Weights…**. A missing-weight notice above the game list opens the relevant set. Missing files required only by experimental models appear in the Weight Manager without a main-window notice. The manager groups weights by model and shows which plugins use them. Full and Full RG share one set, as do Lite and Lite RG.
 
 Select a model to see which files you need. Drag one or more DLLs, weight files or weight sets anywhere in the main window or the Weight Manager to import them across models. Dropping files on the main window opens the Weight Manager with the import results. You can also choose **Import DLL…** or **Import Files…** for individual files, or **Import Weight Set…** for a backup. All three actions accept the same files. Expand **Details** for hashes and compatible versions. DLL import reads the file as data without loading it. It requires no Wine, Python, shader compiler or GPU capture.
 
@@ -138,7 +138,7 @@ Use the printed fixture directory for these optional checks.
 
 ```sh
 app='dist/local/OmniScale Local.app'
-bash tests/plugins/framegen.sh "$fixture" "$HOME/Library/Application Support/fsr4-native-macos/ANR/current"
+bash tests/plugins/framegen.sh "$fixture" "$HOME/Library/Application Support/fsr4-native-macos/FrameGenerators/anr/Contents/Resources/runtime"
 python3 tests/plugins/external.py "$fixture" "$app"
 ```
 

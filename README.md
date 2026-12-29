@@ -41,11 +41,11 @@ OmniScale’s nxnative integration currently supports Mac builds only.
 
 - **Set up and launch games.** Launch native Mac games directly from OmniScale or configure games you play through Steam or CrossOver.
 
-- **Install and update plugins.** Open **Upscalers → Manage Plugins… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
+- **Install and update plugins.** Open **Plugins → Manage Upscalers… → Install Plugin… → Install from URL…** and paste a GitHub repository URL or a direct plugin feed link. Review the plugins and check the ones you want. [Plugin updates](docs/UPSCALER_PLUGINS.md#update-plugins) can run independently of app updates.
 
 - **Capture upscaler inputs.** Press **Control–Option–Command–C** in a running game to [record a sequence for replay](docs/INPUT_CAPTURE.md).
 
-- **Compare upscalers.** Choose [Upscalers → Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
+- **Compare upscalers.** Choose [Plugins → Benchmark Upscalers…](docs/UPSCALER_PLUGINS.md#benchmark-upscalers) to measure GPU time without launching a game. Switch between available models in a running game that follows the provider.
 
 - **Monitor upscaling.** See whether OmniScale has loaded into the game and whether upscaling is active. Compare input and output resolution, FPS and the GPU time spent upscaling each frame.
 

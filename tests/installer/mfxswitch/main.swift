@@ -35,12 +35,16 @@ precondition(manifest["kind"] as? String == "manager")
 precondition(manifest["overrides"] as? [String] == ["temporal-upscaling", "frame-generation"])
 let fg = provider.support.appendingPathComponent(ProviderChannels.root)
 let settings = fg.appendingPathComponent("dist/crossover/fg-settings.conf")
-let runtime = fg.appendingPathComponent("ANR/current")
+enum Payload { static var installRoot: URL { fatalError("tests pass the store") } }
 let withFG = CommandLine.arguments.contains("--fg")
 if withFG {
     // Exercise routing only. No game frames or model data are needed.
+    let runtime = home.appendingPathComponent("anr-runtime")
     try FileManager.default.createDirectory(at: runtime, withIntermediateDirectories: true)
     try Data("{}".utf8).write(to: runtime.appendingPathComponent("manifest.json"))
+    try ANRPlugin.assemble(from: runtime, template: root.deletingLastPathComponent().appendingPathComponent("ANRPlugin"),
+                           in: fg.appendingPathComponent("FrameGenerators"))
+    precondition(provider.hasANR)
     try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("mode=anr3x\n".utf8).write(to: settings)
 }

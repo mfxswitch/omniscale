@@ -10,7 +10,7 @@ Choose **FSR 4 Full** or **FSR 4 Lite** to get started. Both include their weigh
 
 The DLSS setting in a Windows game only selects the input path. You can still use FSR 4 without importing any NVIDIA files.
 
-Choose **Upscalers → Benchmark Upscalers…** to [compare GPU times](UPSCALER_PLUGINS.md#benchmark-upscalers).
+Choose **Plugins → Benchmark Upscalers…** to [compare GPU times](UPSCALER_PLUGINS.md#benchmark-upscalers).
 
 When frame generation is active, the activity panel shows the recent average GPU time for MetalFX or ANR in milliseconds. This measures frame interpolation separately from upscaling and total frame time. The time appears after about half a second of continuous rendering and stays hidden if GPU timestamps are unavailable.
 
