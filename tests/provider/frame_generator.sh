@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-bundle=${1:?Provide a local FSR31.mfxframegen}
+bundle=${1:?Provide a local FSR3.mfxframegen}
 tmp=$(mktemp -d /private/tmp/fg-integration.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 root="$tmp/Library/Application Support/fsr4-native-macos"

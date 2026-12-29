@@ -195,8 +195,7 @@ test-activity-timing:
 	build/tests/timing_gpu
 
 .PHONY: test-frame-generator
-# Accept a build from before frame generators had their own extension.
-FG_PLUGIN ?= $(firstword $(wildcard ../fsr3-fg-mfxplugin/build/FSR31.mfxframegen ../fsr3-fg-mfxplugin/build/FSR31.mfxplugin))
+FG_PLUGIN ?= $(wildcard ../fsr3-fg-mfxplugin/build/FSR3.mfxframegen)
 test-frame-generator: mfxswitch-provider
 	bash tests/provider/switching.sh
 	bash tests/provider/frame_generator.sh "$(FG_PLUGIN)"

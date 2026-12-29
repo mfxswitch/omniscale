@@ -44,14 +44,22 @@ int main(int argc,char **argv) {
         fg.nearPlane=.1; fg.farPlane=1000; fg.deltaTime=1.f/60; fg.fieldOfView=60;
         fg.motionVectorScaleX=fg.motionVectorScaleY=1;
         void *state=nullptr;
-        for (int i=0;i<6;i++) {
+        auto encode=[&](bool distortion,bool reset) {
             auto cb=[q commandBuffer];
-            fg.depthReversed=i>=3;
             MFXSwitchInterpolationFrame input={sizeof(input),(__bridge void *)dev,(__bridge void *)fg,
-                (__bridge void *)cb,false,i==5,i==0||i==2,false,{}};
+                (__bridge void *)cb,false,distortion,reset,false,{}};
             auto result=api->encode(&input,&state);
-            assert(result==(i==5?MFXSwitchUseSystem:i==1||i==4?MFXSwitchGenerated:MFXSwitchPriming));
             [cb commit]; [cb waitUntilCompleted]; assert(!cb.error);
+            return result;
+        };
+        // MetalFX draws until the plugin's optional prepare finishes in the background.
+        auto ready=encode(false,true);
+        for (int i=0;i<200 && ready==MFXSwitchUseSystem;i++) { usleep(50000); ready=encode(false,true); }
+        assert(ready==MFXSwitchPriming);
+        for (int i=0;i<6;i++) {
+            fg.depthReversed=i>=3;
+            auto result=encode(i==5,i==0||i==2);
+            assert(result==(i==5?MFXSwitchUseSystem:i==1||i==4?MFXSwitchGenerated:MFXSwitchPriming));
         }
         api->releaseState(state);
         assert(fsr4_fg::write_settings(path,fsr4_fg::Mode::MetalFX));
