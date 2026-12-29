@@ -220,6 +220,11 @@ def build_sdks(stage, resources):
     run("bash", "tests/runtime/sdks.sh", "--bundled", stage, resources.parent.parent)
 
 
+def update_name(version):
+    """The app for Sparkle. The name keeps people on the installer package."""
+    return f"appcast-payload-{version}.zip"
+
+
 def appcast(version, size, signature):
     ns = "http://www.andymatuschak.org/xml-namespaces/sparkle"
     ET.register_namespace("sparkle", ns)
@@ -233,7 +238,7 @@ def appcast(version, size, signature):
                        ("minimumSystemVersion", installer.MIN_MACOS)):
         ET.SubElement(item, f"{{{ns}}}{key}").text = value
     enclosure = ET.SubElement(item, "enclosure", type="application/octet-stream", length=str(size),
-                              url=f"{sparkle.RELEASES}/download/{version}/OmniScale-{version}.zip")
+                              url=f"{sparkle.RELEASES}/download/{version}/{update_name(version)}")
     enclosure.set(f"{{{ns}}}edSignature", signature)
     ET.indent(rss)
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
@@ -257,7 +262,7 @@ def app_update(version, stage, app, provider):
     key = signing_output(tools / "generate_keys", "--account", sparkle.APP_ACCOUNT, "-p")
     if key != info["SUPublicEDKey"]:
         raise ValueError("The OmniScale Keychain signing key does not match SUPublicEDKey")
-    archive = stage / f"OmniScale-{version}.zip"
+    archive = stage / update_name(version)
     feed = stage / "appcast.xml"
     run("ditto", "-c", "-k", "--keepParent", app, archive)
     with tempfile.TemporaryDirectory(dir=stage) as tmp:
@@ -272,10 +277,27 @@ def app_update(version, stage, app, provider):
     return [archive, feed]
 
 
+def combine_sdks(version, stage):
+    """Put both tested SDKs in one download, each in its own folder."""
+    root = f"Runtime-SDK-{version}"
+    output = stage / f"{root}.zip"
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as combined:
+        combined.write(ROOT / "sdk/Combined.md", f"{root}/README.md")
+        for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
+            with zipfile.ZipFile(stage / f"{name}.zip") as archive:
+                for entry in archive.infolist():
+                    data = archive.read(entry)
+                    # The mode bits also mark the framework's symbolic links.
+                    copy = zipfile.ZipInfo(f"{root}/{entry.filename}", entry.date_time)
+                    copy.create_system = entry.create_system
+                    copy.external_attr = entry.external_attr
+                    copy.compress_type = entry.compress_type
+                    combined.writestr(copy, data)
+    return output
+
+
 def stage_artifacts(version, stage, pkg, updates=()):
-    artifacts = [pkg, *updates]
-    for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
-        artifacts.append((stage / f"{name}.zip").replace(stage / f"{name}-{version}.zip"))
+    artifacts = [pkg, *updates, combine_sdks(version, stage)]
     sums = stage / "SHA256SUMS"
     sums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
                             for p in artifacts))

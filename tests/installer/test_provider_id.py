@@ -172,7 +172,7 @@ class ProviderIDTests(unittest.TestCase):
                 self.assertEqual(enclosure.get("length"), "1234")
                 self.assertEqual(enclosure.get(ns + "edSignature"), "signature")
                 self.assertEqual(enclosure.get("url"),
-                                 "https://github.com/mfxswitch/omniscale/releases/download/v5.0.3/OmniScale-v5.0.3.zip")
+                                 "https://github.com/mfxswitch/omniscale/releases/download/v5.0.3/appcast-payload-v5.0.3.zip")
 
     def test_release_plugin_set(self):
         rows = [{"modelID": key} for key in ("mfx.amd.fsr.4.1.1", "mfx.amd.fsr.4.1.2",
@@ -217,12 +217,25 @@ class ProviderIDTests(unittest.TestCase):
     def test_release_checksums_include_only_runtime_sdks(self):
         pkg = self.root / "test.pkg"
         sdks = ("MFXSwitchRuntime", "MFXSwitchProvider", "MFXSwitchRuntimeBundled")
-        for path in [pkg, *(self.root / f"{name}.zip" for name in sdks)]:
-            path.write_bytes(path.name.encode())
+        pkg.write_bytes(b"package")
+        for name in sdks:
+            folder = self.root / name
+            folder.mkdir()
+            (folder / "tool").write_text(name)
+            (folder / "tool").chmod(0o755)
+            (folder / "link").symlink_to("tool")
+            build_app.mfxsdk.pack(folder, self.root)
         files = release.stage_artifacts("v1.2", self.root, pkg)
         self.assertEqual([p.name for p in files], [
-            "test.pkg", "MFXSwitchRuntime-v1.2.zip",
-            "MFXSwitchRuntimeBundled-v1.2.zip", "SHA256SUMS"])
+            "test.pkg", "Runtime-SDK-v1.2.zip", "SHA256SUMS"])
+        subprocess.run(["unzip", "-q", files[1], "-d", self.root / "out"], check=True)
+        combined = self.root / "out/Runtime-SDK-v1.2"
+        self.assertEqual({p.name for p in combined.iterdir()},
+                         {"README.md", "MFXSwitchRuntime", "MFXSwitchRuntimeBundled"})
+        for name in ("MFXSwitchRuntime", "MFXSwitchRuntimeBundled"):
+            self.assertEqual((combined / name / "link").readlink(), Path("tool"))
+            self.assertEqual((combined / name / "link").read_text(), name)
+            self.assertTrue(os.access(combined / name / "tool", os.X_OK))
         self.assertEqual(files[-1].read_text().splitlines(), [
             f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in files[:-1]])
 
